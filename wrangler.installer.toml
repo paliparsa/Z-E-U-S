@@ -1,0 +1,9 @@
+name = "zeus-installer-bot"
+main = "installer-bot.js"
+compatibility_date = "2026-07-10"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "STATE"
+# TODO: replace with the id printed by: npx wrangler kv namespace create STATE
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
