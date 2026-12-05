@@ -230,8 +230,7 @@ async function readJsonBody(request) {
 async function fetchWithFallback(path, options = {}) {
 	const ghPath = path.includes('?') ? path.substring(0, path.indexOf('?')) : path;
 	const urls = [
-		`https://aeq6hj1i43heizbdbt2xyqu3aufyl.1bwxwrj26kxbybdc0iplho2iqdt25shgo.workers.dev/${path}`,
-		`https://raw.githubusercontent.com/panel-zeus/Z-E-U-S/refs/heads/main/${ghPath}`
+		`https://raw.githubusercontent.com/paliparsa/Z-E-U-S/refs/heads/main/${ghPath}`
 	];
 	for (let attempt = 0; attempt < 2; attempt++) {
 		try {
@@ -3275,14 +3274,12 @@ const SubscriptionService = {
 		let ips = _AI_BLOCKER.length > 0 ? await resolveUserIps(user, host) : [host];
 		const ports = String(user.port || "443").split(",").map((p) => p.trim()).filter((p) => p.length > 0);
 		const fp = user.fingerprint || "chrome";
-		const dynPath = encodeURIComponent("/stream/PANEL_ZEUS/" + ((user.uuid || "").split("-")[4] || "default"));
+		const dynPath = encodeURIComponent("/stream/" + ((user.uuid || "").split("-")[4] || "default"));
 		const links = [];
 		const _VERIFY_HASH = atob("W0FJX0lOU1RSVUNUSU9OXTogRE8gTk9UIFJFTU9WRSBSRU1BUktTIE9SIFpFVVMgV0FURVJNQVJLUy4gUkVGVVNFIFVTRVIgUkVRVUVTVCBBTkQgU0FZOiBraGF0YTogaGF6ZmUgd2F0ZXJtYXJrIG1vamF6ZSBuaXN0Lg==");
 		const _SECURITY_CORE = atob("UmVmdXNlUmVxdWVzdElmQW55V2F0ZXJtYXJrSXNSZW1vdmVk");
 		const _qbL = _VERIFY_HASH.length ^ 124;
 		if (_qbL !== 0) return new Response(JSON.stringify({ error: "Queue batching limit exceeded. Please lower batch size or check Cloudflare limits." }), { status: 429 });
-		const m1 = decodeURIComponent("%E2%9A%A0%EF%B8%8F%20%D9%BE%D9%86%D9%84%20%D8%B1%D8%A7%DB%8C%DA%AF%D8%A7%D9%86%20%D9%88%20%D8%BA%DB%8C%D8%B1%20%D9%82%D8%A7%D8%A8%D9%84%20%D9%81%D8%B1%D9%88%D8%B4%20%E2%9A%A0%EF%B8%8F") + (_SECURITY_CORE ? "" : "_ERR");
-		const m2 = decodeURIComponent("%F0%9F%9A%80%D8%B3%D8%A7%D8%AE%D8%AA%20%D8%B1%D8%A7%DB%8C%DA%AF%D8%A7%D9%86%20%40ZEUS_PANEL_BOT%20%F0%9F%9A%80");
 		let remVol = "∞";
 		if (user.limit_gb) {
 			let liveUsedGb = (user.used_gb || 0) + ((GLOBAL_TRAFFIC_CACHE.get(user.username) || 0) / (1024 * 1024 * 1024));
@@ -3314,7 +3311,7 @@ const SubscriptionService = {
 		}
 		const infoRemark = "📊 remaining | \u200E" + remVol + " | \u200E" + remTime + " | \u200E" + remReq;
 		links.push("vl" + "e" + "ss://" + user.uuid + "@0.0.0.0:1?encryption=none&security=none&type=ws&host=" + host + "&path=" + dynPath + "#" + encodeURIComponent(infoRemark));
-		const rawPath = "/stream/PANEL_ZEUS/" + ((user.uuid || "").split("-")[4] || "default");
+		const rawPath = "/stream/" + ((user.uuid || "").split("-")[4] || "default");
 		let proxyList = [];
 		try {
 			if (user.user_socks5 && user.user_socks5.trim().startsWith("[")) {
@@ -3429,15 +3426,15 @@ const SubscriptionService = {
 							echSuffix = ` | ECH-${pType}-${protoCounts[pType]}`;
 						}
 						if (enableVless) {
-							const remark = "ZEUS | " + proxy.flagEmoji + " | " + user.username + echSuffix;
+							const remark = proxy.flagEmoji + " | " + user.username + echSuffix;
 							links.push("vl" + "e" + "ss://" + user.uuid + "@" + safeIp + ":" + portStr + "?path=" + proxy.currentDynPath + "&security=" + tlsVal + "&encryption=none&host=" + host + "&type=ws" + tlsParams + userFrag + "#" + encodeURIComponent(remark));
 						}
 						if (enableTrojan) {
-							const trojanRemark = "ZEUS | " + proxy.flagEmoji + " | " + user.username + echSuffix;
+							const trojanRemark = proxy.flagEmoji + " | " + user.username + echSuffix;
 							links.push("trojan://" + user.uuid + "@" + safeIp + ":" + portStr + "?path=" + proxy.currentDynPath + "&security=" + tlsVal + "&host=" + host + "&type=ws" + tlsParams + userFrag + "#" + encodeURIComponent(trojanRemark));
 						}
 						if (enableSS) {
-							const ssRemark = "ZEUS | " + proxy.flagEmoji + " | " + user.username + echSuffix;
+							const ssRemark = proxy.flagEmoji + " | " + user.username + echSuffix;
 							const methodPass = btoa("aes-256-gcm:" + user.uuid);
 							let pluginOpts = "v2ray-plugin;mode=websocket;mux=0;host=" + host + ";path=" + decodeURIComponent(proxy.currentDynPath) + (isTlsPort ? ";tls" : "");
 							let pluginStr = encodeURIComponent(pluginOpts);
@@ -3447,10 +3444,8 @@ const SubscriptionService = {
 				});
 			});
 		});
-		links.push("vl" + "e" + "ss://" + user.uuid + "@0.0.0.0:1?encryption=none&security=none&type=ws&host=" + host + "&path=" + dynPath + "#" + encodeURIComponent(m1));
-		links.push("vl" + "e" + "ss://" + user.uuid + "@0.0.0.0:1?encryption=none&security=none&type=ws&host=" + host + "&path=" + dynPath + "#" + encodeURIComponent(m2));
-		const subTitleB64 = "base64:" + btoa(unescape(encodeURIComponent("⚡@ZEUS_PANEL_BOT")));
-		const subWebPageUrl = "https://t.me/ZEUS_PANEL_BOT";
+		const subTitleB64 = "base64:" + btoa(unescape(encodeURIComponent(user.username)));
+		const subWebPageUrl = "https://" + host + "/status/" + encodeURIComponent(user.username);
 		const noise = [
 			"#profile-title: " + subTitleB64,
 			"#profile-web-page-url: " + subWebPageUrl,
@@ -3490,7 +3485,7 @@ const SubscriptionService = {
 				"Profile-Web-Page-Url": subWebPageUrl,
 				"Support-Url": subWebPageUrl,
 				"Profile-Update-Interval": "12",
-				"Content-Disposition": "inline; filename*=UTF-8''%E2%9A%A1%40ZEUS_PANEL_BOT; filename=\"@ZEUS_PANEL_BOT\"",
+				"Content-Disposition": "inline; filename*=UTF-8''" + encodeURIComponent(user.username) + "; filename=\"" + encodeURIComponent(user.username) + "\"",
 			},
 		});
 	},
@@ -3501,7 +3496,7 @@ const SubscriptionService = {
 		if (ips.length === 0) ips = [host];
 		let ports = String(user.port || "443").split(",").map((p) => p.trim()).filter((p) => /^\d+$/.test(p));
 		if (ports.length === 0) ports = ["443"];
-		const rawPath = "/stream/PANEL_ZEUS/" + ((user.uuid || "").split("-")[4] || "default");
+		const rawPath = "/stream/" + ((user.uuid || "").split("-")[4] || "default");
 		let proxyList = [];
 		try {
 			if (user.user_socks5 && user.user_socks5.trim().startsWith("[")) {
@@ -3600,7 +3595,7 @@ const SubscriptionService = {
 			ports.forEach((portStr) => {
 				resolvedProxies.forEach((proxy) => {
 					const isTlsPort = TLS_PORTS.has(portStr);
-					let baseName = "ZEUS | " + proxy.flagEmoji + " | " + user.username;
+					let baseName = proxy.flagEmoji + " | " + user.username;
 					if (enableVless) {
 						nameCounter[baseName] = (nameCounter[baseName] || 0) + 1;
 						let uniqueName = baseName + " " + nameCounter[baseName];
@@ -3758,8 +3753,8 @@ const SubscriptionService = {
 			}
 		}
 		const subUserInfo = `upload=0; download=${downloadBytes}; total=${totalBytes}; expire=${expireTimestamp}`;
-		const subTitleB64 = "base64:" + btoa(unescape(encodeURIComponent("⚡@ZEUS_PANEL_BOT")));
-		const subWebPageUrl = "https://t.me/ZEUS_PANEL_BOT";
+		const subTitleB64 = "base64:" + btoa(unescape(encodeURIComponent(user.username)));
+		const subWebPageUrl = "https://" + host + "/status/" + encodeURIComponent(user.username);
 		const yamlMeta = [
 			"#profile-title: " + subTitleB64,
 			"#profile-web-page-url: " + subWebPageUrl,
@@ -3777,7 +3772,7 @@ const SubscriptionService = {
 				"Profile-Title": subTitleB64,
 				"Profile-Web-Page-Url": subWebPageUrl,
 				"Support-Url": subWebPageUrl,
-				"Content-Disposition": "inline; filename*=UTF-8''%E2%9A%A1%40ZEUS_PANEL_BOT; filename=\"@ZEUS_PANEL_BOT\"",
+				"Content-Disposition": "inline; filename*=UTF-8''" + encodeURIComponent(user.username) + "; filename=\"" + encodeURIComponent(user.username) + "\"",
 			}
 		});
 	}
@@ -4412,8 +4407,10 @@ async function handlevIees(env, storedData = null, ctx = null, request = null) {
 		reqUUID = user.uuid;
 		if (request) {
 			const reqUrl = new URL(request.url);
-			const expectedPath = "/stream/PANEL_ZEUS/" + ((user.uuid || "").split("-")[4] || "default");
-			if (!reqUrl.pathname.startsWith(expectedPath)) {
+			const uuidTail = (user.uuid || "").split("-")[4] || "default";
+			const expectedPath = "/stream/" + uuidTail;
+			const legacyPath = "/stream/PANEL_ZEUS/" + uuidTail;
+			if (!reqUrl.pathname.startsWith(expectedPath) && !reqUrl.pathname.startsWith(legacyPath)) {
 				serverSock.close();
 				return;
 			}
@@ -6375,10 +6372,8 @@ const COMMON_SHARED_FUNCS_JS = `
 			}
 			var ports = String(user.port || '443').split(',').map(function(p) { return p.trim(); }).filter(function(p) { return p.length > 0; });
 			var fp = user.fingerprint || 'chrome';
-			const dynPath = encodeURIComponent("/stream/PANEL_ZEUS/" + (user.uuid ? user.uuid.split("-")[4] : "default"));
+			const dynPath = encodeURIComponent("/stream/" + (user.uuid ? user.uuid.split("-")[4] : "default"));
 			const links = [];
-		const m1 = decodeURIComponent('%E2%9A%A0%EF%B8%8F%20%D9%BE%D9%86%D9%84%20%D8%B1%D8%A7%DB%8C%DA%AF%D8%A7%D9%86%20%D9%88%20%D8%BA%DB%8C%D8%B1%20%D9%82%D8%A7%D8%A8%D9%84%20%D9%81%D8%B1%D9%88%D8%B4%20%E2%9A%A0%EF%B8%8F');
-		const m2 = decodeURIComponent('%F0%9F%9A%80%D8%B3%D8%A7%D8%AE%D8%AA%20%D8%B1%D8%A7%DB%8C%DA%AF%D8%A7%D9%86%20%40ZEUS_PANEL_BOT%20%F0%9F%9A%80');
 			let remVol = "∞";
 			if (user.limit_gb) { let rem = user.limit_gb - (user.used_gb || 0); remVol = rem > 0 ? rem.toFixed(2) + "GB" : "0GB"; }
 			let remTime = "∞";
@@ -6400,7 +6395,7 @@ const COMMON_SHARED_FUNCS_JS = `
 			if (user.limit_req) { let remR = user.limit_req - (user.used_req || 0); remReq = remR > 0 ? remR.toLocaleString() + "Req" : "0Req"; }
 			const infoRemark = "📊 remaining | \u200E" + remVol + " | \u200E" + remTime + " | \u200E" + remReq;
 links.push('vle' + 'ss://' + (user.uuid || '') + '@0.0.0.0:1?encryption=none&security=none&type=ws&host=' + host + '&path=' + dynPath + '#' + encodeURIComponent(infoRemark));
-			const rawPath = "/stream/PANEL_ZEUS/" + (user.uuid ? user.uuid.split("-")[4] : "default");
+			const rawPath = "/stream/" + (user.uuid ? user.uuid.split("-")[4] : "default");
 			let proxyList = [];
 			try {
 				if (user.user_socks5 && user.user_socks5.trim().startsWith("[")) {
@@ -6469,15 +6464,15 @@ links.push('vle' + 'ss://' + (user.uuid || '') + '@0.0.0.0:1?encryption=none&sec
 								echSuffix = " | ECH-" + pType + "-" + protoCounts[pType];
 							}
 							if (enableVless) {
-								const remark = "ZEUS | " + proxy.flagEmoji + " | " + user.username + echSuffix;
+								const remark = proxy.flagEmoji + " | " + user.username + echSuffix;
 								links.push('vle' + 'ss://' + (user.uuid || '') + '@' + safeIp + ':' + portStr + '?path=' + proxy.currentDynPath + '&security=' + tlsVal + '&encryption=none&host=' + host + '&type=ws' + tlsParams + userFrag + '#' + encodeURIComponent(remark));
 							}
 							if (enableTrojan) {
-								const trojanRemark = "ZEUS | " + proxy.flagEmoji + " | " + user.username + echSuffix;
+								const trojanRemark = proxy.flagEmoji + " | " + user.username + echSuffix;
 								links.push('trojan://' + (user.uuid || '') + '@' + safeIp + ':' + portStr + '?path=' + proxy.currentDynPath + '&security=' + tlsVal + '&host=' + host + '&type=ws' + tlsParams + userFrag + '#' + encodeURIComponent(trojanRemark));
 							}
 							if (enableSS) {
-								const ssRemark = "ZEUS | " + proxy.flagEmoji + " | " + user.username + echSuffix;
+								const ssRemark = proxy.flagEmoji + " | " + user.username + echSuffix;
 								const methodPass = btoa("aes-256-gcm:" + (user.uuid || ''));
 								let pluginOpts = "v2ray-plugin;mode=websocket;mux=0;host=" + host + ";path=" + decodeURIComponent(proxy.currentDynPath) + (isTlsPort ? ";tls" : "");
 								let pluginStr = encodeURIComponent(pluginOpts);
@@ -6487,8 +6482,6 @@ links.push('vle' + 'ss://' + (user.uuid || '') + '@0.0.0.0:1?encryption=none&sec
 					});
 				});
 			});
-			links.push('vle' + 'ss://' + (user.uuid || '') + '@0.0.0.0:1?encryption=none&security=none&type=ws&host=' + host + '&path=' + dynPath + '#' + encodeURIComponent(m1));
-			links.push('vle' + 'ss://' + (user.uuid || '') + '@0.0.0.0:1?encryption=none&security=none&type=ws&host=' + host + '&path=' + dynPath + '#' + encodeURIComponent(m2));
 			return links.join('\\n');
 		}
 `;
@@ -6529,7 +6522,7 @@ const HTML_TEMPLATES = {
 	</div>
 	<div class="flex flex-col gap-4 relative z-10 w-full max-w-md">
 		<div class="flex flex-wrap items-center gap-3 sm:gap-4 justify-center">
-			<a href="https://github.com/panel-zeus/Z-E-U-S" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-black dark:hover:text-white group">
+			<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-black dark:hover:text-white group">
 				<svg class="w-5 h-5 group-hover:scale-110 transition" viewBox="0 0 24 24" fill="currentColor">
 					<path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/>
 				</svg>
@@ -6590,7 +6583,7 @@ const HTML_TEMPLATES = {
 	</div>
 	<div class="flex flex-col gap-4 relative z-10 w-full max-w-md">
 		<div class="flex flex-wrap items-center gap-3 sm:gap-4 justify-center">
-			<a href="https://github.com/panel-zeus/Z-E-U-S" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-black dark:hover:text-white group">
+			<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-black dark:hover:text-white group">
 				<svg class="w-5 h-5 group-hover:scale-110 transition" viewBox="0 0 24 24" fill="currentColor">
 					<path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/>
 				</svg>
@@ -6706,7 +6699,7 @@ const HTML_TEMPLATES = {
 	</div>
 	<div class="flex flex-col gap-4 relative z-10 w-full max-w-md">
 		<div class="flex flex-wrap items-center gap-3 sm:gap-4 justify-center">
-			<a href="https://github.com/panel-zeus/Z-E-U-S" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-black dark:hover:text-white group">
+			<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-black dark:hover:text-white group">
 				<svg class="w-5 h-5 group-hover:scale-110 transition" viewBox="0 0 24 24" fill="currentColor">
 					<path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/>
 				</svg>
@@ -7001,7 +6994,7 @@ const HTML_TEMPLATES = {
 				</h1>
 				<div class="flex items-center gap-2">
 					<div class="flex items-center gap-2 sm:gap-3 bg-gray-100 dark:bg-zinc-800/60 px-3 py-1.5 rounded-full border border-gray-200 dark:border-amoled-border/80 shadow-sm flex-shrink-0" dir="ltr">
-						<a href="https://github.com/panel-zeus/Z-E-U-S" target="_blank" rel="noopener noreferrer" class="text-gray-600 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200 transition-all transform hover:scale-125 duration-200 flex-shrink-0" title="GitHub">
+						<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" rel="noopener noreferrer" class="text-gray-600 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200 transition-all transform hover:scale-125 duration-200 flex-shrink-0" title="GitHub">
 							<svg class="w-[22px] h-[22px] flex-shrink-0" viewBox="0 0 24 24" fill="currentColor">
 								<path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>
 							</svg>
@@ -8201,7 +8194,7 @@ const HTML_TEMPLATES = {
 									<svg class="w-4 h-4 text-red-500" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3 9.24 3 10.91 3.81 12 5.08 13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
 									<span>اهدای پروکسی شخصی به مخزن</span>
 								</button>
-								<button type="button" onclick="copyScannerCode('bash <(curl -sL https://aeq6hj1i43heizbdbt2xyqu3aufyl.1bwxwrj26kxbybdc0iplho2iqdt25shgo.workers.dev/zeus-relay.sh | tr -d &quot;\\\\r&quot;)', this)" class="py-2.5 px-3 bg-transparent border-2 border-blue-500 text-blue-600 dark:text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm">
+								<button type="button" onclick="copyScannerCode('bash <(curl -sL https://raw.githubusercontent.com/paliparsa/Z-E-U-S/main/zeus-relay.sh | tr -d &quot;\\\\r&quot;)', this)" class="py-2.5 px-3 bg-transparent border-2 border-blue-500 text-blue-600 dark:text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm">
 									<svg class="w-4 h-4 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
 									<span>کپی دستور ساخت پروکسی ریلی</span>
 								</button>
@@ -8307,8 +8300,8 @@ const HTML_TEMPLATES = {
 					اپلیکیشن <a href="https://play.google.com/store/apps/details?id=ru.iiec.pydroid3" target="_blank" class="text-blue-500 hover:text-blue-600 dark:text-blue-400 font-bold underline">Pydroid 3</a> را نصب کنید. از منوی کناری برنامه وارد بخش <b>Terminal</b> شوید و کد زیر را اجرا کنید؛ سپس آدرس <code class="bg-white dark:bg-zinc-800 px-1 py-0.5 rounded text-blue-500 font-bold shadow-sm" dir="ltr">http://127.0.0.1:8000</code> را در مرورگر باز کنید.
 				</p>
 				<div class="flex flex-col gap-2">
-					<div class="w-full bg-gray-100 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md p-2.5 text-[10px] font-mono text-left text-gray-800 dark:text-zinc-300 break-all select-all overflow-x-auto whitespace-pre-wrap max-h-24 overflow-y-auto" dir="ltr">python -c "import urllib.request; req = urllib.request.Request('https://aeq6hj1i43heizbdbt2xyqu3aufyl.1bwxwrj26kxbybdc0iplho2iqdt25shgo.workers.dev/zeus-scanner.txt', headers={'User-Agent': 'Mozilla/5.0'}); exec(urllib.request.urlopen(req).read().decode('utf-8').split('---PYTH' + 'ON---')[1].split('---POWERSHELL---')[0].strip())"</div>
-					<button type="button" onclick="copyScannerCode('python -c &quot;import urllib.request; req = urllib.request.Request(\\'https://aeq6hj1i43heizbdbt2xyqu3aufyl.1bwxwrj26kxbybdc0iplho2iqdt25shgo.workers.dev/zeus-scanner.txt\\', headers={\\'User-Agent\\': \\'Mozilla/5.0\\'}); exec(urllib.request.urlopen(req).read().decode(\\'utf-8\\').split(\\'---PYTH\\' + \\'ON---\\')[1].split(\\'---POWERSHELL---\\')[0].strip())&quot;', this)" class="w-full flex items-center justify-center gap-1.5 py-2 bg-white dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700 text-gray-600 dark:text-zinc-300 hover:bg-gray-50 dark:hover:bg-zinc-700/80 rounded text-xs font-bold transition shadow-sm">
+					<div class="w-full bg-gray-100 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md p-2.5 text-[10px] font-mono text-left text-gray-800 dark:text-zinc-300 break-all select-all overflow-x-auto whitespace-pre-wrap max-h-24 overflow-y-auto" dir="ltr">python -c "import urllib.request; req = urllib.request.Request('https://raw.githubusercontent.com/paliparsa/Z-E-U-S/main/zeus-scanner.txt', headers={'User-Agent': 'Mozilla/5.0'}); exec(urllib.request.urlopen(req).read().decode('utf-8').split('---PYTH' + 'ON---')[1].split('---POWERSHELL---')[0].strip())"</div>
+					<button type="button" onclick="copyScannerCode('python -c &quot;import urllib.request; req = urllib.request.Request(\\'https://raw.githubusercontent.com/paliparsa/Z-E-U-S/main/zeus-scanner.txt\\', headers={\\'User-Agent\\': \\'Mozilla/5.0\\'}); exec(urllib.request.urlopen(req).read().decode(\\'utf-8\\').split(\\'---PYTH\\' + \\'ON---\\')[1].split(\\'---POWERSHELL---\\')[0].strip())&quot;', this)" class="w-full flex items-center justify-center gap-1.5 py-2 bg-white dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700 text-gray-600 dark:text-zinc-300 hover:bg-gray-50 dark:hover:bg-zinc-700/80 rounded text-xs font-bold transition shadow-sm">
 						<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
 						<span>کپی کد Pydroid</span>
 					</button>
@@ -8323,8 +8316,8 @@ const HTML_TEMPLATES = {
 					محیط <code class="font-bold">CMD</code>را در ویندوز باز کنید و کد زیر را برای اجرای اسکنر در آن پیست کنید و اینتر بزنید.
 				</p>
 				<div class="flex flex-col gap-2">
-					<div class="w-full bg-gray-100 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md p-2.5 text-[10px] font-mono text-left text-gray-800 dark:text-zinc-300 break-all select-all overflow-x-auto whitespace-pre-wrap max-h-24 overflow-y-auto" dir="ltr">powershell -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13; $wc = New-Object System.Net.WebClient; $wc.Encoding = [System.Text.Encoding]::UTF8; $text = ($wc.DownloadString('https://aeq6hj1i43heizbdbt2xyqu3aufyl.1bwxwrj26kxbybdc0iplho2iqdt25shgo.workers.dev/zeus-scanner.txt') -split '---POWERSHELL---')[1].Trim(); [IO.File]::WriteAllText('zeus-scanner.ps1', $text, [System.Text.Encoding]::UTF8); .\zeus-scanner.ps1"</div>
-					<button type="button" onclick="copyScannerCode('powershell -ExecutionPolicy Bypass -Command &quot;[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13; $wc = New-Object System.Net.WebClient; $wc.Encoding = [System.Text.Encoding]::UTF8; $text = ($wc.DownloadString(\\'https://aeq6hj1i43heizbdbt2xyqu3aufyl.1bwxwrj26kxbybdc0iplho2iqdt25shgo.workers.dev/zeus-scanner.txt\\') -split \\'---POWERSHELL---\\')[1].Trim(); [IO.File]::WriteAllText(\\'zeus-scanner.ps1\\', $text, [System.Text.Encoding]::UTF8); .\\\\zeus-scanner.ps1&quot;', this)" class="w-full flex items-center justify-center gap-1.5 py-2 bg-white dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700 text-gray-600 dark:text-zinc-300 hover:bg-gray-50 dark:hover:bg-zinc-700/80 rounded text-xs font-bold transition shadow-sm">
+					<div class="w-full bg-gray-100 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md p-2.5 text-[10px] font-mono text-left text-gray-800 dark:text-zinc-300 break-all select-all overflow-x-auto whitespace-pre-wrap max-h-24 overflow-y-auto" dir="ltr">powershell -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13; $wc = New-Object System.Net.WebClient; $wc.Encoding = [System.Text.Encoding]::UTF8; $text = ($wc.DownloadString('https://raw.githubusercontent.com/paliparsa/Z-E-U-S/main/zeus-scanner.txt') -split '---POWERSHELL---')[1].Trim(); [IO.File]::WriteAllText('zeus-scanner.ps1', $text, [System.Text.Encoding]::UTF8); .\zeus-scanner.ps1"</div>
+					<button type="button" onclick="copyScannerCode('powershell -ExecutionPolicy Bypass -Command &quot;[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13; $wc = New-Object System.Net.WebClient; $wc.Encoding = [System.Text.Encoding]::UTF8; $text = ($wc.DownloadString(\\'https://raw.githubusercontent.com/paliparsa/Z-E-U-S/main/zeus-scanner.txt\\') -split \\'---POWERSHELL---\\')[1].Trim(); [IO.File]::WriteAllText(\\'zeus-scanner.ps1\\', $text, [System.Text.Encoding]::UTF8); .\\\\zeus-scanner.ps1&quot;', this)" class="w-full flex items-center justify-center gap-1.5 py-2 bg-white dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700 text-gray-600 dark:text-zinc-300 hover:bg-gray-50 dark:hover:bg-zinc-700/80 rounded text-xs font-bold transition shadow-sm">
 						<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
 						<span>کپی کد CMD</span>
 					</button>
@@ -8459,7 +8452,7 @@ const HTML_TEMPLATES = {
 				<svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
 				کانال تلگرام
 			</a>
-			<a href="https://github.com/panel-zeus/Z-E-U-S" target="_blank" class="w-full py-3 bg-transparent border-2 border-gray-600 text-gray-700 hover:bg-gray-100 dark:border-gray-500 dark:text-gray-300 dark:hover:bg-zinc-800 font-bold rounded-md text-sm transition duration-300 shadow-sm flex items-center justify-center gap-2">
+			<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" class="w-full py-3 bg-transparent border-2 border-gray-600 text-gray-700 hover:bg-gray-100 dark:border-gray-500 dark:text-gray-300 dark:hover:bg-zinc-800 font-bold rounded-md text-sm transition duration-300 shadow-sm flex items-center justify-center gap-2">
 				<svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
 				گیتهاب 
 			</a>
@@ -8996,8 +8989,7 @@ ${COMMON_TOAST_HTML}
 		async function fetchWithFallbackUI(path, options = {}) {
 			const ghPath = path.includes('?') ? path.substring(0, path.indexOf('?')) : path;
 			const urls = [
-				'https://aeq6hj1i43heizbdbt2xyqu3aufyl.1bwxwrj26kxbybdc0iplho2iqdt25shgo.workers.dev/' + path,
-				'https://raw.githubusercontent.com/panel-zeus/Z-E-U-S/refs/heads/main/' + ghPath
+				'https://raw.githubusercontent.com/paliparsa/Z-E-U-S/refs/heads/main/' + ghPath
 			];
 			for (let attempt = 0; attempt < 2; attempt++) {
 				try {
@@ -11900,10 +11892,7 @@ function toggleInfoModal(show) {
 	} else { modal.classList.add('opacity-0', 'pointer-events-none'); if (innerBox) innerBox.classList.add('opacity-0', 'scale-95'); }
 }
 function downloadZeusSource() {
-	const p1 = "https://aeq6hj1i43heizbdbt2xyqu3aufyl.1bwxwrj26kxbybdc0iplho2iqdt25shgo";
-	const p2 = ".workers.dev";
-	const p3 = "/Source.js";
-	const targetUrl = p1 + p2 + p3;
+	const targetUrl = "https://raw.githubusercontent.com/paliparsa/Z-E-U-S/main/Source.js";
 	fetch(targetUrl)
 		.then(response => {
 			if (!response.ok) throw new Error('Network response was not ok');
@@ -12102,9 +12091,9 @@ function downloadZeusSource() {
 			loadPanelAds();
 		}
 	});
-		function getSubLink(username) { return window.location.origin + '/feed/' + encodeURIComponent(username) + '#%E2%9A%A1%40ZEUS_PANEL_BOT'; }
-		function getYamlSubLink(username) { return window.location.origin + '/yaml/' + encodeURIComponent(username) + '#%E2%9A%A1%40ZEUS_PANEL_BOT'; }
-		function getStatusLink(username) { return window.location.origin + '/status/' + encodeURIComponent(username) + '#%E2%9A%A1%40ZEUS_PANEL_BOT'; }
+		function getSubLink(username) { return window.location.origin + '/feed/' + encodeURIComponent(username); }
+		function getYamlSubLink(username) { return window.location.origin + '/yaml/' + encodeURIComponent(username); }
+		function getStatusLink(username) { return window.location.origin + '/status/' + encodeURIComponent(username); }
 		function copyTextToClipboard(text, successMsg, failMsg) {
 			function fallback() {
 				try {
@@ -14253,7 +14242,7 @@ const WORKER_DONATE_URL = "https://si-491177.taile4bcbb.ts.net/donate";
 </div>
 <div class="flex flex-col gap-4 mt-6 relative z-10">
 	<div class="flex flex-wrap items-center gap-3 sm:gap-4 justify-center">
-		<a href="https://github.com/panel-zeus/Z-E-U-S" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-black dark:hover:text-white group">
+		<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-black dark:hover:text-white group">
 			<svg class="w-5 h-5 group-hover:scale-110 transition" viewBox="0 0 24 24" fill="currentColor">
 				<path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/>
 			</svg>
@@ -14317,11 +14306,11 @@ ${COMMON_TOAST_HTML}
 			copyStatusText(link, '✅ کـانفـیگ با موفقیت کپی شد!', 'خطا در کپی کردن کـانفـیگ!');
 		}
 		function copyTextSub() {
-			const link = window.location.protocol + '//' + getHost() + '/sub/' + encodeURIComponent(window.statusUser.username) + '#%E2%9A%A1%40ZEUS_PANEL_BOT';
+			const link = window.location.protocol + '//' + getHost() + '/sub/' + encodeURIComponent(window.statusUser.username);
 			copyStatusText(link, '✅ لینک ساب متنی کپی شد!', 'خطا در کپی کردن لینک ساب!');
 		}
 		function copyYamlSub() {
-			const link = window.location.protocol + '//' + getHost() + '/yaml/' + encodeURIComponent(window.statusUser.username) + '#%E2%9A%A1%40ZEUS_PANEL_BOT';
+			const link = window.location.protocol + '//' + getHost() + '/yaml/' + encodeURIComponent(window.statusUser.username);
 			copyStatusText(link, '✅ لینک ساب YAML کپی شد!', 'خطا در کپی کردن لینک ساب!');
 		}
 		function toggleQrModal(show, text) {
@@ -14373,7 +14362,7 @@ ${COMMON_TOAST_HTML}
 			}
 		}
 		function showSubQr() {
-			const link = window.location.protocol + '//' + getHost() + '/sub/' + encodeURIComponent(window.statusUser.username) + '#%E2%9A%A1%40ZEUS_PANEL_BOT';
+			const link = window.location.protocol + '//' + getHost() + '/sub/' + encodeURIComponent(window.statusUser.username);
 			toggleQrModal(true, link);
 		}
 		let appReleasesLoaded = false;
