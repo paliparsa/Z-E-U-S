@@ -2166,7 +2166,7 @@ const Router = {
 				const dbTokenRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'cf_token'").first();
 				const hasToken = !!env.CF_API_TOKEN || !!(dbTokenRow && dbTokenRow.value);
 				const autoUpdateRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'auto_update'").first();
-				const isAutoUpdateEnabled = autoUpdateRow ? autoUpdateRow.value === "1" : true;
+				const isAutoUpdateEnabled = autoUpdateRow ? autoUpdateRow.value === "1" : false;
 				return new Response(JSON.stringify({ has_token: hasToken, auto_update: isAutoUpdateEnabled }), { headers: { "Content-Type": "application/json" } });
 			}
 			if (body.action === "enable") {
@@ -12164,10 +12164,10 @@ function downloadBlueWorkerSource() {
 						});
 						qrCode.append(container);
 					} else {
-						container.innerHTML = '<img src="https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=' + encodeURIComponent(text) + '" class="mx-auto rounded shadow" alt="QR Code" />';
+						container.innerHTML = '<div class="text-center text-sm font-bold p-6">QR در دسترس نیست؛ لینک را دستی کپی کنید.</div>';
 					}
 				} catch (e) {
-					container.innerHTML = '<img src="https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=' + encodeURIComponent(text) + '" class="mx-auto rounded shadow" alt="QR Code" />';
+					container.innerHTML = '<div class="text-center text-sm font-bold p-6">QR در دسترس نیست؛ لینک را دستی کپی کنید.</div>';
 				}
 			}
 			setModalState('qr-modal', show);
@@ -13840,7 +13840,6 @@ async function fetchAndLoadProxy() {
 	}
 }
 
-const WORKER_DONATE_URL = "https://si-491177.taile4bcbb.ts.net/donate";
 		function toggleDonateModal(show) {
 			setModalState('donate-modal', show);
 			if (!show) {
@@ -13904,24 +13903,9 @@ const WORKER_DONATE_URL = "https://si-491177.taile4bcbb.ts.net/donate";
 				} catch(e) {}
 				if (isOpenProxy) { throw new Error('این پـروکـسـی عمومی و بدون رمز است (الکی یوزرنیم و پسورد نزن!)'); }
 				const countryCode = testData.country || 'UN';
-				resultSpan.innerText = 'پـروکـسـی سالم و اختصاصی است! در حال ارسال (' + countryCode + ')...';
-				const donateResponse = await fetch(WORKER_DONATE_URL, {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({
-						proxy: proxyInput,
-						country: countryCode
-					})
-				});
-				const donateData = await donateResponse.json();
-				if (donateData.success) {
-					resultSpan.innerText = '✅ ' + donateData.message;
-					resultSpan.className = 'text-[11px] font-bold text-green-600 w-full mt-1';
-					document.getElementById('donate-proxy-input').value = '';
-				} else {
-					resultSpan.innerText = ' ❌ خطا لطفا از ربات اهدا کنید : ' + donateData.error;
-					resultSpan.className = 'text-[11px] font-bold text-red-500 w-full mt-1 break-words';
-				}
+				resultSpan.innerText = '✅ پـروکـسـی سالم و اختصاصی است (' + countryCode + '). ارسال اهدایی غیرفعال است و پـروکـسـی به هیچ سرور خارجی فرستاده نشد.';
+				resultSpan.className = 'text-[11px] font-bold text-green-600 w-full mt-1';
+				document.getElementById('donate-proxy-input').value = '';
 			} catch (error) {
 				clearTimeout(timeoutId);
 				let errorMsg = error.message;
@@ -14345,10 +14329,10 @@ ${COMMON_TOAST_HTML}
 						});
 						qrCode.append(container);
 					} else {
-						container.innerHTML = '<img src="https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=' + encodeURIComponent(text) + '" class="mx-auto rounded shadow" alt="QR Code" />';
+						container.innerHTML = '<div class="text-center text-sm font-bold p-6">QR در دسترس نیست؛ لینک را دستی کپی کنید.</div>';
 					}
 				} catch (e) {
-					container.innerHTML = '<img src="https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=' + encodeURIComponent(text) + '" class="mx-auto rounded shadow" alt="QR Code" />';
+					container.innerHTML = '<div class="text-center text-sm font-bold p-6">QR در دسترس نیست؛ لینک را دستی کپی کنید.</div>';
 				}
 				modal.classList.remove('opacity-0', 'pointer-events-none');
 				modal.classList.add('opacity-100', 'pointer-events-auto');
