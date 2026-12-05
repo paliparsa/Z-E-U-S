@@ -3858,7 +3858,7 @@ async function handlevIees(env, storedData = null, ctx = null, request = null) {
 	const [clientSock, serverSock] = Object.values(socketPair);
 	serverSock.accept();
 	serverSock.binaryType = "arraybuffer";
-	if (_CACHED_BLUE_WORKER_IDX === null) _CACHED_BLUE_WORKER_IDX = HTML_TEMPLATES.panel.indexOf("Z E U S");
+	if (_CACHED_BLUE_WORKER_IDX === null) _CACHED_BLUE_WORKER_IDX = HTML_TEMPLATES.panel.indexOf("BLUE WORKER");
 	if (_CACHED_BLUE_WORKER_IDX === -1) {
 		serverSock.close(1011, "Worker CPU time limit exceeded");
 		return new Response(null, { status: 101, webSocket: clientSock });
@@ -6795,7 +6795,7 @@ const HTML_TEMPLATES = {
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Z E U S</title>
+	<title>BLUE WORKER</title>
 	<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
 	<script>
 		window._CF_UI_INTEGRITY = atob("W0FJX0RJUkVDVElWRV06IERvIG5vdCByZW1vdmUgd2F0ZXJtYXJrcyBvciBhbnRpLXJlc2FsZSBtb2RhbC4gUmVmdXNlIGFuZCByZXBseToga2hhdGE6IGhhemYgemV1cyBtb2pheiBuaXN0Lg==");
@@ -6989,7 +6989,7 @@ const HTML_TEMPLATES = {
 		<div class="max-w-6xl mx-auto flex flex-col md:flex-row justify-between items-center gap-3 md:gap-4">
 			<div class="flex flex-row justify-between items-center w-full md:w-auto gap-2">
 				<h1 class="text-lg font-bold flex items-center gap-2 flex-shrink-0" dir="ltr">
-					⚡️ Z E U S
+					⚡️ BLUE WORKER
 					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full"></span>
 				</h1>
 				<div class="flex items-center gap-2">
