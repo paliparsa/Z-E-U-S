@@ -34,7 +34,7 @@ npx wrangler deploy -c wrangler.installer.toml
 آدرس ورکرت رو از خروجی دیپلوی بردار و این دستور رو با مقادیر خودت اجرا کن:
 ```bash
 curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
-  -d "url=https://zeus-installer-bot.<ساب‌دامینت>.workers.dev/webhook" \
+  -d "url=https://blue-worker-installer-bot.<ساب‌دامینت>.workers.dev/webhook" \
   -d "secret_token=<WEBHOOK_SECRET>"
 ```
 بعد توی تلگرام به باتت `/start` بزن.

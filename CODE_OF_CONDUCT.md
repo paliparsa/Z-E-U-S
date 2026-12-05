@@ -2,7 +2,7 @@
 
 ## Our Pledge
 
-In the interest of fostering an open and welcoming environment, participation in the ZEUS PANEL project is expected to be a harassment-free experience for everyone, regardless of background, technical experience, or identity.
+In the interest of fostering an open and welcoming environment, participation in the BLUE WORKER PANEL project is expected to be a harassment-free experience for everyone, regardless of background, technical experience, or identity.
 
 ## Our Standards
 

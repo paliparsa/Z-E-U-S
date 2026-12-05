@@ -1,4 +1,4 @@
-// Zeus panel installer bot — single-file Cloudflare Worker.
+// Blue Worker panel installer bot — single-file Cloudflare Worker.
 // Receives a user's Cloudflare API token in Telegram, creates a D1 database
 // on their account and deploys Source.js from paliparsa/Z-E-U-S as a Worker.
 // The user's token is never stored in plaintext: it is used in the same
@@ -22,7 +22,7 @@ export function tokenTemplateUrl() {
   return (
     "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=" +
     perms +
-    "&accountId=*&zoneId=all&name=Zeus%20Panel%20Installer"
+    "&accountId=*&zoneId=all&name=Blue%20Worker%20Panel%20Installer"
   );
 }
 
@@ -570,7 +570,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/") {
-      return new Response("zeus installer bot: ok", {
+      return new Response("blue worker installer bot: ok", {
         headers: { "Content-Type": "text/plain; charset=utf-8" },
       });
     }

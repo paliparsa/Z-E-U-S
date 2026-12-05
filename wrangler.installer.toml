@@ -1,4 +1,4 @@
-name = "zeus-installer-bot"
+name = "blue-worker-installer-bot"
 main = "installer-bot.js"
 compatibility_date = "2026-07-10"
 workers_dev = true
