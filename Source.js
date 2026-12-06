@@ -286,7 +286,7 @@ async function checkAutoResets(env, ctx) {
 		localLastAutoResetCheck = now;
 		if (ctx) ctx.waitUntil(cache.put(cacheReq, new Response("1", { headers: { "Cache-Control": "max-age=3600" } })));
 		const todayUtc = Math.floor(now / 86400000) * 86400000;
-		await env.DB.prepare(`UPDATE users SET used_gb = 0, is_active = 1, last_reset_vol_time = ? WHERE auto_reset_vol_days > 0 AND ? >= (last_reset_vol_time + (auto_reset_vol_days * 86400000))`).bind(todayUtc, todayUtc).run();
+		await env.DB.prepare(`UPDATE users SET used_gb = 0, local_used_gb = 0, xui_used_gb = 0, is_active = 1, last_reset_vol_time = ? WHERE auto_reset_vol_days > 0 AND ? >= (last_reset_vol_time + (auto_reset_vol_days * 86400000))`).bind(todayUtc, todayUtc).run();
 		await env.DB.prepare(`UPDATE users SET used_req = 0, is_active = 1, last_reset_req_time = ? WHERE auto_reset_req_days > 0 AND ? >= (last_reset_req_time + (auto_reset_req_days * 86400000))`).bind(todayUtc, todayUtc).run();
 	} catch (e) { }
 }
@@ -1900,6 +1900,8 @@ const Router = {
 				limit_gb: user.limit_gb,
 				expiry_days: user.expiry_days,
 				used_gb: (user.used_gb || 0) + ((GLOBAL_TRAFFIC_CACHE.get(user.username) || 0) / (1024 * 1024 * 1024)),
+				local_used_gb: (Number(user.local_used_gb) || 0) + ((GLOBAL_TRAFFIC_CACHE.get(user.username) || 0) / (1024 * 1024 * 1024)),
+				xui_used_gb: Number(user.xui_used_gb) || 0,
 				limit_req: user.limit_req,
 				used_req: (user.used_req || 0) + (USER_REQ_CACHE.get(user.username) || 0),
 				is_active: user.is_active,
@@ -2964,7 +2966,7 @@ const Router = {
 					} else if (body.reset_action !== undefined) {
 						if (body.reset_action === "volume") {
 							{ const u0 = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first(); if (u0) await XuiService.syncUser(env, u0, true); }
-					await env.DB.prepare("UPDATE users SET used_gb = 0, is_active = 1 WHERE username = ?").bind(username).run();
+					await env.DB.prepare("UPDATE users SET used_gb = 0, local_used_gb = 0, xui_used_gb = 0, is_active = 1 WHERE username = ?").bind(username).run();
 					{ const u1 = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first(); if (u1) await XuiService.syncUser(env, u1, true); }
 							GLOBAL_TRAFFIC_CACHE.set(username, 0);
 						} else if (body.reset_action === "req") {
@@ -3057,7 +3059,7 @@ const Router = {
 						const countRow = await env.DB.prepare("SELECT COUNT(*) AS total FROM users" + whereSql).bind(...binds).first();
 						const total = countRow ? Number(countRow.total) || 0 : 0;
 						const aggRow = await env.DB.prepare("SELECT COUNT(*) AS totalUsers, COALESCE(SUM(COALESCE(lifetime_used_gb, used_gb, 0)), 0) AS totalUsageGb FROM users").first();
-						const cols = full ? "*" : "id, username, uuid, limit_gb, expiry_days, connection_type, tls, port, fingerprint, used_gb, lifetime_used_gb, is_active, created_at, used_req, limit_req, ip_limit, max_connections, enable_direct, user_proxy_iata, start_on_first_connect, first_connection_time, auto_rotate_ip, ech, ips, user_socks5, user_proxy_ip";
+						const cols = full ? "*" : "id, username, uuid, limit_gb, expiry_days, connection_type, tls, port, fingerprint, used_gb, local_used_gb, xui_used_gb, lifetime_used_gb, is_active, created_at, used_req, limit_req, ip_limit, max_connections, enable_direct, user_proxy_iata, start_on_first_connect, first_connection_time, auto_rotate_ip, ech, ips, user_socks5, user_proxy_ip";
 						const { results } = await env.DB.prepare("SELECT " + cols + " FROM users" + whereSql + " ORDER BY " + orderSql + " LIMIT ? OFFSET ?").bind(...binds, pageSize, (page - 1) * pageSize).all();
 						const now = Date.now();
 						const enrichedUsers = (results || []).map((user) => {
@@ -3067,6 +3069,8 @@ const Router = {
 							const out = {
 								...user,
 								used_gb: (user.used_gb || 0) + ((GLOBAL_TRAFFIC_CACHE.get(user.username) || 0) / (1024 * 1024 * 1024)),
+								local_used_gb: (Number(user.local_used_gb) || 0) + ((GLOBAL_TRAFFIC_CACHE.get(user.username) || 0) / (1024 * 1024 * 1024)),
+								xui_used_gb: Number(user.xui_used_gb) || 0,
 								used_req: (user.used_req || 0) + (USER_REQ_CACHE.get(user.username) || 0),
 								is_online: currentOnlineCount > 0 ? 1 : 0,
 								online_count: currentOnlineCount,
@@ -3165,7 +3169,7 @@ const Router = {
 					}
 				}
 				if (request.method === "POST") {
-					const { username, uuid, limit_gb, expiry_days, limit_req, ips, tls, port, fingerprint, ip_limit, used_gb, used_req, created_at, is_active, block_porn, block_ads, frag_len, frag_int, advanced_frag, cipher_suites, tls_mask, ech, user_proxy_iata, user_socks5, user_proxy_ip, auto_reset_vol_days, auto_reset_req_days, auto_rotate_ip, rotate_time, ip_operator, ip_count, auto_rotate_user_proxy, start_on_first_connect, enable_direct, connection_type, protocols } = await readJsonBody(request);
+					const { username, uuid, limit_gb, expiry_days, limit_req, ips, tls, port, fingerprint, ip_limit, used_gb, local_used_gb, xui_used_gb, used_req, created_at, is_active, block_porn, block_ads, frag_len, frag_int, advanced_frag, cipher_suites, tls_mask, ech, user_proxy_iata, user_socks5, user_proxy_ip, auto_reset_vol_days, auto_reset_req_days, auto_rotate_ip, rotate_time, ip_operator, ip_count, auto_rotate_user_proxy, start_on_first_connect, enable_direct, connection_type, protocols } = await readJsonBody(request);
 					if (!username) {
 						return new Response(JSON.stringify({ error: "نام کاربری اجباری است" }), { status: 400, headers: { "Content-Type": "application/json" } });
 					}
@@ -3184,6 +3188,10 @@ const Router = {
 					}
 					const parsedUsedGb = parseFloat(used_gb);
 					const finalUsedGb = !isNaN(parsedUsedGb) ? parsedUsedGb : 0;
+					const parsedLocalUsedGb = parseFloat(local_used_gb);
+					const parsedXuiUsedGb = parseFloat(xui_used_gb);
+					const finalXuiUsedGb = !isNaN(parsedXuiUsedGb) && parsedXuiUsedGb > 0 ? parsedXuiUsedGb : 0;
+					const finalLocalUsedGb = !isNaN(parsedLocalUsedGb) && parsedLocalUsedGb >= 0 ? parsedLocalUsedGb : Math.max(0, finalUsedGb - finalXuiUsedGb);
 					const parsedUsedReq = parseInt(used_req);
 					const finalUsedReq = !isNaN(parsedUsedReq) ? parsedUsedReq : 0;
 					const finalCreatedAt = created_at || new Date().toISOString();
@@ -3201,8 +3209,8 @@ const Router = {
 							finalConnType = protocols.join(",");
 						} else if (connection_type) { finalConnType = connection_type; }
 						const trojanHash = sha224Pure(finalUuid);
-						await env.DB.prepare("INSERT INTO users (username, uuid, limit_gb, expiry_days, limit_req, ips, connection_type, tls, port, fingerprint, max_connections, ip_limit, used_gb, used_req, created_at, is_active, block_porn, block_ads, frag_len, frag_int, advanced_frag, cipher_suites, tls_mask, ech, user_proxy_iata, user_socks5, user_proxy_ip, auto_reset_vol_days, auto_reset_req_days, last_reset_vol_time, last_reset_req_time, auto_rotate_ip, rotate_time, ip_operator, ip_count, last_rotate_time, auto_rotate_user_proxy, start_on_first_connect, first_connection_time, trojan_hash, enable_direct) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-							.bind(username, finalUuid, limit_gb ? parseFloat(limit_gb) : null, expiry_days ? parseInt(expiry_days) : null, limit_req ? parseInt(limit_req) : null, ips || null, finalConnType, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, finalUsedGb, finalUsedReq, finalCreatedAt, finalIsActive, block_porn ? 1 : 0, block_ads ? 1 : 0, frag_len !== undefined ? frag_len : "200-3000", frag_int !== undefined ? frag_int : "1-2", advanced_frag || null, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, user_proxy_ip || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, todayUtc, todayUtc, auto_rotate_ip || 0, rotate_time || 0, ip_operator || "all", ip_count || 20, nowTime, auto_rotate_user_proxy ? 1 : 0, start_on_first_connect ? 1 : 0, null, trojanHash, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1)
+						await env.DB.prepare("INSERT INTO users (username, uuid, limit_gb, expiry_days, limit_req, ips, connection_type, tls, port, fingerprint, max_connections, ip_limit, used_gb, local_used_gb, xui_used_gb, used_req, created_at, is_active, block_porn, block_ads, frag_len, frag_int, advanced_frag, cipher_suites, tls_mask, ech, user_proxy_iata, user_socks5, user_proxy_ip, auto_reset_vol_days, auto_reset_req_days, last_reset_vol_time, last_reset_req_time, auto_rotate_ip, rotate_time, ip_operator, ip_count, last_rotate_time, auto_rotate_user_proxy, start_on_first_connect, first_connection_time, trojan_hash, enable_direct) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+							.bind(username, finalUuid, limit_gb ? parseFloat(limit_gb) : null, expiry_days ? parseInt(expiry_days) : null, limit_req ? parseInt(limit_req) : null, ips || null, finalConnType, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, finalUsedGb, finalLocalUsedGb, finalXuiUsedGb, finalUsedReq, finalCreatedAt, finalIsActive, block_porn ? 1 : 0, block_ads ? 1 : 0, frag_len !== undefined ? frag_len : "200-3000", frag_int !== undefined ? frag_int : "1-2", advanced_frag || null, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, user_proxy_ip || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, todayUtc, todayUtc, auto_rotate_ip || 0, rotate_time || 0, ip_operator || "all", ip_count || 20, nowTime, auto_rotate_user_proxy ? 1 : 0, start_on_first_connect ? 1 : 0, null, trojanHash, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1)
 							.run();
 						return new Response(JSON.stringify({ success: true }), { headers: { "Content-Type": "application/json" } });
 					} catch (err) {
@@ -3258,7 +3266,7 @@ const DbService = {
 			try {
 				const { results } = await db.prepare("PRAGMA table_info(users)").all();
 				const existingCols = new Set((results || []).map((r) => r.name));
-				const colsToAdd = [{ name: "advanced_frag", def: "TEXT DEFAULT NULL" }, { name: "cipher_suites", def: "TEXT DEFAULT NULL" }, { name: "tls_mask", def: "TEXT DEFAULT NULL" }, { name: "ech", def: "TEXT DEFAULT NULL" }, { name: "is_active", def: "INTEGER DEFAULT 1" }, { name: "last_active", def: "INTEGER" }, { name: "fingerprint", def: "TEXT DEFAULT 'chrome'" }, { name: "max_connections", def: "INTEGER" }, { name: "limit_req", def: "INTEGER" }, { name: "used_req", def: "INTEGER DEFAULT 0" }, { name: "ip_limit", def: "INTEGER DEFAULT NULL" }, { name: "active_ips", def: "TEXT DEFAULT NULL" }, { name: "block_porn", def: "INTEGER DEFAULT 0" }, { name: "block_ads", def: "INTEGER DEFAULT 0" }, { name: "frag_len", def: "TEXT DEFAULT '200-3000'" }, { name: "frag_int", def: "TEXT DEFAULT '1-2'" }, { name: "lifetime_used_gb", def: "REAL DEFAULT 0" }, { name: "user_proxy_ip", def: "TEXT DEFAULT NULL" }, { name: "user_proxy_iata", def: "TEXT DEFAULT NULL" }, { name: "user_socks5", def: "TEXT DEFAULT NULL" }, { name: "auto_reset_vol_days", def: "INTEGER DEFAULT 0" }, { name: "auto_reset_req_days", def: "INTEGER DEFAULT 0" }, { name: "last_reset_vol_time", def: "INTEGER DEFAULT 0" }, { name: "last_reset_req_time", def: "INTEGER DEFAULT 0" }, { name: "auto_rotate_ip", def: "INTEGER DEFAULT 1" }, { name: "rotate_time", def: "INTEGER DEFAULT 0" }, { name: "ip_operator", def: "TEXT DEFAULT 'all'" }, { name: "ip_count", def: "INTEGER DEFAULT 15" }, { name: "last_rotate_time", def: "INTEGER DEFAULT 0" }, { name: "auto_rotate_user_proxy", def: "INTEGER DEFAULT 0" }, { name: "start_on_first_connect", def: "INTEGER DEFAULT 0" }, { name: "first_connection_time", def: "INTEGER DEFAULT NULL" }, { name: "trojan_hash", def: "TEXT DEFAULT NULL" }, { name: "enable_direct", def: "INTEGER DEFAULT 1" }, { name: "xui_quota_disabled", def: "INTEGER DEFAULT 0" }];
+				const colsToAdd = [{ name: "advanced_frag", def: "TEXT DEFAULT NULL" }, { name: "cipher_suites", def: "TEXT DEFAULT NULL" }, { name: "tls_mask", def: "TEXT DEFAULT NULL" }, { name: "ech", def: "TEXT DEFAULT NULL" }, { name: "is_active", def: "INTEGER DEFAULT 1" }, { name: "last_active", def: "INTEGER" }, { name: "fingerprint", def: "TEXT DEFAULT 'chrome'" }, { name: "max_connections", def: "INTEGER" }, { name: "limit_req", def: "INTEGER" }, { name: "used_req", def: "INTEGER DEFAULT 0" }, { name: "ip_limit", def: "INTEGER DEFAULT NULL" }, { name: "active_ips", def: "TEXT DEFAULT NULL" }, { name: "block_porn", def: "INTEGER DEFAULT 0" }, { name: "block_ads", def: "INTEGER DEFAULT 0" }, { name: "frag_len", def: "TEXT DEFAULT '200-3000'" }, { name: "frag_int", def: "TEXT DEFAULT '1-2'" }, { name: "lifetime_used_gb", def: "REAL DEFAULT 0" }, { name: "user_proxy_ip", def: "TEXT DEFAULT NULL" }, { name: "user_proxy_iata", def: "TEXT DEFAULT NULL" }, { name: "user_socks5", def: "TEXT DEFAULT NULL" }, { name: "auto_reset_vol_days", def: "INTEGER DEFAULT 0" }, { name: "auto_reset_req_days", def: "INTEGER DEFAULT 0" }, { name: "last_reset_vol_time", def: "INTEGER DEFAULT 0" }, { name: "last_reset_req_time", def: "INTEGER DEFAULT 0" }, { name: "auto_rotate_ip", def: "INTEGER DEFAULT 1" }, { name: "rotate_time", def: "INTEGER DEFAULT 0" }, { name: "ip_operator", def: "TEXT DEFAULT 'all'" }, { name: "ip_count", def: "INTEGER DEFAULT 15" }, { name: "last_rotate_time", def: "INTEGER DEFAULT 0" }, { name: "auto_rotate_user_proxy", def: "INTEGER DEFAULT 0" }, { name: "start_on_first_connect", def: "INTEGER DEFAULT 0" }, { name: "first_connection_time", def: "INTEGER DEFAULT NULL" }, { name: "trojan_hash", def: "TEXT DEFAULT NULL" }, { name: "enable_direct", def: "INTEGER DEFAULT 1" }, { name: "xui_quota_disabled", def: "INTEGER DEFAULT 0" }, { name: "local_used_gb", def: "REAL DEFAULT NULL" }, { name: "xui_used_gb", def: "REAL DEFAULT NULL" }];
 				const stmts = [];
 				for (const col of colsToAdd) {
 					if (!existingCols.has(col.name)) {
@@ -3284,6 +3292,11 @@ const DbService = {
 			try { await db.prepare("UPDATE users SET ip_limit = max_connections WHERE ip_limit IS NULL AND max_connections IS NOT NULL").run(); } catch (e) { }
 			try { await db.prepare("UPDATE users SET lifetime_used_gb = used_gb WHERE lifetime_used_gb = 0 OR lifetime_used_gb IS NULL").run(); } catch (e) { }
 			try { await db.prepare("UPDATE users SET fingerprint = 'chrome' WHERE fingerprint = 'unsafe'").run(); } catch (e) { }
+			// v1.7.0 split-usage backfill (one-time: only rows whose split
+			// counters are still NULL; exact counters are never overwritten).
+			// xui share = sum of linked clients' stored used bytes; local
+			// share = the rest of used_gb (never negative).
+			try { await db.prepare("UPDATE users SET xui_used_gb = COALESCE((SELECT SUM(COALESCE(client_used_bytes, 0)) / 1073741824.0 FROM xui_links WHERE xui_links.username = users.username), 0), local_used_gb = MAX(0, COALESCE(used_gb, 0) - COALESCE((SELECT SUM(COALESCE(client_used_bytes, 0)) / 1073741824.0 FROM xui_links WHERE xui_links.username = users.username), 0)) WHERE local_used_gb IS NULL OR xui_used_gb IS NULL").run(); } catch (e) { }
 		}
 		schemaEnsured = true;
 	},
@@ -3609,7 +3622,7 @@ const XuiService = {
                     .bind(client.up, client.down, client.subId || link.sub_id || "", JSON.stringify(client.inboundIds || []), baseline, xuiNum(client.total), xuiNum(client.up) + xuiNum(client.down), link.id));
             }
             if (deltaBytes > 0) {
-                stmts.push(env.DB.prepare("UPDATE users SET used_gb = used_gb + ?, lifetime_used_gb = lifetime_used_gb + ? WHERE username = ?").bind(deltaGb, deltaGb, user.username));
+                stmts.push(env.DB.prepare("UPDATE users SET used_gb = used_gb + ?, lifetime_used_gb = lifetime_used_gb + ?, xui_used_gb = COALESCE(xui_used_gb, 0) + ? WHERE username = ?").bind(deltaGb, deltaGb, deltaGb, user.username));
             }
             if (stmts.length) await env.DB.batch(stmts);
             const fresh = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(user.username).first();
@@ -4249,8 +4262,8 @@ const XuiService = {
         const exp = this.expiryFields(client);
         const uuid = crypto.randomUUID();
         const todayUtc = Math.floor(Date.now() / 86400000) * 86400000;
-        await env.DB.prepare("INSERT INTO users (username, uuid, limit_gb, expiry_days, ips, connection_type, tls, port, fingerprint, used_gb, lifetime_used_gb, created_at, is_active, user_socks5, ip_operator, ip_count, auto_rotate_ip, rotate_time, auto_rotate_user_proxy, start_on_first_connect, trojan_hash, enable_direct, last_reset_vol_time, last_reset_req_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-            .bind(email, uuid, client.total > 0 ? client.total / 1073741824 : null, exp.expiry_days, ips || null, "vless", "on", "443", "chrome", usedGb, usedGb, exp.created_at, client.enable ? 1 : 0, proxies.length ? JSON.stringify(proxies) : null, "all|mixed", 1, 0, 0, 1, exp.start_on_first_connect, sha224Pure(uuid), 0, todayUtc, todayUtc).run();
+        await env.DB.prepare("INSERT INTO users (username, uuid, limit_gb, expiry_days, ips, connection_type, tls, port, fingerprint, used_gb, local_used_gb, xui_used_gb, lifetime_used_gb, created_at, is_active, user_socks5, ip_operator, ip_count, auto_rotate_ip, rotate_time, auto_rotate_user_proxy, start_on_first_connect, trojan_hash, enable_direct, last_reset_vol_time, last_reset_req_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(email, uuid, client.total > 0 ? client.total / 1073741824 : null, exp.expiry_days, ips || null, "vless", "on", "443", "chrome", usedGb, 0, usedGb, usedGb, exp.created_at, client.enable ? 1 : 0, proxies.length ? JSON.stringify(proxies) : null, "all|mixed", 1, 0, 0, 1, exp.start_on_first_connect, sha224Pure(uuid), 0, todayUtc, todayUtc).run();
         const proxyComplete = proxies.length >= proxySet.targetCountries.length;
         await env.DB.prepare("INSERT INTO xui_links (username, client_email, sub_id, inbound_ids, last_up, last_down, local_baseline_gb, client_total_bytes, client_used_bytes, managed, client_enable, proxy_topup_at, proxy_countries_sig, last_sync_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
             .bind(email, email, client.subId || "", JSON.stringify(client.inboundIds || []), client.up, client.down, usedGb, xuiNum(client.total), xuiNum(client.up) + xuiNum(client.down), 1, client.enable ? 1 : 0, proxyComplete ? Date.now() : Date.now() - 3000000, proxySet.signature).run();
@@ -5226,7 +5239,7 @@ async function flushExpiredTraffic(env) {
 			USER_REQ_CACHE.set(uname, 0);
 			const deltaGb = cachedBytes / (1024 * 1024 * 1024);
 			try {
-				await env.DB.prepare("UPDATE users SET used_gb = used_gb + ?, lifetime_used_gb = lifetime_used_gb + ?, used_req = used_req + ?, last_active = ? WHERE username = ?").bind(deltaGb, deltaGb, cachedReqs, now, uname).run();
+				await env.DB.prepare("UPDATE users SET used_gb = used_gb + ?, lifetime_used_gb = lifetime_used_gb + ?, local_used_gb = COALESCE(local_used_gb, 0) + ?, used_req = used_req + ?, last_active = ? WHERE username = ?").bind(deltaGb, deltaGb, deltaGb, cachedReqs, now, uname).run();
 			} catch (e) {
 				console.error(e.message);
 			} finally {
@@ -5332,7 +5345,7 @@ async function handlevIees(env, storedData = null, ctx = null, request = null) {
 			let deltaGb = toCommit / (1024 * 1024 * 1024);
 			let writeTask = async () => {
 				try {
-					await env.DB.prepare("UPDATE users SET used_gb = used_gb + ?, lifetime_used_gb = lifetime_used_gb + ?, used_req = used_req + ?, last_active = ? WHERE username = ?").bind(deltaGb, deltaGb, toCommitReq, now, username).run();
+					await env.DB.prepare("UPDATE users SET used_gb = used_gb + ?, lifetime_used_gb = lifetime_used_gb + ?, local_used_gb = COALESCE(local_used_gb, 0) + ?, used_req = used_req + ?, last_active = ? WHERE username = ?").bind(deltaGb, deltaGb, deltaGb, toCommitReq, now, username).run();
 				} catch (e) {
 					console.error(e.message);
 					GLOBAL_TRAFFIC_CACHE.set(username, (GLOBAL_TRAFFIC_CACHE.get(username) || 0) + toCommit);
@@ -5383,7 +5396,7 @@ async function handlevIees(env, storedData = null, ctx = null, request = null) {
 				const deltaGb = cachedBytes / (1024 * 1024 * 1024);
 				const writeTask = async () => {
 					try {
-						await env.DB.prepare("UPDATE users SET used_gb = used_gb + ?, lifetime_used_gb = lifetime_used_gb + ?, used_req = used_req + ?, last_active = ? WHERE username = ?").bind(deltaGb, deltaGb, cachedReqs, nowOff, uname).run();
+						await env.DB.prepare("UPDATE users SET used_gb = used_gb + ?, lifetime_used_gb = lifetime_used_gb + ?, local_used_gb = COALESCE(local_used_gb, 0) + ?, used_req = used_req + ?, last_active = ? WHERE username = ?").bind(deltaGb, deltaGb, deltaGb, cachedReqs, nowOff, uname).run();
 					} catch (e) {
 						console.error(e.message);
 						GLOBAL_TRAFFIC_CACHE.set(uname, (GLOBAL_TRAFFIC_CACHE.get(uname) || 0) + cachedBytes);
@@ -7930,7 +7943,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-8 text-center flex flex-col items-center gap-4 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.6.4</span>
+			<span>v1.7.0</span>
 		</div>
 		<div class="p-4 bg-zinc-50 dark:bg-zinc-900/20 text-zinc-500 rounded-full mb-2">
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -7991,7 +8004,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.6.4</span>
+			<span>v1.7.0</span>
 		</div>
 		<h2 class="text-xl font-bold mb-2 text-center text-zinc-600 dark:text-zinc-400">تنظیم رمز عبور جدید</h2>
 		<p class="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">این اولین ورود شما به پـنـل مدیریت است. لطفاً رمز عبور خود را تعیین کنید.</p>
@@ -8080,7 +8093,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.6.4</span>
+			<span>v1.7.0</span>
 		</div>
 		<div id="login-section">
 			<h2 class="text-xl font-bold mb-6 text-center text-zinc-600 dark:text-zinc-400">ورود به پـنـل مدیریت</h2>
@@ -8406,7 +8419,7 @@ const HTML_TEMPLATES = {
 			<div class="flex flex-row justify-between items-center w-full md:w-auto gap-2">
 				<h1 class="text-lg font-bold flex items-center gap-2 flex-shrink-0" dir="ltr">
 					⚡️ BLUE WORKER
-					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.6.4</span>
+					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.7.0</span>
 				</h1>
 				<div class="flex items-center gap-2">
 					<div class="flex items-center gap-2 sm:gap-3 bg-gray-100 dark:bg-zinc-800/60 px-3 py-1.5 rounded-full border border-gray-200 dark:border-amoled-border/80 shadow-sm flex-shrink-0" dir="ltr">
@@ -12393,13 +12406,23 @@ async function executeRocketCreate() {
 							'</div>' +
 						'</div>';
 					}
+					const fmtVolGb = function(v) { v = Math.max(0, Number(v) || 0); if (v < 1) { const mb = v * 1024; return (mb < 10 ? mb.toFixed(1) : mb.toFixed(0)) + ' MB'; } return v.toFixed(2) + ' GB'; };
+					const splitLocalGb = (user.local_used_gb !== undefined && user.local_used_gb !== null) ? (Number(user.local_used_gb) || 0) : Math.max(0, usedGb - (Number(user.xui_used_gb) || 0));
+					const splitXuiGb = Number(user.xui_used_gb) || 0;
+					const splitRow = function(label, val) { return '<div class="flex items-center justify-between gap-2"><span class="text-gray-500 dark:text-zinc-400 font-bold">' + label + '</span><span class="text-gray-900 dark:text-zinc-100 font-black" dir="ltr">' + val + '</span></div>'; };
+					const splitHtml = '<div class="flex flex-col gap-0.5 w-full mt-1 pt-1 border-t border-gray-200 dark:border-amoled-border text-[9px] leading-tight select-none">'
+						+ splitRow('کل حجم', user.limit_gb ? fmtVolGb(user.limit_gb) : '∞')
+						+ splitRow('مصرف لوکال', fmtVolGb(splitLocalGb))
+						+ splitRow('مصرف ثنایی', fmtVolGb(splitXuiGb))
+						+ splitRow('باقی‌مانده', user.limit_gb ? fmtVolGb(Math.max(0, user.limit_gb - usedGb)) : '∞')
+						+ '</div>';
 					let volumeHtml = '';
 					if (user.limit_gb) {
 						const limitPercent = Math.min((usedGb / user.limit_gb) * 100, 100);
 						const limitHue = 120 - (limitPercent * 1.2);
 						const formattedLimit = user.limit_gb < 1 ? (user.limit_gb * 1024).toFixed(0) + 'MB' : user.limit_gb + 'GB';
 						const formattedUsedClean = usedGb < 1 ? (usedGb * 1024).toFixed(0) + 'MB' : usedGb.toFixed(2) + 'GB';
-						volumeHtml = '<div class="flex flex-col gap-1.5 w-full min-w-[65px] max-w-[90px] mx-auto select-none">' +
+						volumeHtml = '<div class="flex flex-col gap-1.5 w-full min-w-[118px] max-w-[150px] mx-auto select-none">' +
 							'<div class="relative flex flex-row items-center justify-between text-[9px] text-gray-500 dark:text-gray-400 font-medium whitespace-nowrap">' +
 								'<span class="text-gray-800 dark:text-zinc-200 leading-none font-bold z-10" dir="ltr">' + formattedUsedClean + '</span>' +
 								'<button data-user="' + encodeURIComponent(user.username) + '" data-action="volume" onclick="resetUserData(this.dataset.user, this.dataset.action)" title="ریست" class="absolute left-1/2 -translate-x-1/2 w-3.5 h-3.5 flex items-center justify-center bg-zinc-50 dark:bg-zinc-900/30 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 rounded-md border border-zinc-200 dark:border-zinc-800 transition shadow-sm cursor-pointer z-20"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></button>' +
@@ -12411,7 +12434,7 @@ async function executeRocketCreate() {
 						'</div>';
 					} else {
 						const formattedUsedClean = usedGb < 1 ? (usedGb * 1024).toFixed(0) + 'MB' : usedGb.toFixed(2) + 'GB';
-						volumeHtml = '<div class="flex flex-col gap-1.5 w-full min-w-[65px] max-w-[90px] mx-auto select-none">' +
+						volumeHtml = '<div class="flex flex-col gap-1.5 w-full min-w-[118px] max-w-[150px] mx-auto select-none">' +
 							'<div class="relative flex flex-row items-center justify-between text-[9px] text-gray-500 dark:text-gray-400 font-medium whitespace-nowrap">' +
 								'<span class="text-gray-800 dark:text-zinc-200 leading-none font-bold z-10" dir="ltr">' + formattedUsedClean + '</span>' +
 								'<button data-user="' + encodeURIComponent(user.username) + '" data-action="volume" onclick="resetUserData(this.dataset.user, this.dataset.action)" title="ریست" class="absolute left-1/2 -translate-x-1/2 w-3.5 h-3.5 flex items-center justify-center bg-zinc-50 dark:bg-zinc-900/30 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 rounded-md border border-zinc-200 dark:border-zinc-800 transition shadow-sm cursor-pointer z-20"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></button>' +
@@ -12422,6 +12445,7 @@ async function executeRocketCreate() {
 							'</div>' +
 						'</div>';
 					}
+					volumeHtml = volumeHtml.replace(/<\\/div>$/, splitHtml + '</div>');
 					let expiryHtml = '';
 					if (user.expiry_days) {
 						const expiryHue = daysPercent * 1.2;
@@ -14693,6 +14717,8 @@ async function testUserSocksProxy() {
 							fingerprint: (!u.fingerprint || u.fingerprint === 'unsafe') ? 'chrome' : u.fingerprint,
 							ip_limit: u.ip_limit !== undefined ? u.ip_limit : u.max_connections,
 							used_gb: u.used_gb,
+							local_used_gb: u.local_used_gb,
+							xui_used_gb: u.xui_used_gb,
 							used_req: u.used_req,
 							created_at: u.created_at,
 							is_active: u.is_active,
@@ -14794,8 +14820,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.6.4';
+		const CURRENT_VERSION = '1.7.0';
 		const CHANGELOG = {
+			'1.7.0': 'نمایش دقیق حجم روی کارت کاربر لوکال: کل حجم، مصرف لوکال، مصرف ثنایی و باقی‌مانده با شمارنده‌های جدا',
 			'1.6.4': 'رفع اتصال آیفون: افزودن alpn=http/1.1 به کانفیگ‌های TLS و تغییر فینگرپرینت پیش‌فرض از unsafe به chrome',
 			'1.6.3': 'رفع نمایش گمراه‌کننده فرگمنت: کاربر خاموش با فیلد خالی و وضعیت خاموش باز می‌شود و سوییچ در تم روشن و تیره واضح است',
 			'1.6.2': 'قانون ایمنی ثنایی: بلو ورکر دیگر ترافیک، حجم، انقضا و حذف کلاینت ثنایی را دست نمی‌زند؛ اکسترنال ساب فقط با اندپوینت اختصاصی',

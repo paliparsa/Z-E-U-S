@@ -81,8 +81,8 @@ Do not paste tokens into chat or commit them; GitHub secrets only.
 
 ## Versioning
 
-Versions were renumbered from 1 (current: **v1.6.4** = generation 1, sixth
-update, fix counter 4). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
+Versions were renumbered from 1 (current: **v1.7.0** = generation 1, seventh
+update, fix counter 0). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
 fix = patch+1 (`1.4.0 -> 1.4.1`), big rewrite = major+1 (`1.x -> 2.0.0`).
 `CURRENT_VERSION` in `Source.js` is the single source of truth; keep
 `package.json` version in sync. Update checks are manual only (update button);
@@ -211,3 +211,20 @@ flash/quick create, and the create form; existing users with
 generation maps missing/unsafe to chrome as a safety net. `unsafe`
 remains selectable in the UI (labelled Android-only). Fragment
 behavior is unchanged; non-TLS configs are unchanged.
+
+1.7.0 split usage on the local user card: persistent
+`users.local_used_gb` / `users.xui_used_gb` counters. Local relay
+traffic increments only the local counter (all flush paths; the
+in-memory cache is reflected live in the users list), 3x-ui sync
+delta increments only the Sanaei counter, and volume reset /
+auto-reset zeroes both with `used_gb`. Existing rows are backfilled
+once (split columns NULL): Sanaei share = sum of linked clients'
+stored `client_used_bytes`, local share = the rest of `used_gb`
+(never negative); exact counters are never overwritten afterwards.
+Mirror provisioning initializes local=0 / Sanaei=client usage;
+attaching an existing client does not add its past usage (future
+delta only). The main local card shows کل حجم / مصرف لوکال /
+مصرف ثنایی / باقی‌مانده (∞ when unlimited). Caveat: for a manually
+attached client whose past Sanaei usage was never part of `used_gb`,
+the one-time backfill can make local+Sanaei exceed `used_gb` until
+the next volume reset; from then on the split is exact.
