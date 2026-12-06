@@ -53,3 +53,28 @@ are one-time setup; see `INSTALLER.md`.
 
 Cloudflare dashboard → zeus-panel → Deployments → roll back to a previous
 version, or `npx wrangler rollback`.
+
+## GitHub Actions deploy (one or two Cloudflare accounts)
+
+`.github/workflows/deploy.yml` deploys on every push to `main` that touches
+`Source.js`/`wrangler.toml`/`package.json`, after a syntax check. Unlike
+Workers Builds, this works with the same GitHub repo deploying to two
+different Cloudflare accounts.
+
+One-time setup — GitHub repo → Settings → Secrets and variables → Actions:
+
+Account 1 (required):
+- Secret `CLOUDFLARE_API_TOKEN` — Cloudflare dashboard → My Profile →
+  API Tokens → Create Token → "Edit Cloudflare Workers" template.
+- Secret `CLOUDFLARE_ACCOUNT_ID` — Cloudflare dashboard → Workers & Pages
+  (Account ID in the right sidebar / dashboard URL).
+
+Account 2 (optional):
+- Variable `DEPLOY_ACCOUNT_2` = `true`
+- Secrets `CLOUDFLARE_API_TOKEN_2`, `CLOUDFLARE_ACCOUNT_ID_2` (same as above,
+  created while logged into the second account).
+- Variables `WORKER_NAME_2`, `D1_DATABASE_NAME_2`, `D1_DATABASE_ID_2`
+  (the Worker name and D1 database that exist on account 2; create the D1
+  database there first — schema is auto-created on first request).
+
+Do not paste tokens into chat or commit them; GitHub secrets only.
