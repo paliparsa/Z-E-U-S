@@ -346,7 +346,7 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
-1.12.0 Sanaei-style subscription links:
+1.12.1 Sanaei-style subscription links:
 New sub link is https://<host>/sub/<username> (base64 body of config
 lines only, profile info in headers: subscription-userinfo with
 upload/download/total/expire, profile-title, profile-update-interval,

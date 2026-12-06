@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.12.0";
+const BLUE_WORKER_VERSION = "1.12.1";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -1842,7 +1842,7 @@ const Router = {
 				return new Response("Not Found", { status: 404 });
 			}
 			try { USER_REQ_CACHE.set(user.username, (USER_REQ_CACHE.get(user.username) || 0) + 1); } catch (e) { }
-			// v1.12.0: never let a slow Sanaei sync delay the sub load;
+			// v1.12.1: never let a slow Sanaei sync delay the sub load;
 			// usage sync is best-effort within a short cap, local configs
 			// are served immediately after it either way.
 			const syncedUser = await Promise.race([
@@ -5924,7 +5924,7 @@ const XuiService = {
                 return json({ success: true, job: this.publicSyncJob(row) });
             }
             if (jobMatch && request.method === "POST" && jobMatch[3] === "stop") {
-                const row = await this.getSyncJob(env, decodeURIComponent(jobMatch[1]));
+                let row = await this.getSyncJob(env, decodeURIComponent(jobMatch[1]));
                 if (!row) return json({ success: false, error: "کار همگام‌سازی پیدا نشد" }, 404);
                 if (row.status === "running" || row.status === "stopping") {
                     const deadRunner = Date.now() - (Number(row.heartbeat_at) || 0) > 20000;
@@ -5937,7 +5937,7 @@ const XuiService = {
                 return json({ success: true, job: this.publicSyncJob(row) });
             }
             if (jobMatch && request.method === "POST" && jobMatch[3] === "resume") {
-                const row = await this.getSyncJob(env, decodeURIComponent(jobMatch[1]));
+                let row = await this.getSyncJob(env, decodeURIComponent(jobMatch[1]));
                 if (!row) return json({ success: false, error: "کار همگام‌سازی پیدا نشد" }, 404);
                 const stale = (row.status === "running" || row.status === "stopping") && Date.now() - (Number(row.heartbeat_at) || 0) > 20000;
                 if ((row.status === "running" || row.status === "stopping") && !stale) return json({ success: true, job: this.publicSyncJob(row), already_running: true });
@@ -5967,7 +5967,7 @@ const XuiService = {
     }
 };
 
-// v1.12.0 subscription output, Sanaei-style: /sub/<id> base64 body of
+// v1.12.1 subscription output, Sanaei-style: /sub/<id> base64 body of
 // config lines only (profile info lives in headers, like 3x-ui), and
 // /clash/<id> YAML. Legacy /feed/ and /yaml/ keep working.
 function subExpireTimestamp(user) {
@@ -16584,9 +16584,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.12.0';
+		const CURRENT_VERSION = '1.12.1';
 		const CHANGELOG = {
-			'1.12.0': 'لینک ساب شبیه ثنایی: /sub با بدنه base64 استاندارد و /clash برای YAML، هدرهای درست حجم و انقضا، لود سریع بدون گیر کردن روی کندی ثنایی و حفظ لینک قدیمی /feed',
+			'1.12.1': 'لینک ساب شبیه ثنایی: /sub با بدنه base64 استاندارد و /clash برای YAML، هدرهای درست حجم و انقضا، لود سریع بدون گیر کردن روی کندی ثنایی و حفظ لینک قدیمی /feed',
 			'1.11.1': 'لغو همگام‌سازی تکی و کلی فوری درخواست‌های ثنایی را قطع می‌کند و در چند ثانیه قطعی متوقف می‌شود؛ کار قطع‌شده هم اجباری بسته می‌شود و ادامه از همان مرحله ممکن است',
 			'1.11.0': 'لیست آی‌پی تمیز خودت با اعمال مستقیم روی کلاینت‌های متصل به ثنایی، همگام‌سازی خودکار فقط برای کلاینت جدید ثنایی و بازطراحی صفحه ورود با انیمیشن سبک',
 			'1.10.2': 'سرعت و نمایش همگام‌سازی: خواندن کلاینت یک بار برای همه مرحله‌ها، خواندن موازی اکسترنال با سقف زمانی کل مرحله و جزئیات زنده تلاش، تایمر زنده مرحله و برگشت خودکار پاپ‌آپ با آخرین وضعیت هنگام برگشت به تب',
