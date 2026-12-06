@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.8.3";
+const BLUE_WORKER_VERSION = "1.9.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -4721,6 +4721,176 @@ const XuiService = {
                 }
             }
     },
+
+    async syncSingleClient(env, opts = {}) {
+        // Per-client sync (v1.9.0): processes ONLY the requested Sanaei
+        // client through the same building blocks as reconcile and
+        // returns a real per-step result (status/detail/duration) for
+        // the graphical step popup. Sanaei stays read-only: the only
+        // Sanaei write is the dedicated externalLinks endpoint with
+        // read-back verification inside ensureExternalSub.
+        const TITLES = [
+            ["read", "خواندن کلاینت از ثنایی"],
+            ["active", "بررسی فعال یا منقضی بودن"],
+            ["local", "ساخت یا پیدا کردن کاربر لوکال"],
+            ["quota", "هماهنگی حجم و انقضا"],
+            ["usage", "تفکیک مصرف لوکال و ثنایی"],
+            ["proxies", "پروکسی‌های VIP و آی‌پی تمیز"],
+            ["external", "اکسترنال ساب ثنایی و تأیید آن"],
+            ["result", "نتیجه نهایی"]
+        ];
+        const steps = [];
+        const startedAt = Date.now();
+        const fmtGb = (gb) => {
+            const n = Number(gb) || 0;
+            return n < 1 ? Math.round(n * 1024) + " MB" : n.toFixed(2) + " GB";
+        };
+        const fmtBytes = (b) => fmtGb((Number(b) || 0) / 1073741824);
+        const record = (idx, status, detail, durationMs) => {
+            steps[idx] = { id: TITLES[idx][0], title: TITLES[idx][1], status, detail: String(detail || ""), duration_ms: Math.max(0, Math.round(durationMs || 0)) };
+        };
+        const runStep = async (idx, fn) => {
+            const t0 = Date.now();
+            try {
+                const out = await fn();
+                const status = out && out.status ? out.status : "done";
+                record(idx, status, out && out.detail !== undefined ? out.detail : out, Date.now() - t0);
+                return out;
+            } catch (e) {
+                record(idx, "error", this.friendlyError(e), Date.now() - t0);
+                throw e;
+            }
+        };
+        const skipRest = (fromIdx, reason) => {
+            for (let i = fromIdx; i < TITLES.length; i++) if (!steps[i]) record(i, "skipped", reason, 0);
+        };
+        let email = String(opts.email || "").trim();
+        let username = String(opts.username || "").trim();
+        let client = null, link = null, user = null, sync = null, host = "";
+        let overall = "ok", summary = "";
+        try {
+            await runStep(0, async () => {
+                const cfg = await this.getConfig(env);
+                if (!this.isConfigured(cfg)) throw new Error("پنل ثنایی تنظیم نشده است؛ از تنظیمات پنل، آدرس و توکن ثنایی را وارد کنید.");
+                sync = await this.getSyncSettings(env);
+                host = String(opts.host || sync.publicHost || env.PUBLIC_HOSTNAME || "");
+                sync.cleanIpResolved = await this.resolveCleanIp(env, sync, host);
+                if (opts.host && opts.host !== sync.publicHost) await this.setSetting(env, "xui_public_host", opts.host);
+                if (!email && username) {
+                    const l0 = await env.DB.prepare("SELECT * FROM xui_links WHERE username = ?").bind(username).first();
+                    if (l0) email = l0.client_email;
+                }
+                if (!email) throw new Error("این کاربر لوکال به کلاینت ثنایی وصل نیست.");
+                const clients = await this.listClients(env, true, 0);
+                client = clients.find((c) => c.email === email) || null;
+                if (!client) {
+                    const l1 = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(email).first();
+                    if (l1 && l1.sub_id) client = clients.find((c) => c.subId && c.subId === l1.sub_id) || null;
+                    if (client) email = client.email;
+                }
+                if (!client) throw new Error("کلاینت «" + email + "» در پنل ثنایی پیدا نشد.");
+                return { detail: client.email + " · " + ((client.inbounds || []).length ? (client.inbounds.map((i) => i.remark || i.protocol).join("، ")) : "بدون اینباند") + " · مصرف ثنایی " + fmtBytes((client.up || 0) + (client.down || 0)) };
+            });
+            const active = this.clientIsActive(client);
+            await runStep(1, async () => {
+                if (active) return { detail: client.expiryTime > 0 ? "فعال است؛ انقضا " + new Date(client.expiryTime).toISOString().slice(0, 10) : (client.expiryTime < 0 ? "فعال است؛ شروع پس از اولین اتصال" : "فعال و بدون تاریخ انقضاست") };
+                return { status: "skipped", detail: !client.enable ? "کلاینت در ثنایی غیرفعال است." : "اشتراک کلاینت در ثنایی منقضی شده است." };
+            });
+            link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(email).first();
+            if (link) user = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(link.username).first();
+            if (!active) {
+                // Active-only rule, same as reconcile: no provision/proxy/
+                // external work; a managed mirror becomes inactive and
+                // client_enable=0 is stored so reactivation flips it back.
+                if (link && link.managed && user && user.is_active !== 0) {
+                    await env.DB.prepare("UPDATE users SET is_active = 0 WHERE username = ?").bind(link.username).run();
+                    user.is_active = 0;
+                    if (Number(link.client_enable) !== 0) {
+                        try { await env.DB.prepare("UPDATE xui_links SET client_enable = 0 WHERE id = ?").bind(link.id).run(); link.client_enable = 0; } catch (_) {}
+                    }
+                }
+                username = link ? link.username : username;
+                overall = "inactive";
+                summary = !client.enable ? "کلاینت غیرفعال است؛ همگام‌سازی انجام نشد و چیزی در ثنایی تغییر نکرد." : "کلاینت منقضی است؛ همگام‌سازی انجام نشد و چیزی در ثنایی تغییر نکرد.";
+                skipRest(2, summary);
+                record(7, "done", summary, 0);
+                return { success: true, status: overall, email, username: username || null, steps, summary, duration_ms: Date.now() - startedAt };
+            }
+            await runStep(2, async () => {
+                if (link && !user) {
+                    // Orphan link (local user deleted): drop the link row
+                    // only, then provision a fresh mirror below.
+                    await env.DB.prepare("DELETE FROM xui_links WHERE id = ?").bind(link.id).run();
+                    link = null;
+                }
+                if (link && user) { username = link.username; return { detail: (link.managed ? "کاربر لوکال همگام موجود است: " : "کاربر لوکال وصل‌شده موجود است: ") + username }; }
+                const counts = { created: 0, linked: 0, skipped: 0, proxiesAdded: 0 };
+                const provisioned = await this.provisionMirror(env, client, sync, host, counts);
+                if (!provisioned) throw new Error("کاربر هم‌نام «" + email + "» به کلاینت دیگری وصل است؛ اول آن اتصال را بررسی کنید.");
+                username = provisioned;
+                link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(email).first();
+                user = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first();
+                if (!link || !user) throw new Error("ساخت کاربر لوکال کامل نشد.");
+                return { detail: counts.created ? "کاربر لوکال هم‌نام ساخته شد: " + username : "کاربر موجود هم‌نام وصل شد: " + username };
+            });
+            await runStep(3, async () => {
+                let changed = false;
+                if (link.managed) changed = await this.propagateMaster(env, client, link, user);
+                if (Number(link.client_enable) !== 1) {
+                    try { await env.DB.prepare("UPDATE xui_links SET client_enable = 1 WHERE id = ?").bind(link.id).run(); link.client_enable = 1; } catch (_) {}
+                }
+                user = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first() || user;
+                const totalText = client.total > 0 ? fmtBytes(client.total) : "نامحدود";
+                const expText = client.expiryTime > 0 ? new Date(client.expiryTime).toISOString().slice(0, 10) : (client.expiryTime < 0 ? "شروع پس از اولین اتصال" : "نامحدود");
+                return { detail: "حجم ثنایی " + totalText + " · انقضا " + expText + (link.managed ? (changed ? " · روی کاربر لوکال اعمال شد" : " · با کاربر لوکال هماهنگ بود") : " · اتصال دستی؛ حجم لوکال مستقل می‌ماند") + " (ثنایی فقط خوانده شد)" };
+            });
+            await runStep(4, async () => {
+                const before = Number(user.used_gb) || 0;
+                const synced = await this.syncUser(env, user, true, [client], [link]);
+                user = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first() || synced || user;
+                link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(email).first() || link;
+                const delta = Math.max(0, (Number(user.used_gb) || 0) - before);
+                return { detail: "مصرف لوکال " + fmtGb(user.local_used_gb) + " · مصرف ثنایی " + fmtGb(user.xui_used_gb) + " · مجموع " + fmtGb(user.used_gb) + (delta > 0 ? " · +" + fmtGb(delta) + " جدید از ثنایی" : " · مصرف جدیدی از ثنایی نبود") };
+            });
+            await runStep(5, async () => {
+                const counts = { proxiesAdded: 0, topups: 0, topupAttempts: 0, pending: 0, pendingRepair: 0 };
+                if (link.managed && sync.cleanIpResolved && ((user.ips || "") !== sync.cleanIpResolved || user.auto_rotate_ip !== 0 || user.ip_count !== 1)) {
+                    await env.DB.prepare("UPDATE users SET ips = ?, auto_rotate_ip = 0, ip_count = 1 WHERE username = ?").bind(sync.cleanIpResolved, username).run();
+                    user.ips = sync.cleanIpResolved; user.auto_rotate_ip = 0; user.ip_count = 1;
+                }
+                await this.topUpMirrorProxies(env, client, link, user, sync, counts);
+                user = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first() || user;
+                link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(email).first() || link;
+                const proxies = this.parseMirrorProxies(user).filter((e) => e && typeof e === "object" && e.country && e.proxy);
+                const countries = [...new Set(proxies.map((e) => String(e.country).toUpperCase()))];
+                const cleanIp = String(user.ips || sync.cleanIpResolved || "").split("\n")[0].trim();
+                if (!countries.length) return { status: "skipped", detail: "پروکسی VIP در دسترس نبود؛ در همگام‌سازی بعدی دوباره تلاش می‌شود." + (cleanIp ? " آی‌پی تمیز: " + cleanIp : "") };
+                return { detail: countries.length + " کشور (" + countries.join("، ") + ")" + (counts.proxiesAdded ? " · +" + counts.proxiesAdded + " کشور اضافه شد" : " · کامل بود") + (cleanIp ? " · آی‌پی تمیز " + cleanIp : "") };
+            });
+            await runStep(6, async () => {
+                if (!sync.externalSub) return { status: "skipped", detail: "اکسترنال ساب در تنظیمات همگام‌سازی خاموش است." };
+                const res = await this.ensureExternalSub(env, client, username, host, sync, link, null, { forceRev: Date.now(), status: true });
+                const st = res && res.status;
+                if (st === "verified") return { detail: "ساب لوکال به اکسترنال ساب ثنایی اضافه و با خواندن برگشتی تأیید شد." };
+                if (st === "added_unverified" || st === "already") return { detail: "ساب لوکال روی اکسترنال ساب ثنایی هست؛ پنل ثنایی آن را در خواندن برگشتی نشان نمی‌دهد." };
+                if (st === "disabled") return { status: "skipped", detail: "اکسترنال ساب در تنظیمات همگام‌سازی خاموش است." };
+                if (st === "no_host") return { status: "skipped", detail: "دامنه عمومی پنل هنوز مشخص نیست." };
+                throw new Error(st === "legacy" ? "پنل ثنایی اکسترنال ساب را پشتیبانی نمی‌کند؛ ثنایی را به‌روز کنید." : "افزودن اکسترنال ساب ناموفق بود" + (res && res.error ? ": " + this.friendlyError(res.error) : "."));
+            });
+            summary = "همگام‌سازی «" + email + "» کامل شد؛ کاربر لوکال «" + username + "» به‌روز است.";
+            await runStep(7, async () => ({ detail: summary }));
+            await this.logSync(env, "info", "sync_single_done", email, username, summary);
+            return { success: true, status: overall, email, username, steps, summary, duration_ms: Date.now() - startedAt };
+        } catch (e) {
+            overall = "error";
+            summary = this.friendlyError(e);
+            const firstMissing = steps.findIndex((st) => !st);
+            skipRest(firstMissing === -1 ? TITLES.length : firstMissing, "به‌خاطر خطای مرحله قبل انجام نشد.");
+            for (let i = 0; i < TITLES.length; i++) if (!steps[i]) record(i, "skipped", "به‌خاطر خطای مرحله قبل انجام نشد.", 0);
+            try { await this.logSync(env, "error", "sync_single_failed", email, username, summary); } catch (_) {}
+            return { success: false, status: overall, email: email || null, username: username || null, steps, summary, error: summary, duration_ms: Date.now() - startedAt };
+        }
+    },
     async handleApi(request, url, env) {
         const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
         try {
@@ -4843,6 +5013,11 @@ const XuiService = {
                 const body = await request.json().catch(() => ({}));
                 const result = await this.reconcile(env, { force: true, host: url.hostname, source: "manual", cleanupInactive: !!(body && body.cleanup_inactive) });
                 return json({ success: !result.error, ...result });
+            }
+            if (url.pathname === "/api/xui/sync-client" && request.method === "POST") {
+                const body = await request.json().catch(() => ({}));
+                const result = await this.syncSingleClient(env, { email: body.email || body.client_email || "", username: body.username || "", host: url.hostname });
+                return json(result, result.success ? 200 : 400);
             }
             if (url.pathname === "/api/xui/sync" && request.method === "POST") {
                 const body = await request.json().catch(() => ({}));
@@ -9271,6 +9446,40 @@ const HTML_TEMPLATES = {
 		</div>
 	</div>
 </div>
+
+<div id="single-sync-modal" onclick="handleSingleSyncOverlayClick(event)" class="fixed inset-0 z-[97] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-200 ease-out" role="dialog" aria-modal="true" aria-labelledby="single-sync-title">
+	<div id="single-sync-card" class="w-full max-w-xl bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] transition-[opacity,transform] duration-200 opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95 ease-out">
+		<div class="px-5 py-4 border-b border-gray-150 dark:border-amoled-border flex justify-between items-center gap-3 bg-gray-50/70 dark:bg-amoled-bg/60">
+			<div class="flex items-center gap-3 min-w-0">
+				<div class="w-10 h-10 rounded-xl bg-black text-white dark:bg-white dark:text-black flex items-center justify-center flex-shrink-0 shadow-sm">
+					<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+				</div>
+				<div class="min-w-0">
+					<h3 id="single-sync-title" class="font-black text-gray-900 dark:text-zinc-100 text-sm sm:text-base tracking-tight">همگام‌سازی کلاینت</h3>
+					<p class="text-[11px] text-gray-500 dark:text-zinc-400 font-medium truncate">کلاینت ثنایی: <span id="ss-email" dir="ltr" class="font-black text-gray-800 dark:text-zinc-200">-</span></p>
+				</div>
+			</div>
+			<button type="button" id="ss-close-x" onclick="closeSingleSync()" class="min-w-[40px] min-h-[40px] p-2 rounded-lg bg-transparent border-2 border-red-500 text-red-600 dark:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all duration-200 shadow-sm flex items-center justify-center flex-shrink-0" title="بستن" aria-label="بستن">
+				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+			</button>
+		</div>
+		<div class="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1 overscroll-contain custom-scrollbar">
+			<div class="flex items-center justify-between gap-3">
+				<span id="ss-status" aria-live="polite" class="text-[11px] font-black text-gray-600 dark:text-zinc-300">در انتظار شروع…</span>
+				<span id="ss-percent" dir="ltr" class="text-[11px] font-black text-gray-900 dark:text-zinc-100">0%</span>
+			</div>
+			<div class="w-full bg-gray-200 dark:bg-zinc-800 rounded-full h-2 overflow-hidden"><div id="ss-progress-bar" class="bg-black dark:bg-white h-2 rounded-full" style="width:0%;transition:width .45s ease-out"></div></div>
+			<div id="ss-steps" class="space-y-2"></div>
+			<div id="ss-summary" aria-live="polite" class="hidden px-3 py-2.5 rounded-xl border text-[11px] font-black bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-900 dark:text-zinc-200 dark:border-zinc-800"></div>
+		</div>
+		<div class="px-5 py-4 border-t border-gray-150 dark:border-amoled-border flex flex-wrap items-center gap-2 bg-gray-50/70 dark:bg-amoled-bg/60">
+			<button type="button" id="ss-stop-btn" onclick="stopSingleSync()" class="hidden flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 bg-transparent border-2 border-red-500 text-red-600 dark:text-red-500 font-black rounded-xl text-xs cursor-pointer shadow-sm hover:bg-red-50 dark:hover:bg-red-900/20 transition">توقف</button>
+			<button type="button" id="ss-retry-btn" onclick="retrySingleSync()" class="hidden flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 bg-black text-white dark:bg-white dark:text-black font-black rounded-xl text-xs cursor-pointer shadow-sm hover:opacity-85 transition">تلاش دوباره</button>
+			<button type="button" id="ss-copy-test-btn" onclick="copySingleSyncTestConfig(this)" class="hidden flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 bg-black text-white dark:bg-white dark:text-black font-black rounded-xl text-xs cursor-pointer shadow-sm hover:opacity-85 transition">کپی کانفیگ تست</button>
+			<button type="button" id="ss-close-footer" onclick="closeSingleSync()" class="flex-1 sm:flex-none sm:min-w-32 min-h-[44px] py-2.5 bg-transparent border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black rounded-xl text-xs cursor-pointer shadow-sm hover:bg-gray-100 dark:hover:bg-zinc-800 transition">بستن</button>
+		</div>
+	</div>
+</div>
 	<div id="user-modal" class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-200 ease-out">
 		<div id="user-modal-card" class="w-full max-w-5xl bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-2xl shadow-2xl overflow-hidden transition-[opacity,transform] duration-200 opacity-0 scale-95 ease-out flex flex-col max-h-[92vh] transform-gpu">
 			<div class="px-5 py-4 border-b border-gray-150 dark:border-amoled-border flex justify-between items-center bg-gray-50/70 dark:bg-amoled-bg/60">
@@ -12932,6 +13141,8 @@ async function executeRocketCreate() {
 					const qChips = '<div class="flex items-center gap-1 flex-wrap justify-center md:justify-start">'
 						+ qChip('فرگمنت ' + (qFragOn ? 'روشن' : 'خاموش'), qFragOn) + qChip('fp=' + qFp, true) + qChip('ALPN http/1.1', true) + qChip('ECH ' + (user.ech ? 'روشن' : 'خاموش'), !!user.ech) + qChip('مستقیم ' + (user.enable_direct !== 0 ? 'روشن' : 'خاموش'), user.enable_direct !== 0)
 						+ '</div>';
+					const qSyncLink = (user.xui_links && user.xui_links.length) ? user.xui_links[0] : null;
+					const qSyncButton = qSyncLink ? '<button type="button" data-user="' + qEnc + '" data-email="' + encodeURIComponent(qSyncLink.client_email || '') + '" onclick="openSingleSync(this.dataset.email, this.dataset.user)" class="w-full min-h-[40px] md:min-h-[28px] px-3 py-1.5 flex items-center justify-center gap-1.5 bg-transparent border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-xl md:rounded-lg text-[11px] md:text-[10px] font-black shadow-sm transition whitespace-nowrap"><svg class="w-4 h-4 md:w-3.5 md:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>همگام‌سازی</button>' : '';
 					const qQuickButton = '<button type="button" data-user="' + qEnc + '" onclick="openQuickSettings(this.dataset.user)" class="w-full min-h-[40px] md:min-h-[28px] px-3 py-1.5 flex items-center justify-center gap-1.5 bg-black text-white dark:bg-white dark:text-black hover:opacity-85 rounded-xl md:rounded-lg text-[11px] md:text-[10px] font-black shadow-sm transition whitespace-nowrap"><svg class="w-4 h-4 md:w-3.5 md:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>تنظیمات سریع</button>';
 					return '<tr class="group transition-all drop-shadow-sm bg-white dark:bg-amoled-card md:bg-white/40 md:dark:bg-amoled-card/40 block md:table-row mb-4 md:mb-0 border border-gray-200 dark:border-amoled-border md:border-none rounded-xl md:rounded-none overflow-visible md:overflow-hidden relative shadow-sm md:shadow-none" data-username="' + user.username + '">' +
 								'<td class="block md:hidden p-4">' +
@@ -13002,7 +13213,7 @@ async function executeRocketCreate() {
 											'</div>' +
 										'</div>' +
 									'</div>' +
-									'<div class="mt-3 space-y-2">' + qChips + qQuickButton + '</div>' +
+									'<div class="mt-3 space-y-2">' + qChips + qQuickButton + qSyncButton + '</div>' +
 									'<div class="flex flex-col gap-1.5 w-full mt-3">' +
 										'<div class="flex flex-row gap-1.5 w-full h-[32px]">' +
 											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="openStatusLink(this.dataset.user)" class="flex-1 h-[32px] p-0 flex items-center justify-center gap-1.5 bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-500 hover:bg-green-100 dark:hover:bg-green-900/50 rounded-lg text-[11px] font-bold transition border border-green-200 dark:border-green-800 whitespace-nowrap shadow-sm">' +
@@ -13073,7 +13284,7 @@ async function executeRocketCreate() {
 											'<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7"></path></svg>' +
 											'ساب YAML' +
 										'</button>' +
-										qQuickButton +
+										qQuickButton + qSyncButton +
 									'</div>' +
 								'</td>' +
 								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1 border-y border-gray-200 dark:border-amoled-border text-center">' + configsCountHtml + '</td>' +
@@ -14574,6 +14785,183 @@ window.fillPatternihaValues = function() {
 			const sec = Math.max(1, Math.round(etaMs / 1000));
 			return sec < 60 ? ('حدود ' + sec + ' ثانیه مانده') : ('حدود ' + Math.ceil(sec / 60) + ' دقیقه مانده');
 		}
+
+		// ---- single-client sync popup (v1.9.0) ----
+		const SINGLE_SYNC_TITLES = ['خواندن کلاینت از ثنایی', 'بررسی فعال یا منقضی بودن', 'ساخت یا پیدا کردن کاربر لوکال', 'هماهنگی حجم و انقضا', 'تفکیک مصرف لوکال و ثنایی', 'پروکسی‌های VIP و آی‌پی تمیز', 'اکسترنال ساب ثنایی و تأیید آن', 'نتیجه نهایی'];
+		function ssEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+		function ssDurationText(ms) {
+			const n = Number(ms) || 0;
+			if (n < 1000) return n + 'ms';
+			return (n / 1000).toFixed(1) + 's';
+		}
+		function ssStepIcon(status) {
+			if (status === 'running') return '<span class="w-5 h-5 rounded-full border-2 border-zinc-300 dark:border-zinc-700 border-t-black dark:border-t-white animate-spin flex-shrink-0"></span>';
+			if (status === 'done') return '<span class="w-5 h-5 rounded-full bg-green-600 text-white flex items-center justify-center flex-shrink-0"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg></span>';
+			if (status === 'error') return '<span class="w-5 h-5 rounded-full bg-red-600 text-white flex items-center justify-center flex-shrink-0"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12"></path></svg></span>';
+			if (status === 'skipped') return '<span class="w-5 h-5 rounded-full bg-zinc-300 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300 flex items-center justify-center flex-shrink-0"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 12h14"></path></svg></span>';
+			return '<span class="w-5 h-5 rounded-full border-2 border-zinc-300 dark:border-zinc-700 flex-shrink-0"></span>';
+		}
+		function ssStepClass(status) {
+			if (status === 'running') return 'border-zinc-500 bg-gray-50 dark:bg-amoled-input/40';
+			if (status === 'done') return 'border-green-300 dark:border-green-800 bg-green-50/60 dark:bg-green-900/10';
+			if (status === 'error') return 'border-red-300 dark:border-red-800 bg-red-50/70 dark:bg-red-900/10';
+			if (status === 'skipped') return 'border-gray-200 dark:border-amoled-border bg-gray-50/50 dark:bg-amoled-input/20 opacity-75';
+			return 'border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-input/20 opacity-70';
+		}
+		function renderSingleSyncSteps(steps) {
+			const box = document.getElementById('ss-steps');
+			if (!box) return;
+			box.innerHTML = steps.map(function(st, i) {
+				const status = st.status || 'pending';
+				const statusText = status === 'running' ? 'در حال انجام…' : status === 'done' ? 'انجام شد' : status === 'error' ? 'خطا' : status === 'skipped' ? 'رد شد' : 'در انتظار';
+				const statusCls = status === 'done' ? 'text-green-700 dark:text-green-400' : status === 'error' ? 'text-red-600 dark:text-red-400' : status === 'running' ? 'text-gray-900 dark:text-zinc-100' : 'text-gray-500 dark:text-zinc-400';
+				return '<div class="flex items-start gap-3 p-3 rounded-2xl border transition ' + ssStepClass(status) + '">'
+					+ ssStepIcon(status)
+					+ '<div class="flex-1 min-w-0"><div class="flex items-center justify-between gap-2"><span class="text-xs font-black text-gray-900 dark:text-zinc-100">' + (i + 1) + '. ' + ssEsc(st.title || SINGLE_SYNC_TITLES[i] || '') + '</span>'
+					+ '<span class="text-[10px] font-black whitespace-nowrap ' + statusCls + '">' + statusText + (st.duration_ms ? ' · <span dir="ltr">' + ssDurationText(st.duration_ms) + '</span>' : '') + '</span></div>'
+					+ (st.detail ? '<p class="text-[11px] font-medium text-gray-500 dark:text-zinc-400 mt-1 leading-relaxed">' + ssEsc(st.detail) + '</p>' : '')
+					+ '</div></div>';
+			}).join('');
+			const finished = steps.filter(function(st) { return st.status === 'done' || st.status === 'skipped' || st.status === 'error'; }).length;
+			const percent = Math.round(finished / SINGLE_SYNC_TITLES.length * 100);
+			const bar = document.getElementById('ss-progress-bar');
+			if (bar) bar.style.width = percent + '%';
+			const pct = document.getElementById('ss-percent');
+			if (pct) pct.textContent = percent + '%';
+		}
+		function setSingleSyncModalState(show) {
+			const modal = document.getElementById('single-sync-modal');
+			const card = document.getElementById('single-sync-card');
+			if (!modal || !card) return;
+			if (show) {
+				modal.classList.remove('opacity-0', 'pointer-events-none'); modal.classList.add('opacity-100', 'pointer-events-auto');
+				card.classList.remove('opacity-0', 'translate-y-4', 'sm:scale-95'); card.classList.add('opacity-100', 'translate-y-0', 'sm:scale-100');
+			} else {
+				modal.classList.remove('opacity-100', 'pointer-events-auto'); modal.classList.add('opacity-0', 'pointer-events-none');
+				card.classList.remove('opacity-100', 'translate-y-0', 'sm:scale-100'); card.classList.add('opacity-0', 'translate-y-4', 'sm:scale-95');
+			}
+		}
+		function ssSetStatus(text) { const el = document.getElementById('ss-status'); if (el) el.textContent = text; }
+		function ssShowSummary(text, isError) {
+			const el = document.getElementById('ss-summary');
+			if (!el) return;
+			el.textContent = text || '';
+			el.classList.toggle('hidden', !text);
+			el.className = 'px-3 py-2.5 rounded-xl border text-[11px] font-black ' + (isError ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300 dark:border-red-800' : 'bg-green-50 text-green-700 border-green-200 dark:bg-green-900/20 dark:text-green-300 dark:border-green-800');
+		}
+		function ssSetButtons(running, canRetry, canCopy) {
+			const stop = document.getElementById('ss-stop-btn');
+			const retry = document.getElementById('ss-retry-btn');
+			const copy = document.getElementById('ss-copy-test-btn');
+			if (stop) stop.classList.toggle('hidden', !running);
+			if (retry) retry.classList.toggle('hidden', !canRetry);
+			if (copy) copy.classList.toggle('hidden', !canCopy);
+		}
+		async function runSingleSync() {
+			const target = window.singleSyncTarget || {};
+			window.singleSyncRunning = true;
+			window.singleSyncStopped = false;
+			const steps = SINGLE_SYNC_TITLES.map(function(t) { return { title: t, status: 'pending', detail: '', duration_ms: 0 }; });
+			steps[0].status = 'running';
+			renderSingleSyncSteps(steps);
+			ssSetStatus('در حال همگام‌سازی…');
+			ssShowSummary('', false);
+			ssSetButtons(true, false, false);
+			const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+			window.singleSyncAbort = ctrl;
+			let data = null;
+			try {
+				const res = await fetch('/api/xui/sync-client', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: target.email || '', username: target.username || '' }), signal: ctrl ? ctrl.signal : undefined });
+				data = await res.json().catch(function() { return null; });
+				if (!data || !Array.isArray(data.steps)) throw new Error((data && data.error) || 'پاسخ نامعتبر از سرور');
+			} catch (e) {
+				window.singleSyncRunning = false;
+				if (window.singleSyncStopped || (e && e.name === 'AbortError')) {
+					steps.forEach(function(st) { if (st.status === 'pending' || st.status === 'running') { st.status = 'skipped'; st.detail = 'نمایش همگام‌سازی متوقف شد؛ ممکن است سرور کار را تمام کند.'; } });
+					renderSingleSyncSteps(steps);
+					ssSetStatus('متوقف شد');
+					ssShowSummary('همگام‌سازی متوقف شد.', true);
+					ssSetButtons(false, true, false);
+					return null;
+				}
+				steps[0].status = 'error';
+				steps[0].detail = (e && e.message) || 'خطا در ارتباط با سرور';
+				for (let i = 1; i < steps.length; i++) { steps[i].status = 'skipped'; steps[i].detail = 'به‌خاطر خطای مرحله قبل انجام نشد.'; }
+				renderSingleSyncSteps(steps);
+				ssSetStatus('خطا');
+				ssShowSummary(steps[0].detail, true);
+				ssSetButtons(false, true, false);
+				return null;
+			}
+			// Reveal the server's real per-step results one by one.
+			const shown = SINGLE_SYNC_TITLES.map(function(t) { return { title: t, status: 'pending', detail: '', duration_ms: 0 }; });
+			for (let i = 0; i < data.steps.length && i < shown.length; i++) {
+				if (window.singleSyncStopped) break;
+				shown[i] = Object.assign({}, data.steps[i], { status: 'running', detail: '' });
+				renderSingleSyncSteps(shown);
+				ssSetStatus('مرحله ' + (i + 1) + ' از ' + shown.length + ': ' + (data.steps[i].title || SINGLE_SYNC_TITLES[i]));
+				await new Promise(function(r) { setTimeout(r, 140); });
+				shown[i] = data.steps[i];
+				renderSingleSyncSteps(shown);
+			}
+			window.singleSyncRunning = false;
+			window.singleSyncResult = data;
+			if (data.username) window.singleSyncTarget.username = data.username;
+			if (data.email) { window.singleSyncTarget.email = data.email; const em = document.getElementById('ss-email'); if (em) em.textContent = data.email; }
+			const isError = !data.success;
+			ssSetStatus(isError ? 'با خطا تمام شد' : (data.status === 'inactive' ? 'کلاینت غیرفعال/منقضی است' : 'کامل شد ✓'));
+			ssShowSummary(data.summary || '', isError);
+			ssSetButtons(false, isError, !!data.username);
+			if (typeof showToast === 'function') showToast(data.summary || (isError ? 'همگام‌سازی ناموفق' : 'همگام‌سازی کامل شد'), isError ? 'error' : 'success');
+			if (typeof loadUsers === 'function') loadUsers(true);
+			window.xuiTabLoaded = false;
+			if (window.usersSourceTab === 'xui' && typeof loadXuiUsersTab === 'function') loadXuiUsersTab(true);
+			return data;
+		}
+		function openSingleSync(encodedEmail, encodedUsername) {
+			let email = '', username = '';
+			try { email = decodeURIComponent(encodedEmail || ''); } catch (e) { email = String(encodedEmail || ''); }
+			try { username = decodeURIComponent(encodedUsername || ''); } catch (e) { username = String(encodedUsername || ''); }
+			window.singleSyncTarget = { email: email, username: username };
+			const em = document.getElementById('ss-email');
+			if (em) em.textContent = email || username || '-';
+			setSingleSyncModalState(true);
+			return runSingleSync();
+		}
+		function closeSingleSync() { setSingleSyncModalState(false); }
+		function handleSingleSyncOverlayClick(event) { if (event && event.target && event.target.id === 'single-sync-modal') closeSingleSync(); }
+		function stopSingleSync() {
+			window.singleSyncStopped = true;
+			if (window.singleSyncAbort) { try { window.singleSyncAbort.abort(); } catch (e) {} }
+		}
+		function retrySingleSync() { return runSingleSync(); }
+		async function copySingleSyncTestConfig(el) {
+			const username = (window.singleSyncTarget || {}).username || '';
+			if (!username) { if (typeof showToast === 'function') showToast('کاربر لوکالی برای کپی کانفیگ نیست', 'error'); return null; }
+			const oldText = el ? el.textContent : '';
+			if (el) el.textContent = 'در حال ساخت…';
+			try {
+				const res = await fetch('/api/users/' + encodeURIComponent(username) + '/test-config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+				const data = await res.json();
+				if (!data.success || !data.config) throw new Error('کانفیگ تست ساخته نشد');
+				await navigator.clipboard.writeText(data.config);
+				if (el) el.textContent = 'کپی شد ✓';
+				if (typeof showToast === 'function') showToast('کانفیگ تست کپی شد ✓', 'success');
+				setTimeout(function() { if (el) el.textContent = oldText || 'کپی کانفیگ تست'; }, 1800);
+				return data;
+			} catch (e) {
+				if (el) el.textContent = oldText || 'کپی کانفیگ تست';
+				if (typeof showToast === 'function') showToast('خطا: ' + ((e && e.message) || 'کپی ناموفق'), 'error');
+				return null;
+			}
+		}
+		if (!window.singleSyncEscapeBound) {
+			window.singleSyncEscapeBound = true;
+			document.addEventListener('keydown', function(event) {
+				const modal = document.getElementById('single-sync-modal');
+				if (event.key === 'Escape' && modal && !modal.classList.contains('pointer-events-none')) closeSingleSync();
+			});
+		}
 		async function syncXuiLocalNow() {
 			const btns = [document.getElementById('xui-sync-now-btn'), document.getElementById('xui-reconcile-btn')].filter(Boolean);
 			const stopBtn = document.getElementById('xui-sync-stop-btn');
@@ -14832,6 +15220,7 @@ window.fillPatternihaValues = function() {
 					+ '<div class="flex items-center justify-between text-[11px] font-bold text-gray-600 dark:text-zinc-300 mb-1"><span>مصرف: ' + xuiFmtBytes(used) + (c.total > 0 ? ' از ' + xuiFmtBytes(c.total) : ' (نامحدود)') + '</span><span dir="ltr">↑ ' + xuiFmtBytes(c.up) + ' ↓ ' + xuiFmtBytes(c.down) + '</span></div>'
 					+ (c.total > 0 ? '<div class="w-full bg-gray-200 dark:bg-zinc-800 rounded-full h-1.5 mb-2"><div class="bg-black dark:bg-white h-1.5 rounded-full" style="width:' + pct + '%"></div></div>' : '')
 					+ '<div class="flex items-center justify-between gap-2"><span class="text-[11px] text-gray-500 dark:text-zinc-400">انقضا: ' + xuiEsc(xuiExpiryText(c)) + '</span>' + linked + '</div>'
+					+ '<button type="button" data-email="' + encodeURIComponent(c.email) + '" data-user="' + encodeURIComponent(c.linkedUsername || '') + '" onclick="event.stopPropagation(); openSingleSync(this.dataset.email, this.dataset.user)" class="w-full min-h-[40px] mt-3 px-3 py-2 flex items-center justify-center gap-1.5 bg-black text-white dark:bg-white dark:text-black hover:opacity-85 rounded-xl text-[11px] font-black shadow-sm transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>همگام‌سازی</button>'
 					+ '</div>';
 			}).join('');
 		}
@@ -15375,8 +15764,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.8.3';
+		const CURRENT_VERSION = '1.9.0';
 		const CHANGELOG = {
+			'1.9.0': 'همگام‌سازی تکی هر کلاینت با پاپ‌آپ مراحل گرافیکی: دکمه روی کارت ثنایی و لوکال، وضعیت و زمان هر مرحله و نتیجه واقعی',
 			'1.8.3': 'بازخورد فوری تنظیمات سریع: تغییر همان لحظه روی دکمه و کارت دیده می‌شود، وضعیت ذخیره/خطا واضح است و هنگام خطا برمی‌گردد',
 			'1.8.2': 'رفع لود نشدن کاربران لوکال و خطای operation aborted تب ثنایی: تایم‌اوت و تلاش دوباره اتصال ثنایی، پیام فارسی و لود سریع‌تر لیست',
 			'1.8.1': 'پاپ‌آپ تنظیمات سریع هماهنگ با پنل روی کارت کاربر لوکال',

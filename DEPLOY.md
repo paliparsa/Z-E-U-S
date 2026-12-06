@@ -279,3 +279,15 @@ with a saving spinner and inline status; success shows
 confirmed state with a red toast/status. Rapid clicks queue in
 order (same-control queued changes coalesce to the latest) so the
 final state is preserved. Sanaei read-only rules unchanged.
+
+1.9.0 per-client sync: «همگام‌سازی» button on every Sanaei client
+card and every linked local user card opens a graphical step popup
+(pending/running/done/skipped/error with Persian detail, per-step
+duration, overall progress, stop/retry/close, final summary and
+copy-test-config). POST /api/xui/sync-client processes only that
+client through 8 real steps: read from Sanaei, active check,
+create/find local user, quota/expiry alignment (read-only),
+local/Sanaei usage split, VIP proxies + clean IP, externalLinks
+add with read-back verification, final summary. Inactive/expired
+clients skip work with a clear reason (managed mirror deactivated,
+no Sanaei mutation). Sanaei read-only rules unchanged.
