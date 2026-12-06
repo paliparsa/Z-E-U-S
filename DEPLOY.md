@@ -346,6 +346,18 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.24.0 compact panel scale: the global header/main zoom
+(1.25 desktop/tablet, 0.90 mobile) is removed and the dashboard
+uses one root-font scale instead (15.5px desktop, 15px tablet,
+14.5px mobile), so header, lists, modals, quick settings and sync
+popups share the same smaller scale. Spacing tokens trim card,
+tab, control and header padding/gaps by roughly 8-12% and the
+desktop card row height shrinks proportionally, while local cards
+stay equal-sized with no horizontal overflow at mobile, tablet and
+desktop widths. Touch targets remain a real 44px, text has a
+~10px floor, and mobile inputs stay 16px so focus does not
+auto-zoom. Login and status pages are untouched.
+
 1.23.0 external-subscription fix + tab-return fix: one central
 desired sub link (with token) and exact host/path/token comparison
 with a stored format version, so no-token/old-token/old-host/legacy

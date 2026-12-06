@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.23.0";
+const BLUE_WORKER_VERSION = "1.24.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -10813,12 +10813,8 @@ const HTML_TEMPLATES = {
 		html.dark, html.dark body, .dark .custom-scrollbar {
 			scrollbar-color: #102040 #000105 !important;
 		}
-		@media (min-width: 769px) {
-			header, main { zoom: 1.25; }
-		}
-		@media (max-width: 768px) {
-			header, main { zoom: 0.90; }
-		}
+		/* v1.24.0: no global zoom; panel scale lives in the
+		   compact-scale block at the end of this stylesheet. */
 		input[type="number"]::-webkit-outer-spin-button,
 		input[type="number"]::-webkit-inner-spin-button {
 			-webkit-appearance: none;
@@ -10871,7 +10867,7 @@ const HTML_TEMPLATES = {
 		}
 
 		/* v1.13.0 top bar: glass black/white, login-design language */
-		.bw-topbar{zoom:1;position:sticky;top:0;z-index:40;background:rgba(255,255,255,.82);border-bottom:1px solid rgba(0,0,0,.08);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 10px 30px rgba(0,0,0,.06)}
+		.bw-topbar{position:sticky;top:0;z-index:40;background:rgba(255,255,255,.82);border-bottom:1px solid rgba(0,0,0,.08);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 10px 30px rgba(0,0,0,.06)}
 		html.dark .bw-topbar{background:rgba(10,10,10,.82);border-bottom-color:rgba(255,255,255,.10);box-shadow:0 10px 30px rgba(0,0,0,.45)}
 		.bw-topbar-inner{max-width:72rem;margin:0 auto;padding:.65rem 1rem .7rem;box-sizing:border-box}
 		.bw-topbar-main{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;min-width:0}
@@ -10940,7 +10936,7 @@ const HTML_TEMPLATES = {
 		@media (prefers-reduced-motion:reduce){.bw-icon-btn,.bw-new-user,.bw-secondary,.bw-progress>div{transition:none!important}}
 
 		/* v1.14.0 user lists: unified glass cards, login/topbar language */
-		.bw-list-scope{zoom:1;box-sizing:border-box;max-width:100%}
+		.bw-list-scope{box-sizing:border-box;max-width:100%}
 		.bw-tabs{display:flex;gap:.5rem;flex-wrap:wrap;background:rgba(255,255,255,.82);border:1px solid rgba(0,0,0,.08);border-radius:20px;padding:.5rem;box-shadow:0 10px 30px rgba(0,0,0,.06);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);margin-bottom:1rem}
 		html.dark .bw-tabs{background:rgba(10,10,10,.82);border-color:rgba(255,255,255,.10)}
 		.bw-tab-btn{flex:1 1 10rem;min-height:44px;padding:0 1rem;border-radius:14px;border:1px solid transparent;background:transparent;color:#52525b;font-size:.85rem;font-weight:900;cursor:pointer;transition:opacity .15s ease,background .15s ease}
@@ -11058,8 +11054,8 @@ const HTML_TEMPLATES = {
 		.bw-card-main{box-sizing:border-box;min-width:0;max-width:100%;overflow:hidden}
 		.bw-card-main [class*="min-w-"],.bw-cell [class*="min-w-"]{min-width:0!important}
 		.bw-card-main .w-max,.bw-cell .w-max{max-width:100%}
-		.bw-last-sync{height:28px;overflow:hidden;margin:0}
-		.bw-sync-slot{height:72px;flex:0 0 72px}
+		.bw-last-sync{height:26px;overflow:hidden;margin:0}
+		.bw-sync-slot{height:66px;flex:0 0 66px}
 		@media (min-width:1025px){
 			.bw-users-table{table-layout:fixed}
 			.bw-users-table th,.bw-users-table td{min-width:0;overflow:hidden}
@@ -11074,7 +11070,7 @@ const HTML_TEMPLATES = {
 			.bw-users-table th:nth-child(9){width:8%}
 			.bw-users-table th:nth-child(10){width:9%}
 			.bw-users-table th:nth-child(11){width:8%}
-			.bw-cell{height:292px}
+			.bw-cell{height:262px}
 			.bw-cell>*{max-width:100%;min-width:0}
 		}
 		@media (max-width:768px){
@@ -11115,6 +11111,44 @@ const HTML_TEMPLATES = {
 			.bw-card-main .grid{gap:.75rem}
 		}
 		@media (prefers-reduced-motion:reduce){.bw-tab-btn,.bw-tool-btn,.bw-card-btn,.bw-icon-action,.bw-xui-card,.bw-usage-fill{transition:none!important}}
+		/* v1.24.0 compact panel scale (dashboard only; login/status
+		   templates have their own styles and are untouched).
+		   Root font drives every rem (Tailwind utilities included),
+		   so header, main, modals, quick settings and sync popups
+		   share one scale. Touch targets stay real 44px in px. */
+		html{font-size:15.5px}
+		@media (max-width:1024px){html{font-size:15px}}
+		@media (max-width:639px){html{font-size:14.5px}}
+		:root{--bw-gap:.45rem;--bw-card-padding:.9rem;--bw-radius:20px;--bw-control-radius:13px}
+		body{overflow-x:clip;max-width:100%}
+		main.max-w-6xl{padding-top:1.6rem;padding-left:.9rem;padding-right:.9rem}
+		.bw-topbar-inner{padding:.58rem .9rem .62rem}
+		.bw-topbar-main{gap:.55rem}
+		.bw-stats{gap:var(--bw-gap);margin-top:.58rem}
+		.bw-stat{padding:.45rem .58rem;border-radius:14px}
+		.bw-tabs,.bw-controls,.bw-pagination{gap:var(--bw-gap);padding:.45rem;margin-bottom:.9rem;border-radius:18px}
+		.bw-list-head{margin-bottom:.9rem}
+		.bw-card-main,.bw-xui-card{padding:var(--bw-card-padding);border-radius:var(--bw-radius)}
+		.bw-cell{padding:.58rem .4rem}
+		.bw-users-table{border-spacing:0 .58rem}
+		.bw-xui-grid{gap:.68rem}
+		@media (max-width:1024px){.bw-users-table tbody{gap:.68rem}}
+		@media (max-width:639px){.bw-card-main{padding:.78rem}.bw-card-main .grid{gap:.68rem}}
+		.bw-icon-btn,.bw-new-user,.bw-link-chip,.bw-tab-btn,.bw-sync-all,.bw-refresh-btn,.bw-tool-btn,.bw-card-btn,.bw-sub-btn,.bw-icon-action,.bw-page-btn,.bw-bulk-btn{border-radius:var(--bw-control-radius)}
+		/* modal / quick-settings / sync-popup inner spacing, same scale */
+		div[id$="-modal"] .p-6{padding:1.35rem}
+		div[id$="-modal"] .p-5{padding:1.12rem}
+		@media (min-width:640px){div[id$="-modal"] .sm\:p-6{padding:1.35rem}div[id$="-modal"] .sm\:p-5{padding:1.12rem}}
+		/* real 44px touch targets, independent of root font */
+		div[id$="-modal"] button{min-height:44px}
+		input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]),select{min-height:44px}
+		/* readable floor: nothing below ~10px */
+		.text-\[9px\],.text-\[10px\]{font-size:10px}
+		.bw-chip,.bw-stat-sub{font-size:max(10px,.64rem)}
+		.bw-badge,.bw-mini-chip,.bw-stat-label{font-size:max(10px,.66rem)}
+		.bw-brand-sub,.bw-version{font-size:max(10px,.68rem)}
+		/* mobile inputs stay 16px so focus never auto-zooms */
+		@media (max-width:768px){input,select,textarea{font-size:16px!important}}
 	</style>
 </head>
 <body class="bg-gray-100 dark:bg-amoled-bg text-gray-900 dark:text-zinc-100 min-h-screen transition-colors duration-200">
@@ -18317,9 +18351,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.23.0';
+		const CURRENT_VERSION = '1.24.0';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.24.0': 'کوچک‌تر شدن کل پنل: حذف زوم ۱٫۲۵ و مقیاس یکدست فونت و فاصله در دسکتاپ، تبلت، موبایل، مودال‌ها و پاپ‌آپ‌ها، با حفظ دکمه‌های لمسی ۴۴ پیکسلی و ابعاد یکدست کارت‌های لوکال',
 			'1.23.0': 'اصلاح کامل لینک‌های اکسترنال ساب: لینک مطلوب واحد با توکن و مقایسه دقیق، تشخیص خودکار لینک‌های قدیمی و صف ماندگار، پردازش ترتیبی آروم با کول‌داون ریت‌لیمیت، دکمه جدا همگام‌سازی لینک‌های ساب و پاپ‌آپ جزئیات دانه‌دانه هر کلاینت',
 			'1.22.0': 'پکیج ۶ عملکرد: کرون مصرف هر ۱ دقیقه فقط کاربران تغییرکرده را پردازش می‌کند و اسنپ‌شات دسته‌ای نوشته می‌شود، ثنایی خوابیده بک‌آف کوتاه و برچسب داده قدیمی می‌گیرد، لیست لوکال اول رندر می‌شود و لودهای ثانویه به idle می‌روند، ساب و وضعیت از دیتابیس می‌خوانند و منتظر ثنایی نمی‌مانند، فیچ‌های خارجی تایم‌اوت و کش و fallback قدیمی دارند، صف اکسترنال بک‌آف نمایی با jitter دارد، خطای کرون ثبت و در وضعیت سینک دیده می‌شود و رندر تکراری لیست بدون تغییر حذف شد',
 			'1.21.0': 'پکیج ۵ جریان‌های داشبورد و ابعاد کارت‌ها: قفل فیلدهای میرور در فرم و سرور، انتخاب کاربر اتصال از همه صفحه‌ها، صف تنظیمات سریع جدا برای هر کاربر، حفظ آی‌پی تمیز و پروتکل چندتایی و ECH سفارشی و مقادیر پنهان، تأیید ریست سریع، عملیات گروهی واقعی بین صفحه‌ها با گزارش موفق/ناموفق، تست اتصال با مقادیر ذخیره‌نشده فرم، سینک کلی کامل با هشدار و دکمه ذخیره تنظیمات واقعی؛ کارت‌های لوکال یکدست و بدون اورفلو در موبایل، تبلت و دسکتاپ',
