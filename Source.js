@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.10.0";
+const BLUE_WORKER_VERSION = "1.10.1";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -3654,7 +3654,7 @@ const XuiService = {
             comment: String(c.comment || traffic.comment || ""),
             limitIp: xuiNum(c.limitIp ?? traffic.limitIp),
             inboundIds: ids, inbounds,
-            externalLinks: Array.isArray(c.externalLinks) ? c.externalLinks : (Array.isArray(item.externalLinks) ? item.externalLinks : null),
+            externalLinks: (this.extractExternalLinks(c) || this.extractExternalLinks(item) || { links: null }).links,
             _raw: c
         };
     },
@@ -4025,6 +4025,127 @@ const XuiService = {
             if (throwOnError) throw new Error("GET /panel/api/clients/get/" + encodeURIComponent(email) + " -> پاسخ بدون کلاینت");
         } catch (e) { if (throwOnError) throw e; }
         return null;
+    },
+    // External-links field aliases across Sanaei/3x-ui versions. Only an
+    // array counts as "exposed"; a missing/non-array field is unknown,
+    // never silently treated as empty here. The generic `links` alias is
+    // accepted only for entry objects (or an explicit empty array), not
+    // for share-link string arrays.
+    extractExternalLinks(obj) {
+        if (!obj || typeof obj !== "object") return null;
+        for (const field of ["externalLinks", "external_links", "links"]) {
+            const v = obj[field];
+            if (!Array.isArray(v)) continue;
+            if (field === "links" && v.length && !v.every((e) => e && typeof e === "object" && ("value" in e || "kind" in e))) continue;
+            return { field, links: v };
+        }
+        return null;
+    },
+    // Read a client's current externalLinks from every read-only Sanaei
+    // path (clients/get, clients/list, inbounds/list), because some
+    // panels omit the field on one path but expose it on another (the
+    // Mio case: get returned the client without externalLinks, so sync
+    // stopped forever). First source that actually exposes the list
+    // wins. If no source exposes it for this client but the panel
+    // demonstrably returns an explicit [] for other clients in the
+    // same payloads, absence means empty (provenEmpty) and the caller
+    // may POST safely. Otherwise the set stays UNKNOWN and the caller
+    // must not POST a replacement set. Diagnostics are shape-only
+    // (path, field presence, entry count) — never link values.
+    async readExternalLinks(env, email, reqOpts = {}) {
+        const diagnostics = [];
+        let provenEmpty = false;
+        let sawClient = false;
+        let lastError = null;
+        const scanOthers = (items, emailOf) => {
+            for (const it of items) {
+                if (!it || typeof it !== "object") continue;
+                if (emailOf(it) === email) continue;
+                const inner = (it.client && typeof it.client === "object") ? it.client : it;
+                const found = this.extractExternalLinks(inner) || this.extractExternalLinks(it);
+                if (found && found.links.length === 0) return true;
+            }
+            return false;
+        };
+        // 1) clients/get
+        const getPath = "GET /panel/api/clients/get/" + encodeURIComponent(email);
+        try {
+            const obj = await this.request(env, "/clients/get/" + encodeURIComponent(email), reqOpts);
+            const raw = (obj && obj.client && typeof obj.client === "object") ? obj.client : obj;
+            if (raw && raw.email) {
+                sawClient = true;
+                const found = this.extractExternalLinks(raw) || this.extractExternalLinks(obj);
+                if (found) {
+                    diagnostics.push(getPath + " -> " + found.field + ": " + found.links.length + " entries");
+                    return { links: found.links, source: getPath, diagnostics, provenEmpty: false };
+                }
+                diagnostics.push(getPath + " -> client found, externalLinks field absent");
+            } else {
+                diagnostics.push(getPath + " -> response without client");
+            }
+        } catch (e) {
+            lastError = e;
+            diagnostics.push(getPath + " -> error: " + String((e && e.message) || e).slice(0, 200));
+        }
+        // 2) clients/list
+        const listPath = "GET /panel/api/clients/list";
+        try {
+            const obj = await this.request(env, "/clients/list", reqOpts);
+            if (Array.isArray(obj)) {
+                const emailOf = (it) => String(((it && it.client && it.client.email) || (it && it.email) || ""));
+                const item = obj.find((it) => emailOf(it) === email);
+                if (item) {
+                    sawClient = true;
+                    const inner = (item.client && typeof item.client === "object") ? item.client : item;
+                    const found = this.extractExternalLinks(inner) || this.extractExternalLinks(item);
+                    if (found) {
+                        diagnostics.push(listPath + " -> " + found.field + ": " + found.links.length + " entries");
+                        return { links: found.links, source: listPath, diagnostics, provenEmpty: false };
+                    }
+                    diagnostics.push(listPath + " -> client found, externalLinks field absent");
+                } else {
+                    diagnostics.push(listPath + " -> client not in list (" + obj.length + " clients)");
+                }
+                if (scanOthers(obj, emailOf)) provenEmpty = true;
+            } else {
+                diagnostics.push(listPath + " -> unexpected payload shape");
+            }
+        } catch (e) {
+            lastError = e;
+            diagnostics.push(listPath + " -> error: " + String((e && e.message) || e).slice(0, 200));
+        }
+        // 3) inbounds/list (settings.clients)
+        const ibPath = "GET /panel/api/inbounds/list";
+        try {
+            const obj = await this.request(env, "/inbounds/list", reqOpts);
+            if (Array.isArray(obj)) {
+                const allClients = [];
+                for (const ib of obj) {
+                    const settings = xuiParseMaybe(ib && ib.settings) || {};
+                    for (const c of (Array.isArray(settings.clients) ? settings.clients : [])) allClients.push(c);
+                }
+                const item = allClients.find((c) => c && String(c.email || "") === email);
+                if (item) {
+                    sawClient = true;
+                    const found = this.extractExternalLinks(item);
+                    if (found) {
+                        diagnostics.push(ibPath + " -> " + found.field + ": " + found.links.length + " entries");
+                        return { links: found.links, source: ibPath, diagnostics, provenEmpty: false };
+                    }
+                    diagnostics.push(ibPath + " -> client found, externalLinks field absent");
+                } else {
+                    diagnostics.push(ibPath + " -> client not in inbounds (" + allClients.length + " clients)");
+                }
+                if (scanOthers(allClients, (c) => String((c && c.email) || ""))) provenEmpty = true;
+            } else {
+                diagnostics.push(ibPath + " -> unexpected payload shape");
+            }
+        } catch (e) {
+            lastError = e;
+            diagnostics.push(ibPath + " -> error: " + String((e && e.message) || e).slice(0, 200));
+        }
+        if (provenEmpty) diagnostics.push("explicit externalLinks: [] seen for other clients -> absent for this client means empty");
+        return { links: null, source: "", diagnostics, provenEmpty, sawClient, error: sawClient ? null : lastError };
     },
     async findClient(env, email, force = true) {
         const clients = await this.listClients(env, force, 5000);
@@ -4440,23 +4561,31 @@ const XuiService = {
             return done(false, { status: "failed", error: detail });
         };
         // The externalLinks POST is a FULL replacement set, so always fetch
-        // the client's current links first and preserve them. If that fetch
-        // fails we abort instead of posting a set containing only ours and
-        // wiping the client's other external links.
+        // the client's current links first and preserve them. Read from
+        // every read-only path (get/list/inbounds): some panels omit the
+        // field on clients/get but expose it elsewhere. Abort only when
+        // the current set is truly UNKNOWN (no source exposes it and
+        // emptiness is not proven by explicit [] for other clients).
         let existing = null;
-        try {
-            const got = await withExtRetry(() => this.getClientRaw(env, client.email, true, { timeout: extTimeoutMs, exactError: true }));
-            if (Array.isArray(got.raw.externalLinks)) existing = got.raw.externalLinks;
-        } catch (e) {
-            const detail = exactDetail("خواندن لینک‌های فعلی", e) + " | POST انجام نشد تا لینک‌های موجود حفظ شوند";
+        let existingSource = "";
+        const read = await this.readExternalLinks(env, client.email, { timeout: extTimeoutMs, exactError: true });
+        const diagText = "مسیرهای خواندن: " + read.diagnostics.join("؛ ");
+        if (Array.isArray(read.links)) {
+            existing = read.links;
+            existingSource = read.source;
+        } else if (read.provenEmpty) {
+            existing = [];
+            existingSource = "empty (proven by explicit [] for other clients)";
+        } else if (read.error) {
+            const detail = exactDetail("خواندن لینک‌های فعلی", read.error) + " | " + diagText + " | POST انجام نشد تا لینک‌های موجود حفظ شوند";
             if (link && link.external_sub_state === "sent_unverified") return markSentUnverified(detail);
             return failWithRetry(detail);
         }
         if (existing === null) {
-            // Field not exposed anywhere: the current set is UNKNOWN.
-            // Posting a replacement set could wipe the customer's other
-            // external links, so stop before any POST.
-            return failWithRetry("externalLinks فعلی کلاینت نامعلوم است (پنل ثنایی آن را برنمی‌گرداند)؛ برای جلوگیری از پاک‌شدن لینک‌های دیگر POST انجام نشد | aborted before " + extEndpoint);
+            // Field not exposed anywhere and emptiness unproven: the
+            // current set is UNKNOWN. Posting a replacement set could
+            // wipe the customer's other external links, so stop.
+            return failWithRetry("externalLinks فعلی کلاینت نامعلوم است (پنل ثنایی آن را برنمی‌گرداند)؛ برای جلوگیری از پاک‌شدن لینک‌های دیگر POST انجام نشد | aborted before " + extEndpoint + " | " + diagText);
         }
         const norm = (e) => {
             const o = { ...e, kind: String(e.kind || "link"), value: String(e.value || ""), remark: String(e.remark || ""), enable: e.enable !== false, expiryTime: Number(e.expiryTime) || 0 };
@@ -4497,9 +4626,15 @@ const XuiService = {
         // 'missing' = field exposed but our entry absent/disabled,
         // 'unverified' = panel does not expose externalLinks on read.
         const verifyReadBack = async () => {
-            const got = await withExtRetry(() => this.getClientRaw(env, client.email, true, { timeout: extTimeoutMs, exactError: true }));
-            if (!got || !Array.isArray(got.raw.externalLinks)) return "unverified";
-            return got.raw.externalLinks.some((e) => String(e.value || "") === value && e.enable !== false) ? "verified" : "missing";
+            const back = await this.readExternalLinks(env, client.email, { timeout: extTimeoutMs, exactError: true });
+            if (Array.isArray(back.links)) {
+                return back.links.some((e) => String(e.value || "") === value && e.enable !== false) ? "verified" : "missing";
+            }
+            if (back.error) throw back.error;
+            // Absent everywhere but explicit [] for others proves this
+            // client's set is empty, so our entry really is missing.
+            if (back.provenEmpty) return "missing";
+            return "unverified";
         };
         const unsupported = (m) => /404|405|not found|legacy|unknown|unsupported|مسیر|نامعتبر|پشتیبانی نمی/i.test(String(m || ""));
         let primaryError = "";
@@ -4517,7 +4652,7 @@ const XuiService = {
             }
             if (verdict === "missing") throw new Error(extEndpoint + " -> HTTP 200 but read-back GET /panel/api/clients/get/" + encodeURIComponent(client.email) + " shows externalLinks missing/disabled");
             XUI_CACHE.clients = null;
-            await markAdded("", verdict === "verified");
+            await markAdded(existingSource ? "current links via " + existingSource : "", verdict === "verified");
             return done(true, { status: verdict === "verified" ? "verified" : "added_unverified" });
         } catch (e) {
             primaryError = String((e && e.message) || e);
@@ -16043,8 +16178,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.10.0';
+		const CURRENT_VERSION = '1.10.1';
 		const CHANGELOG = {
+			'1.10.1': 'رفع گیر کردن اکسترنال ساب وقتی ثنایی فیلد لینک‌ها را در یک مسیر برنمی‌گرداند: خواندن از چند مسیر، تشخیص خالی از نامعلوم و گزارش دقیق مسیرهای خواندن',
 			'1.10.0': 'همگام‌سازی واقعی مرحله‌به‌مرحله با کار ماندگار سمت سرور: پاپ‌آپ تکی و کلی یکسان، ادامه بعد از رفرش، توقف و ادامه از همان مرحله، ارور دقیق قابل کپی و هندل کندی ثنایی در اکسترنال ساب',
 			'1.9.1': 'پکیج ۱ فیکس‌های حیاتی: کلیک کارت ثنایی، ویرایش امن با داده کامل، بکاپ و بازیابی اتمیک با چک‌سام، هم‌زمانی امن سینک و حفاظت از لینک‌های اکسترنال مشتری',
 			'1.9.0': 'همگام‌سازی تکی هر کلاینت با پاپ‌آپ مراحل گرافیکی: دکمه روی کارت ثنایی و لوکال، وضعیت و زمان هر مرحله و نتیجه واقعی',

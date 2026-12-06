@@ -324,3 +324,13 @@ state are preserved, and the popup shows the exact error with a
 copy-error report button. Note: Workers waitUntil is
 best-effort for very long background work; persisted state +
 resume covers a cut runner. Sanaei read-only rules unchanged.
+
+1.10.1 externalLinks multi-path read: current links are read from
+clients/get, clients/list and inbounds/list (aliases
+externalLinks/external_links/links), first source exposing the
+list wins; absent everywhere but explicit [] for other clients
+proves empty and POST proceeds; truly unknown still stops the
+POST with a shape-only diagnostic of paths tried (no link
+values). Existing entries preserved with all fields, dedicated
+externalLinks POST only, read-back verify and sent_unverified
+slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
