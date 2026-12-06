@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.11.0";
+const BLUE_WORKER_VERSION = "1.11.1";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -3530,6 +3530,21 @@ function getActiveIpCount(activeIpsJson) {
 // merged into the user's subscription and their traffic is synced into
 // the user's shared quota (users.used_gb).
 const XUI_CACHE = { clients: null, clientsAt: 0, cookie: null, cookieAt: 0, cookieKey: "", links: new Map(), syncAt: new Map(), syncAllAt: 0, syncing: new Set(), reconcileAt: 0, proxyPick: null };
+// v1.11.1: in-flight sync job runners in THIS isolate, so the stop
+// endpoint can abort their Sanaei fetches immediately. Cross-isolate
+// runners notice stop_requested via a short DB poll in runSyncJob.
+const SYNC_JOB_ABORTS = new Map();
+function syncStoppedError() { const e = new Error("__sync_stopped__"); e.syncStopped = true; return e; }
+function isSyncStopped(e, signal) { return !!((e && e.syncStopped) || (signal && signal.aborted)); }
+function abortableSleep(ms, signal) {
+    return new Promise((resolve, reject) => {
+        if (signal && signal.aborted) { reject(syncStoppedError()); return; }
+        const t = setTimeout(() => { cleanup(); resolve(); }, Math.max(0, ms));
+        const onAbort = () => { clearTimeout(t); cleanup(); reject(syncStoppedError()); };
+        const cleanup = () => { if (signal && typeof signal.removeEventListener === "function") signal.removeEventListener("abort", onAbort); };
+        if (signal && typeof signal.addEventListener === "function") signal.addEventListener("abort", onAbort, { once: true });
+    });
+}
 const XUI_SETTING_KEYS = ["xui_panel_url", "xui_api_token", "xui_username", "xui_password", "xui_sub_url"];
 const xuiNum = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
 const xuiParseMaybe = (v) => { if (typeof v === "string") { try { return JSON.parse(v); } catch (_) { return null; } } return v && typeof v === "object" ? v : null; };
@@ -3571,9 +3586,10 @@ const XuiService = {
         try { return await fetch(url, { ...opts, signal: ctrl.signal, redirect: "manual" }); }
         finally { clearTimeout(t); if (ext && typeof ext.removeEventListener === "function") ext.removeEventListener("abort", onAbort); }
     },
-    async login(cfg) {
+    async login(cfg, signal) {
+        if (signal && signal.aborted) throw syncStoppedError();
         const r = await this.fetchTimeout(cfg.base + "/login", {
-            method: "POST", headers: { "Content-Type": "application/json" },
+            method: "POST", headers: { "Content-Type": "application/json" }, signal,
             body: JSON.stringify({ username: cfg.username, password: cfg.password })
         });
         if (r.status >= 300 && r.status < 400) throw new Error("ورود به پنل ثنایی ناموفق بود (ریدایرکت)");
@@ -3602,13 +3618,14 @@ const XuiService = {
     },
     async request(env, path, opts = {}) {
         this.assertRequestAllowed(path, opts);
+        if (opts.signal && opts.signal.aborted) throw syncStoppedError();
         const cfg = opts.cfg || await this.getConfig(env);
         if (!this.isConfigured(cfg)) throw new Error("پنل ثنایی تنظیم نشده است");
         const doFetch = async () => {
             const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
             if (cfg.token) headers.Authorization = "Bearer " + cfg.token;
             else {
-                if (!XUI_CACHE.cookie || XUI_CACHE.cookieKey !== cfg.base + "\n" + cfg.username || Date.now() - XUI_CACHE.cookieAt > 20 * 60 * 1000) await this.login(cfg);
+                if (!XUI_CACHE.cookie || XUI_CACHE.cookieKey !== cfg.base + "\n" + cfg.username || Date.now() - XUI_CACHE.cookieAt > 20 * 60 * 1000) await this.login(cfg, opts.signal);
                 headers.Cookie = XUI_CACHE.cookie;
             }
             return this.fetchTimeout(cfg.base + "/panel/api" + path, {
@@ -3622,12 +3639,13 @@ const XuiService = {
         for (let attempt = 0; ; attempt++) {
             try { r = await doFetch(); break; }
             catch (e) {
+                if (isSyncStopped(e, opts.signal)) throw syncStoppedError();
                 if (attempt >= maxRetries || !/abort|timed? ?out|fetch failed|network|socket/i.test(String((e && e.message) || e))) throw new Error(opts.exactError ? String((e && e.message) || e) : this.friendlyError(e));
             }
         }
         if ((r.status === 401 || r.status === 403) && !cfg.token && cfg.username) {
             XUI_CACHE.cookie = null;
-            await this.login(cfg);
+            await this.login(cfg, opts.signal);
             r = await doFetch();
         }
         const endpoint = (opts.method || "GET") + " /panel/api" + path;
@@ -3679,6 +3697,7 @@ const XuiService = {
                 if (inboundMap) for (const cl of clients) cl._inboundRaw = cl.inboundIds.map((id) => inboundMap.get(id)).filter(Boolean);
             }
         } catch (e) {
+            if (isSyncStopped(e, reqOpts.signal)) throw syncStoppedError();
             if (!/-> HTTP/.test(String((e && e.message) || e))) {
                 if (XUI_CACHE.clients && XUI_CACHE.clients.length) return XUI_CACHE.clients;
                 throw new Error(this.friendlyError(e));
@@ -4239,7 +4258,7 @@ const XuiService = {
     // Acquire is one conditional UPDATE (compare-and-swap on the stale
     // timestamp), so two isolates can never both win. Heartbeat keeps
     // a long holder from looking stale; release only clears own token.
-    async acquireDbLock(env, key, ttlMs = 45000, waitMs = 0) {
+    async acquireDbLock(env, key, ttlMs = 45000, waitMs = 0, signal = null) {
         const rand = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
         const deadline = Date.now() + Math.max(0, waitMs);
         for (;;) {
@@ -4256,7 +4275,7 @@ const XuiService = {
                 }
             } catch (_) { return null; }
             if (Date.now() >= deadline) return null;
-            await new Promise((r) => setTimeout(r, 250));
+            await abortableSleep(250, signal);
         }
     },
     async heartbeatDbLock(env, lock) {
@@ -4414,7 +4433,7 @@ const XuiService = {
         }
         return [raw];
     },
-    async topUpMirrorProxies(env, client, link, user, sync, counts) {
+    async topUpMirrorProxies(env, client, link, user, sync, counts, signal = null) {
         // Existing managed mirrors gain proxies for countries they do not
         // have yet, without removing/replacing existing entries. Throttled:
         // only when the desired count/country list changed, or hourly
@@ -4587,7 +4606,9 @@ const XuiService = {
         if (progressTimer && typeof progressTimer.unref === "function") progressTimer.unref();
         const lockKey = "xui_ext_lock_" + String(client && client.email || "").slice(0, 120);
         progress.phase = "آزاد شدن قفل کلاینت";
-        const lock = await this.acquireDbLock(env, lockKey, 60000, Math.max(0, Math.min(10000, deadlineAt - Date.now())));
+        let lock;
+        try { lock = await this.acquireDbLock(env, lockKey, 60000, Math.max(0, Math.min(10000, deadlineAt - Date.now())), opts && opts.signal); }
+        catch (e) { if (progressTimer) clearInterval(progressTimer); throw e; }
         if (!lock) {
             if (progressTimer) clearInterval(progressTimer);
             const detail = "externalLinks: قفل هم‌زمانی کلاینت آزاد نشد؛ POST انجام نشد";
@@ -4630,6 +4651,8 @@ const XuiService = {
             if (opts && typeof opts.emitProgress === "function") opts.emitProgress();
         };
         const isTimeoutErr = (m) => /abort|timed? ?out|operation aborted/i.test(String(m || ""));
+        const stopSignal = opts && opts.signal;
+        const throwIfStopped = () => { if (stopSignal && stopSignal.aborted) throw syncStoppedError(); };
         const exactDetail = (stage, e) => {
             const msg = String((e && e.message) || e || "");
             const http = (msg.match(/HTTP\s+(\d{3})/) || [])[1];
@@ -4640,13 +4663,15 @@ const XuiService = {
         const withExtRetry = async (fn, phase) => {
             let lastErr = null;
             for (let attempt = 1; attempt <= extAttempts; attempt++) {
+                throwIfStopped();
                 if (remainingMs() <= 0) throw new Error("The operation was aborted (external stage deadline " + deadlineMs + "ms)");
                 setPhase(phase || "ارسال اکسترنال ساب", attempt);
                 try { return await fn(attempt, attemptTimeout()); } catch (e) {
+                    if (isSyncStopped(e, stopSignal)) throw syncStoppedError();
                     lastErr = e;
                     const msg = String((e && e.message) || e || "");
                     if (attempt >= extAttempts || remainingMs() <= 250 || !/abort|timed? ?out|fetch failed|network|socket|HTTP 5\d\d/i.test(msg)) throw e;
-                    await new Promise((r) => setTimeout(r, Math.min(attempt * 1000, Math.max(0, remainingMs() - 250))));
+                    await abortableSleep(Math.min(attempt * 1000, Math.max(0, remainingMs() - 250)), stopSignal);
                 }
             }
             throw lastErr;
@@ -4685,7 +4710,9 @@ const XuiService = {
             setPhase("استفاده از لینک‌های ازپیش‌خوانده‌شده", 1);
         } else {
             setPhase("خواندن لینک‌های فعلی", 1);
-            const read = await this.readExternalLinks(env, client.email, { timeout: attemptTimeout(), exactError: true, deadlineAt, cfg: opts && opts.cfg });
+            throwIfStopped();
+            const read = await this.readExternalLinks(env, client.email, { timeout: attemptTimeout(), exactError: true, deadlineAt, cfg: opts && opts.cfg, signal: stopSignal });
+            throwIfStopped();
             diagText = "مسیرهای خواندن: " + read.diagnostics.join("؛ ");
             if (Array.isArray(read.links)) {
                 existing = read.links;
@@ -4750,11 +4777,12 @@ const XuiService = {
             // the field within a short grace period, race the
             // list/inbounds paths in parallel inside the deadline.
             const getCtrl = new AbortController();
+            if (stopSignal) { if (stopSignal.aborted) getCtrl.abort(); else if (typeof stopSignal.addEventListener === "function") stopSignal.addEventListener("abort", () => { try { getCtrl.abort(); } catch (_) {} }, { once: true }); }
             const getPromise = this.readExternalLinks(env, client.email, { timeout: Math.min(attemptTimeout(), 8000), exactError: true, deadlineAt, cfg: opts && opts.cfg, skipList: true, skipInbounds: true, signal: getCtrl.signal });
             const graceMs = Math.max(50, Math.min(300, remainingMs() / 4));
-            let back = await Promise.race([getPromise, new Promise((r) => setTimeout(() => r(null), graceMs))]);
+            let back = await Promise.race([getPromise, abortableSleep(graceMs, stopSignal).then(() => null)]);
             if ((!back || !Array.isArray(back.links)) && remainingMs() > 250) {
-                const rest = await this.readExternalLinks(env, client.email, { timeout: attemptTimeout(), exactError: true, deadlineAt, cfg: opts && opts.cfg, skipGet: true });
+                const rest = await this.readExternalLinks(env, client.email, { timeout: attemptTimeout(), exactError: true, deadlineAt, cfg: opts && opts.cfg, skipGet: true, signal: stopSignal });
                 if (Array.isArray(rest.links) || rest.provenEmpty) { try { getCtrl.abort(); } catch (_) {} back = rest; }
                 else if (!back) back = await getPromise;
                 else if (rest.error && !back.error) back = rest;
@@ -4774,19 +4802,26 @@ const XuiService = {
         try {
             await withExtRetry(async (attempt, timeoutMs) => {
                 postSent = true;
-                return this.request(env, "/clients/" + encodeURIComponent(client.email) + "/externalLinks", { method: "POST", body: { externalLinks: links }, timeout: timeoutMs, exactError: true, retries: 0, cfg: opts && opts.cfg });
+                return this.request(env, "/clients/" + encodeURIComponent(client.email) + "/externalLinks", { method: "POST", body: { externalLinks: links }, timeout: timeoutMs, exactError: true, retries: 0, cfg: opts && opts.cfg, signal: stopSignal });
             }, "ارسال اکسترنال ساب");
             let verdict;
             try { verdict = await verifyReadBack(); }
             catch (e) {
-                // POST landed, verification timed out: sent, unknown.
-                return markSentUnverified(exactDetail("تأیید خواندن برگشتی", e));
+                // POST landed, verification timed out/stopped: sent,
+                // unknown; next run verify-first, never blind re-POST.
+                await markSentUnverified(exactDetail("تأیید خواندن برگشتی", e));
+                if (isSyncStopped(e, stopSignal)) throw syncStoppedError();
+                return done(false, { status: "sent_unverified", error: exactDetail("تأیید خواندن برگشتی", e) });
             }
             if (verdict === "missing") throw new Error(extEndpoint + " -> HTTP 200 but read-back GET /panel/api/clients/get/" + encodeURIComponent(client.email) + " shows externalLinks missing/disabled");
             XUI_CACHE.clients = null;
             await markAdded(existingSource ? "current links via " + existingSource : "", verdict === "verified");
             return done(true, { status: verdict === "verified" ? "verified" : "added_unverified" });
         } catch (e) {
+            if (isSyncStopped(e, stopSignal)) {
+                if (postSent) await markSentUnverified(exactDetail("ارسال اکسترنال ساب", e));
+                throw syncStoppedError();
+            }
             primaryError = String((e && e.message) || e);
             if (postSent && isTimeoutErr(primaryError)) return markSentUnverified(exactDetail("ارسال اکسترنال ساب", e));
             primaryError = exactDetail("ارسال اکسترنال ساب", e);
@@ -4859,7 +4894,7 @@ const XuiService = {
         if (user && user.uuid && l.includes(user.uuid) && l.includes("/stream/")) return true;
         return false;
     },
-    async provisionMirror(env, client, sync, host, counts) {
+    async provisionMirror(env, client, sync, host, counts, signal = null) {
         const email = client.email;
         const existingUser = await env.DB.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE").bind(email).first();
         const usedGb = (xuiNum(client.up) + xuiNum(client.down)) / 1073741824;
@@ -4939,7 +4974,7 @@ const XuiService = {
             if (!lock) return { ...counts, locked: true };
             const host = String(opts.host || sync.publicHost || env.PUBLIC_HOSTNAME || "");
             sync.cleanIpResolved = await this.resolveCleanIp(env, sync, host);
-            const clients = await this.listClients(env, true, 0);
+            const clients = await this.listClients(env, true, 0, { signal: opts.signal });
             counts.checked = clients.length;
             await this.setSetting(env, "xui_last_check_at", Date.now());
             if (!clients.length) return counts; // empty list = outage guard, never wipe known set
@@ -5032,7 +5067,7 @@ const XuiService = {
                 let host = String(opts.host || sync.publicHost || env.PUBLIC_HOSTNAME || "");
                 sync.cleanIpResolved = await this.resolveCleanIp(env, sync, host);
                 if (opts.host && opts.host !== sync.publicHost) await this.setSetting(env, "xui_public_host", opts.host);
-                const clients = await this.listClients(env, true, 0);
+                const clients = await this.listClients(env, true, 0, { signal: opts.signal });
                 counts.clients = clients.length;
                 if (opts.priorityEmail) clients.sort((a, b) => (b.email === opts.priorityEmail) - (a.email === opts.priorityEmail));
                 const linkRows = (await env.DB.prepare("SELECT * FROM xui_links").all()).results || [];
@@ -5164,7 +5199,7 @@ const XuiService = {
                 let provisions = 0;
                 for (let ci = 0; ci < clients.length; ci++) {
                     const client = clients[ci];
-                    if (opts.shouldStop && await opts.shouldStop()) { counts.stopped = true; counts.pending += clients.slice(ci).filter((c) => this.clientIsActive(c)).length; break; }
+                    if ((opts.signal && opts.signal.aborted) || (opts.shouldStop && await opts.shouldStop())) { counts.stopped = true; counts.pending += clients.slice(ci).filter((c) => this.clientIsActive(c)).length; break; }
                     if (opts.onProgress) { counts.currentClient = client.email; try { await opts.onProgress({ ...counts }); } catch (_) {} }
                     if (Date.now() > deadline) { counts.pending += clients.slice(ci).filter((c) => this.clientIsActive(c)).length; counts.currentClient = client.email; break; }
                     counts.currentClient = client.email;
@@ -5203,7 +5238,7 @@ const XuiService = {
                             if (retry && retry.kind === "provision_conflict" && Number(retry.next_retry_at) > Date.now() && client.email !== opts.priorityEmail) { counts.skipped++; counts.pending++; counts.pendingProvision++; continue; }
                             if (provisions >= 10 && client.email !== opts.priorityEmail) { counts.pending++; counts.pendingProvision++; continue; }
                             provisions++;
-                            const username = await this.provisionMirror(env, client, sync, host, counts);
+                            const username = await this.provisionMirror(env, client, sync, host, counts, opts.signal);
                             if (!username) continue;
                             if (retryByEmail.has(client.email)) { await this.clearRetry(env, client.email); retryByEmail.delete(client.email); }
                             link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(client.email).first();
@@ -5231,14 +5266,14 @@ const XuiService = {
                         }
                         {
                             const u = usersByName.get(link.username);
-                            if (u) { const pxBefore = counts.proxiesAdded; await this.topUpMirrorProxies(env, client, link, u, sync, counts); if (counts.proxiesAdded > pxBefore || counts.pendingRepair) counts.phase = "پروکسی"; }
+                            if (u) { const pxBefore = counts.proxiesAdded; await this.topUpMirrorProxies(env, client, link, u, sync, counts, opts.signal); if (counts.proxiesAdded > pxBefore || counts.pendingRepair) counts.phase = "پروکسی"; }
                         }
                         const user = usersByName.get(link.username);
                         counts.phase = "آپدیت";
                         if (user) await this.syncUser(env, user, true, clients, linksByUser.get(link.username) || [link]);
                         counts.phase = "اکسترنال ساب";
                         if (opts.onProgress) { try { await opts.onProgress({ ...counts }); } catch (_) {} }
-                        if (await this.ensureExternalSub(env, client, link.username, host, sync, link, counts, { prefetchedExternalLinks: Array.isArray(client.externalLinks) ? client.externalLinks : undefined, deadlineMs: Math.max(3000, deadline - Date.now()) })) counts.externalAdded++;
+                        if (await this.ensureExternalSub(env, client, link.username, host, sync, link, counts, { prefetchedExternalLinks: Array.isArray(client.externalLinks) ? client.externalLinks : undefined, deadlineMs: Math.max(3000, deadline - Date.now()), signal: opts.signal })) counts.externalAdded++;
                         const freshClient = (XUI_CACHE.clients || []).find((c) => c.email === client.email) || client;
                         const newEnable = freshClient.enable ? 1 : 0;
                         if (Number(link.client_enable) !== newEnable) {
@@ -5247,6 +5282,7 @@ const XuiService = {
                         counts.updated++;
                         lastRoutineEmail = client.email;
                     } catch (e) {
+                        if (isSyncStopped(e, opts.signal)) { counts.stopped = true; counts.pending += clients.slice(ci + 1).filter((c) => this.clientIsActive(c)).length; break; }
                         counts.errors++;
                         await this.noteRetry(env, client.email, "reconcile_error", String((e && e.message) || e));
                         await this.logSync(env, "error", "reconcile_client_error", client.email, "", String((e && e.message) || e));
@@ -5266,6 +5302,7 @@ const XuiService = {
                 await this.setSetting(env, "xui_last_sync_status", "ok created=" + counts.created + " linked=" + counts.linked + " updated=" + counts.updated + " deleted=" + counts.deleted + " deletedInactive=" + counts.deletedInactive + " proxiesAdded=" + counts.proxiesAdded + " pending=" + counts.pending + " errors=" + counts.errors);
                 return { ...counts, configured: true };
             } catch (e) {
+                if (isSyncStopped(e, opts.signal)) { counts.stopped = true; return { ...counts, configured: true }; }
                 counts.errors++;
                 await this.setSetting(env, "xui_last_sync_at", Date.now());
                 await this.setSetting(env, "xui_last_sync_status", "error: " + String((e && e.message) || e).slice(0, 200));
@@ -5325,7 +5362,7 @@ const XuiService = {
                 if (idx === 6) return { status: steps[idx].status, detail: steps[idx].detail };
                 return fn();
             }
-            if (opts.shouldStop && await opts.shouldStop()) { const e = new Error("__sync_stopped__"); e.syncStopped = true; throw e; }
+            if ((opts.signal && opts.signal.aborted) || (opts.shouldStop && await opts.shouldStop())) throw syncStoppedError();
             const t0 = Date.now();
             record(idx, "running", "", 0);
             await emitStep(idx);
@@ -5336,7 +5373,7 @@ const XuiService = {
                 await emitStep(idx);
                 return out;
             } catch (e) {
-                if (e && e.syncStopped) throw e;
+                if (isSyncStopped(e, opts.signal)) { record(idx, "pending", "در این مرحله متوقف شد؛ ادامه از همین مرحله است.", Date.now() - t0); await emitStep(idx); throw syncStoppedError(); }
                 const exact = String((e && e.message) || e || "");
                 record(idx, "error", exact, Date.now() - t0, exact);
                 await emitStep(idx);
@@ -5366,7 +5403,7 @@ const XuiService = {
                 }
                 if (!email) throw new Error("این کاربر لوکال به کلاینت ثنایی وصل نیست.");
                 const [clients] = await Promise.all([
-                    this.listClients(env, true, 0, { cfg, timeout: 20000, retries: 0 }),
+                    this.listClients(env, true, 0, { cfg, timeout: 20000, retries: 0, signal: opts.signal }),
                     (async () => { sync.cleanIpResolved = await this.resolveCleanIp(env, sync, host); if (opts.host && opts.host !== sync.publicHost) await this.setSetting(env, "xui_public_host", opts.host); })()
                 ]);
                 prefetchedClients = clients;
@@ -5413,7 +5450,7 @@ const XuiService = {
                 }
                 if (link && user) { username = link.username; return { detail: (link.managed ? "کاربر لوکال همگام موجود است: " : "کاربر لوکال وصل‌شده موجود است: ") + username }; }
                 const counts = { created: 0, linked: 0, skipped: 0, proxiesAdded: 0 };
-                const provisioned = await this.provisionMirror(env, client, sync, host, counts);
+                const provisioned = await this.provisionMirror(env, client, sync, host, counts, opts.signal);
                 if (!provisioned) throw new Error("کاربر هم‌نام «" + email + "» به کلاینت دیگری وصل است؛ اول آن اتصال را بررسی کنید.");
                 username = provisioned;
                 link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(email).first();
@@ -5444,7 +5481,7 @@ const XuiService = {
                     await env.DB.prepare("UPDATE users SET ips = ?, auto_rotate_ip = 0, ip_count = ? WHERE username = ?").bind(sync.cleanIpResolved, sync.cleanIpResolved.split("\n").length, username).run();
                     user.ips = sync.cleanIpResolved; user.auto_rotate_ip = 0; user.ip_count = sync.cleanIpResolved.split("\n").length;
                 }
-                await this.topUpMirrorProxies(env, client, link, user, sync, counts);
+                await this.topUpMirrorProxies(env, client, link, user, sync, counts, opts.signal);
                 const proxies = this.parseMirrorProxies(user).filter((e) => e && typeof e === "object" && e.country && e.proxy);
                 const countries = [...new Set(proxies.map((e) => String(e.country).toUpperCase()))];
                 const cleanIp = String(user.ips || sync.cleanIpResolved || "").split("\n")[0].trim();
@@ -5453,7 +5490,7 @@ const XuiService = {
             });
             await runStep(6, async () => {
                 if (!sync.externalSub) return { status: "skipped", detail: "اکسترنال ساب در تنظیمات همگام‌سازی خاموش است." };
-                const res = await this.ensureExternalSub(env, client, username, host, sync, link, null, { forceRev: Date.now(), status: true, cfg, prefetchedExternalLinks: Array.isArray(client.externalLinks) ? client.externalLinks : undefined, onProgress: (detail) => liveDetail(6, detail) });
+                const res = await this.ensureExternalSub(env, client, username, host, sync, link, null, { forceRev: Date.now(), status: true, cfg, prefetchedExternalLinks: Array.isArray(client.externalLinks) ? client.externalLinks : undefined, onProgress: (detail) => liveDetail(6, detail), signal: opts.signal });
                 const st = res && res.status;
                 if (st === "verified") return { detail: "ساب لوکال به اکسترنال ساب ثنایی اضافه و با خواندن برگشتی تأیید شد." };
                 if (st === "sent_unverified") return { status: "warning", detail: "ارسال شد، تأیید نامعلوم؛ ثنایی دیر پاسخ داد. دفعه بعد اول خوانده و تأیید می‌شود و دوباره الکی ارسال نمی‌شود.", error: res.error || "" };
@@ -5470,7 +5507,10 @@ const XuiService = {
             if (e && e.syncStopped) {
                 overall = "stopped";
                 summary = "همگام‌سازی متوقف شد؛ با دکمه ادامه از همان مرحله ادامه پیدا می‌کند.";
-                for (let i = 0; i < TITLES.length; i++) if (!steps[i]) record(i, "pending", "", 0);
+                for (let i = 0; i < TITLES.length; i++) {
+                    if (!steps[i]) record(i, "pending", "", 0);
+                    else if (steps[i].status === "running") record(i, "pending", "در این مرحله متوقف شد؛ ادامه از همین مرحله است.", steps[i].duration_ms || 0);
+                }
                 return { success: false, status: overall, email: email || null, username: username || null, steps, summary, duration_ms: Date.now() - startedAt };
             }
             overall = "error";
@@ -5516,7 +5556,7 @@ const XuiService = {
             stop_requested: row.stop_requested ? 1 : 0,
             started_at: Number(row.started_at) || 0, updated_at: Number(row.updated_at) || 0,
             heartbeat_at: Number(row.heartbeat_at) || 0, finished_at: Number(row.finished_at) || 0,
-            stale: row.status === "running" && Date.now() - (Number(row.heartbeat_at) || 0) > 20000
+            stale: (row.status === "running" || row.status === "stopping") && Date.now() - (Number(row.heartbeat_at) || 0) > 20000
         };
     },
     async getSyncJob(env, id) {
@@ -5524,15 +5564,41 @@ const XuiService = {
         const row = await env.DB.prepare("SELECT * FROM sync_jobs WHERE id = ?").bind(String(id || "")).first();
         return row || null;
     },
-    async saveSyncJob(env, job) {
+    async saveSyncJob(env, job, force = false) {
         const now = Date.now();
         job.updated_at = now; job.heartbeat_at = now;
-        await env.DB.prepare("UPDATE sync_jobs SET email = ?, username = ?, status = CASE WHEN status = 'stopping' AND ? = 'running' THEN 'stopping' ELSE ? END, current_step = ?, steps = ?, counters = ?, error = ?, summary = ?, stop_requested = MAX(stop_requested, ?), updated_at = ?, heartbeat_at = ?, finished_at = ? WHERE id = ?")
+        // A force-stopped job is terminal: a late runner save must not
+        // resurrect it. Only an explicit resume (force) may reopen it.
+        await env.DB.prepare("UPDATE sync_jobs SET email = ?, username = ?, status = CASE WHEN status = 'stopping' AND ? = 'running' THEN 'stopping' ELSE ? END, current_step = ?, steps = ?, counters = ?, error = ?, summary = ?, stop_requested = MAX(stop_requested, ?), updated_at = ?, heartbeat_at = ?, finished_at = ? WHERE id = ? AND (status <> 'stopped' OR ? = 1)")
             .bind(job.email || "", job.username || "", job.status, job.status, Number(job.current_step) || 0,
                 typeof job.steps === "string" ? job.steps : JSON.stringify(job.steps || []),
                 typeof job.counters === "string" ? job.counters : JSON.stringify(job.counters || {}),
                 job.error || "", job.summary || "", job.stop_requested ? 1 : 0,
-                now, now, Number(job.finished_at) || 0, job.id).run();
+                now, now, Number(job.finished_at) || 0, job.id, force ? 1 : 0).run();
+    },
+    async forceStopSyncJob(env, row) {
+        // Dead/stale runner: close the job definitively as stopped,
+        // preserving completed steps and partial counters. The step
+        // that was running goes back to pending for resume.
+        if (!row || row.status === "stopped") return row;
+        let steps = [];
+        try { steps = JSON.parse(row.steps || "[]"); } catch (_) {}
+        steps = (Array.isArray(steps) ? steps : []).map((st) => st && st.status === "running"
+            ? { ...st, status: "pending", detail: "در این مرحله متوقف شد؛ ادامه از همین مرحله است." } : st);
+        const summary = row.summary || (row.type === "all" ? "همگام‌سازی کلی متوقف شد؛ نتیجه جزئی حفظ شد و با ادامه از همان‌جا ادامه پیدا می‌کند." : "همگام‌سازی متوقف شد؛ با دکمه ادامه از همان مرحله ادامه پیدا می‌کند.");
+        const now = Date.now();
+        await env.DB.prepare("UPDATE sync_jobs SET status = 'stopped', stop_requested = 1, steps = ?, summary = ?, updated_at = ?, finished_at = ? WHERE id = ? AND status IN ('running','stopping')")
+            .bind(JSON.stringify(steps), summary, now, now, row.id).run();
+        return { ...row, status: "stopped", stop_requested: 1, steps: JSON.stringify(steps), summary, updated_at: now, finished_at: now };
+    },
+    async settleStoppingSyncJob(env, row) {
+        // 'stopping' may last only a few seconds: a live runner aborts
+        // its Sanaei fetches and saves 'stopped' itself; if it has not
+        // within 5s of the stop request (dead runner / other isolate
+        // cut), force-close here on poll/active/stop.
+        if (!row || row.status !== "stopping") return row;
+        if (Date.now() - (Number(row.updated_at) || 0) <= 5000) return row;
+        return this.forceStopSyncJob(env, row);
     },
     async createSyncJob(env, type, email, username, host) {
         await this.ensureSyncJobsTable(env);
@@ -5549,7 +5615,8 @@ const XuiService = {
     async activeSyncJob(env) {
         await this.ensureSyncJobsTable(env);
         const rows = (await env.DB.prepare("SELECT * FROM sync_jobs WHERE status IN ('running','stopping') ORDER BY started_at DESC LIMIT 1").all()).results || [];
-        return rows[0] || null;
+        const row = rows[0] ? await this.settleStoppingSyncJob(env, rows[0]) : null;
+        return row && (row.status === "running" || row.status === "stopping") ? row : null;
     },
     async lastSyncJobsByEmail(env) {
         const map = new Map();
@@ -5565,13 +5632,19 @@ const XuiService = {
         if (!row) return null;
         const job = { ...row, steps: JSON.parse(row.steps || "[]"), counters: JSON.parse(row.counters || "{}") };
         job.status = "running"; job.stop_requested = 0; job.finished_at = 0;
-        await this.saveSyncJob(env, job);
-        const shouldStop = async () => {
-            const r = await this.getSyncJob(env, jobId);
-            return !!(r && r.stop_requested);
-        };
+        await this.saveSyncJob(env, job, true);
+        // v1.11.1: stop aborts in-flight Sanaei fetches immediately.
+        // Same-isolate stop endpoint aborts this controller directly;
+        // a stop landing on another isolate is noticed via DB poll.
+        const ctrl = new AbortController();
+        SYNC_JOB_ABORTS.set(jobId, ctrl);
+        const stopPoll = setInterval(() => {
+            this.getSyncJob(env, jobId).then((r) => { if (r && r.stop_requested) { try { ctrl.abort(); } catch (_) {} } }).catch(() => {});
+        }, 400);
+        if (stopPoll && typeof stopPoll.unref === "function") stopPoll.unref();
+        const shouldStop = async () => ctrl.signal.aborted;
         try {
-            if (job.type === "all") await this.runAllSyncJob(env, job, shouldStop);
+            if (job.type === "all") await this.runAllSyncJob(env, job, shouldStop, ctrl.signal);
             else {
                 const resumeFrom = (() => {
                     const i = job.steps.findIndex((st) => !st || !["done", "skipped", "warning"].includes(st.status));
@@ -5580,7 +5653,7 @@ const XuiService = {
                 const result = await this.syncSingleClient(env, {
                     email: job.email, username: job.username, host: job.host,
                     initialSteps: job.steps, resumeFrom,
-                    shouldStop,
+                    shouldStop, signal: ctrl.signal,
                     onStep: async (idx, step, allSteps) => {
                         job.steps = allSteps; job.current_step = idx;
                         if (step && step.error) job.error = step.error;
@@ -5595,19 +5668,29 @@ const XuiService = {
                 job.counters = { ...job.counters, percent: job.status === "done" || job.status === "inactive" ? 100 : job.counters.percent || 0, currentClient: job.email };
             }
         } catch (e) {
-            job.status = "error";
-            job.error = String((e && e.message) || e || "");
-            job.summary = job.error;
+            if (isSyncStopped(e, ctrl.signal)) {
+                job.status = "stopped";
+                job.summary = job.summary || "همگام‌سازی متوقف شد؛ با دکمه ادامه از همان مرحله ادامه پیدا می‌کند.";
+                job.steps = (job.steps || []).map((st) => st && st.status === "running" ? { ...st, status: "pending", detail: "در این مرحله متوقف شد؛ ادامه از همین مرحله است." } : st);
+            } else {
+                job.status = "error";
+                job.error = String((e && e.message) || e || "");
+                job.summary = job.error;
+            }
+        } finally {
+            clearInterval(stopPoll);
+            if (SYNC_JOB_ABORTS.get(jobId) === ctrl) SYNC_JOB_ABORTS.delete(jobId);
         }
         if (job.status !== "running") job.finished_at = Date.now();
         await this.saveSyncJob(env, job);
         return this.publicSyncJob({ ...job, steps: JSON.stringify(job.steps), counters: JSON.stringify(job.counters) });
     },
-    async runAllSyncJob(env, job, shouldStop) {
+    async runAllSyncJob(env, job, shouldStop, signal = null) {
         const phaseIndex = { "پاک‌سازی": 0, "ساخت": 1, "پروکسی": 2, "اکسترنال ساب": 3, "آپدیت": 4 };
         const agg = { created: 0, linked: 0, deleted: 0, deletedInactive: 0, proxiesAdded: 0, externalAdded: 0, errors: 0, pending: 0, processed: 0, totalWork: 0, percent: 0, currentClient: "" };
         let maxPhase = 0, lastSave = 0, stopCacheAt = 0, stopCache = false;
         const cachedShouldStop = async () => {
+            if (signal && signal.aborted) return true;
             if (Date.now() - stopCacheAt < 1000) return stopCache;
             stopCacheAt = Date.now(); stopCache = await shouldStop();
             return stopCache;
@@ -5631,7 +5714,7 @@ const XuiService = {
             if (await cachedShouldStop()) { stopped = true; break; }
             const data = await this.reconcile(env, {
                 force: true, host: job.host, source: "manual", cleanupInactive: true,
-                shouldStop: cachedShouldStop,
+                shouldStop: cachedShouldStop, signal,
                 onProgress: async (counts) => {
                     agg.currentClient = counts.currentClient || agg.currentClient;
                     if (counts.totalWork && !agg.totalWork) agg.totalWork = counts.totalWork;
@@ -5648,7 +5731,7 @@ const XuiService = {
             agg.percent = agg.pending ? Math.min(99, agg.totalWork ? Math.round(Math.min(agg.processed, agg.totalWork) / agg.totalWork * 100) : 0) : 100;
             if (data.error) throw new Error(data.error);
             if (data.configured === false) throw new Error("پنل ثنایی تنظیم نشده است.");
-            if (data.locked) { agg.pending = Math.max(agg.pending, 1); await renderPhase(data.phase || "آپدیت", true); await new Promise((r) => setTimeout(r, 2000)); continue; }
+            if (data.locked) { agg.pending = Math.max(agg.pending, 1); await renderPhase(data.phase || "آپدیت", true); try { await abortableSleep(2000, signal); } catch (_) { stopped = true; break; } continue; }
             await renderPhase(agg.pending ? (data.phase || "آپدیت") : "آپدیت", true);
             if (data.stopped || await cachedShouldStop()) { stopped = true; break; }
             const progress = (data.created || 0) + (data.linked || 0) + (data.proxiesAdded || 0) + (data.deleted || 0) + (data.deletedInactive || 0) + (data.externalAdded || 0) + (data.processed || 0);
@@ -5825,24 +5908,29 @@ const XuiService = {
             }
             const jobMatch = url.pathname.match(/^\/api\/xui\/sync-jobs\/([^/]+)(\/(stop|resume))?$/);
             if (jobMatch && request.method === "GET" && !jobMatch[2]) {
-                const row = await this.getSyncJob(env, decodeURIComponent(jobMatch[1]));
+                let row = await this.getSyncJob(env, decodeURIComponent(jobMatch[1]));
                 if (!row) return json({ success: false, error: "کار همگام‌سازی پیدا نشد" }, 404);
+                row = await this.settleStoppingSyncJob(env, row);
                 return json({ success: true, job: this.publicSyncJob(row) });
             }
             if (jobMatch && request.method === "POST" && jobMatch[3] === "stop") {
                 const row = await this.getSyncJob(env, decodeURIComponent(jobMatch[1]));
                 if (!row) return json({ success: false, error: "کار همگام‌سازی پیدا نشد" }, 404);
-                if (row.status === "running") {
+                if (row.status === "running" || row.status === "stopping") {
+                    const deadRunner = Date.now() - (Number(row.heartbeat_at) || 0) > 20000;
                     await env.DB.prepare("UPDATE sync_jobs SET stop_requested = ?, status = ?, updated_at = ? WHERE id = ?").bind(1, "stopping", Date.now(), row.id).run();
-                    row.stop_requested = 1; row.status = "stopping";
+                    row.stop_requested = 1; row.status = "stopping"; row.updated_at = Date.now();
+                    const ctrl = SYNC_JOB_ABORTS.get(row.id);
+                    if (ctrl) { try { ctrl.abort(); } catch (_) {} }
+                    if (deadRunner) row = await this.forceStopSyncJob(env, row);
                 }
                 return json({ success: true, job: this.publicSyncJob(row) });
             }
             if (jobMatch && request.method === "POST" && jobMatch[3] === "resume") {
                 const row = await this.getSyncJob(env, decodeURIComponent(jobMatch[1]));
                 if (!row) return json({ success: false, error: "کار همگام‌سازی پیدا نشد" }, 404);
-                const stale = row.status === "running" && Date.now() - (Number(row.heartbeat_at) || 0) > 20000;
-                if (row.status === "running" && !stale) return json({ success: true, job: this.publicSyncJob(row), already_running: true });
+                const stale = (row.status === "running" || row.status === "stopping") && Date.now() - (Number(row.heartbeat_at) || 0) > 20000;
+                if ((row.status === "running" || row.status === "stopping") && !stale) return json({ success: true, job: this.publicSyncJob(row), already_running: true });
                 await env.DB.prepare("UPDATE sync_jobs SET stop_requested = ?, status = ?, updated_at = ?, heartbeat_at = ? WHERE id = ?").bind(0, "running", Date.now(), Date.now(), row.id).run();
                 const runner = this.runSyncJob(env, row.id).catch(() => {});
                 if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(runner);
@@ -16514,8 +16602,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.11.0';
+		const CURRENT_VERSION = '1.11.1';
 		const CHANGELOG = {
+			'1.11.1': 'لغو همگام‌سازی تکی و کلی فوری درخواست‌های ثنایی را قطع می‌کند و در چند ثانیه قطعی متوقف می‌شود؛ کار قطع‌شده هم اجباری بسته می‌شود و ادامه از همان مرحله ممکن است',
 			'1.11.0': 'لیست آی‌پی تمیز خودت با اعمال مستقیم روی کلاینت‌های متصل به ثنایی، همگام‌سازی خودکار فقط برای کلاینت جدید ثنایی و بازطراحی صفحه ورود با انیمیشن سبک',
 			'1.10.2': 'سرعت و نمایش همگام‌سازی: خواندن کلاینت یک بار برای همه مرحله‌ها، خواندن موازی اکسترنال با سقف زمانی کل مرحله و جزئیات زنده تلاش، تایمر زنده مرحله و برگشت خودکار پاپ‌آپ با آخرین وضعیت هنگام برگشت به تب',
 			'1.10.1': 'رفع گیر کردن اکسترنال ساب وقتی ثنایی فیلد لینک‌ها را در یک مسیر برنمی‌گرداند: خواندن از چند مسیر، تشخیص خالی از نامعلوم و گزارش دقیق مسیرهای خواندن',

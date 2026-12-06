@@ -346,6 +346,17 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.11.1 sync cancel fix:
+Stopping a per-client or overall sync job aborts in-flight Sanaei
+fetches/waits/retries immediately (AbortController threaded through
+the job runner; cross-isolate stops are noticed via a short DB
+poll). 'stopping' lasts at most a few seconds: a dead/stale runner
+is force-closed as 'stopped' on stop/poll/active, completed steps
+and partial counters are preserved, the interrupted step returns
+to pending, and resume continues from there. An externalLinks POST
+aborted mid-flight is recorded sent_unverified so resume verifies
+before any re-POST. Sanaei read-only rules unchanged.
+
 1.11.0 clean-IP list + new-client-only cron + login redesign:
 settings xui section has an editable clean-IP list (one IP/domain
 per line, xui_clean_ips; the old single xui_clean_ip migrates into
