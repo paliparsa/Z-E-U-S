@@ -626,7 +626,7 @@ function obfuscateSourceForUpdate(sourceCode) {
 	const fixRegex = new RegExp("(?:const|let|var)\\s+UPDATE_" + "FIX\\s*=\\s*(['\"])([^'\"]+)\\1");
 	const verMatch = code.match(verRegex);
 	const fixMatch = code.match(fixRegex);
-	const versionStr = verMatch ? verMatch[2] : "2.4.3";
+	const versionStr = verMatch ? verMatch[2] : "1.4.0";
 	const updateFixStr = fixMatch ? fixMatch[2] : "constsCURRENT_VERSION='d.d.d'";
 	const xorKey1 = 198;
 	const xorKey2 = 124;
@@ -7235,7 +7235,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-8 text-center flex flex-col items-center gap-4 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v2.4.5</span>
+			<span>v1.4.0</span>
 		</div>
 		<div class="p-4 bg-zinc-50 dark:bg-zinc-900/20 text-zinc-500 rounded-full mb-2">
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -7296,7 +7296,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v2.4.5</span>
+			<span>v1.4.0</span>
 		</div>
 		<h2 class="text-xl font-bold mb-2 text-center text-zinc-600 dark:text-zinc-400">تنظیم رمز عبور جدید</h2>
 		<p class="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">این اولین ورود شما به پـنـل مدیریت است. لطفاً رمز عبور خود را تعیین کنید.</p>
@@ -7385,7 +7385,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v2.4.5</span>
+			<span>v1.4.0</span>
 		</div>
 		<div id="login-section">
 			<h2 class="text-xl font-bold mb-6 text-center text-zinc-600 dark:text-zinc-400">ورود به پـنـل مدیریت</h2>
@@ -7711,7 +7711,7 @@ const HTML_TEMPLATES = {
 			<div class="flex flex-row justify-between items-center w-full md:w-auto gap-2">
 				<h1 class="text-lg font-bold flex items-center gap-2 flex-shrink-0" dir="ltr">
 					⚡️ BLUE WORKER
-					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full"></span>
+					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.4.0</span>
 				</h1>
 				<div class="flex items-center gap-2">
 					<div class="flex items-center gap-2 sm:gap-3 bg-gray-100 dark:bg-zinc-800/60 px-3 py-1.5 rounded-full border border-gray-200 dark:border-amoled-border/80 shadow-sm flex-shrink-0" dir="ltr">
@@ -9310,9 +9310,10 @@ const HTML_TEMPLATES = {
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
 		</div>
 		<h3 class="font-black text-xl text-gray-900 dark:text-white mb-2">بروزرسانی پـنـل</h3>
-		<p id="update-modal-text" class="text-sm text-gray-600 dark:text-gray-400 mb-6 leading-relaxed font-medium">
+		<p id="update-modal-text" class="text-sm text-gray-600 dark:text-gray-400 mb-4 leading-relaxed font-medium">
 			نسخه جدید در دسترس است. اگر آپدیت خودکار جواب نداد، حتماً از طریق لینک زیر آپدیت دستی را انجام دهید.
 		</p>
+		<div id="update-changelog" class="text-right text-xs text-gray-600 dark:text-gray-400 mb-6 leading-relaxed"></div>
 		<div class="space-y-3">
 			<button onclick="applyUpdate()" class="w-full py-3.5 bg-transparent border-2 border-green-600 text-green-700 hover:bg-green-900/20 hover:text-green-800 dark:border-green-500 dark:text-green-500 dark:hover:bg-green-900/40 dark:hover:text-green-400 font-black rounded-md text-sm transition duration-300 shadow-sm flex items-center justify-center gap-2">
 				<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
@@ -10249,6 +10250,7 @@ ${COMMON_TOAST_HTML}
 		}
 		function toggleUpdateModal(show, version = '') {
 			if (show && version) document.getElementById('update-modal-text').innerHTML = 'نسخه جدید (<b>v' + version + '</b>) در دسترس است.<br>اگر آپدیت خودکار عمل نکرد لطفا از ربات استفاده کنید.';
+			if (show) { const cl = document.getElementById('update-changelog'); if (cl && typeof CHANGELOG !== 'undefined') cl.innerHTML = Object.entries(CHANGELOG).map(([v, note]) => '<div><b dir="ltr">v' + v + '</b> — ' + note + '</div>').join(''); }
 			setModalState('update-modal', show);
 		}
 		async function createDirectUser(btn) {
@@ -12781,6 +12783,7 @@ function downloadBlueWorkerSource() {
 			if (!firstLine.startsWith('VERSION=')) { checkLoopWarning(); return; }
 			const version = firstLine.split('=')[1].trim();
 			const content = lines.slice(1).join('\\n').trim();
+			if (/نسخه[^<]{0,40}(منتشر|جدید)|منتشر شد|version[^<]{0,40}released/i.test(content)) { window.blue_worker_global_msg_version = version; checkLoopWarning(); return; }
 			if (window.blue_worker_global_msg_version !== version && window.activeGlobalMsgVersion !== version) {
 				window.activeGlobalMsgVersion = version;
 				document.getElementById('global-message-content').innerHTML = content;
@@ -13993,7 +13996,16 @@ async function testUserSocksProxy() {
 				window.location.reload();
 			}
 		}
-const CURRENT_VERSION = '2.4.5';
+// Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
+		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
+		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
+		const CURRENT_VERSION = '1.4.0';
+		const CHANGELOG = {
+			'1.4.0': 'تب‌های کاربران لوکال و ثنایی + مدیریت کامل کلاینت‌های ثنایی',
+			'1.3.0': 'دیپلوی خودکار از گیت‌هاب',
+			'1.2.0': 'رفع خرابی داشبورد و حذف اطلاعیه‌های اضافی پنل',
+			'1.1.0': 'اتصال پنل ثنایی، ادغام اشتراک و حجم مشترک'
+		};
 const UPDATE_FIX = "constsCURRENT_VERSION='d.d.d'";
 		window.autoUpdateStatusCache = false;
 		async function checkAutoUpdateSetup() {
@@ -14048,43 +14060,36 @@ const UPDATE_FIX = "constsCURRENT_VERSION='d.d.d'";
 				el.disabled = false;
 			}
 		}
+		function compareVersions(a, b) {
+			const pa = String(a).split('.').map(n => parseInt(n, 10) || 0);
+			const pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
+			for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+				if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0) ? 1 : -1;
+			}
+			return 0;
+		}
+		// Manual only: never auto-check, never auto-popup an update announcement.
 		async function checkForUpdates(isManual = false) {
+			if (!isManual) return;
+			const btn = document.getElementById('update-toggle');
 			try {
-				if (isManual) { document.getElementById('update-toggle').classList.add('animate-pulse'); }
+				if (btn) btn.classList.add('animate-pulse');
 				const res = await fetchWithFallbackUI('Source.js?t=' + Date.now());
 				if (!res.ok) throw new Error('Network response was not ok');
 				const text = await res.text();
 				const match = text.match(/CURRENT_VERSION.*?['"]([0-9]+\.[0-9]+\.[0-9]+)['"]/i);
 				const latestVersion = match ? match[1] : null;
-				if (isManual) { document.getElementById('update-toggle').classList.remove('animate-pulse'); }
-				let isUpdateAvailable = false;
-				if (latestVersion && latestVersion !== CURRENT_VERSION) {
-					const l = latestVersion.split('.').map(Number);
-					const c = CURRENT_VERSION.split('.').map(Number);
-					for (let i = 0; i < Math.max(l.length, c.length); i++) {
-						if ((l[i] || 0) > (c[i] || 0)) { isUpdateAvailable = true; break; }
-						if ((l[i] || 0) < (c[i] || 0)) break; 
-					}
-				}
-				if (isUpdateAvailable) {
-					document.getElementById('update-toggle').className = "p-2 rounded-md bg-red-600 dark:bg-red-600 border-2 border-white text-white shadow-[0_0_30px_rgba(239,68,68,1)] animate-violent-shake relative transform scale-110 z-50";
-					const badge = document.getElementById('update-badge');
-					if (badge) badge.remove();
-					if (window.autoUpdateStatusCache && !isManual) {
-						const lastUp = parseInt(sessionStorage.getItem('blue_worker_last_update') || '0', 10);
-						if (Date.now() - lastUp < 180000) return;
-						showToast('نسخه جدید یافت شد. در حال آپدیت خودکار...');
-						await applyUpdate();
-						return;
-					}
-					if (isManual) { toggleUpdateModal(true, latestVersion); }
+				if (latestVersion && compareVersions(latestVersion, CURRENT_VERSION) > 0) {
+					toggleUpdateModal(true, latestVersion);
 				} else {
-					if (isManual) { alert('شما در حال استفاده از آخرین نسخه (v' + CURRENT_VERSION + ') هستید.'); }
+					alert('شما در حال استفاده از آخرین نسخه (v' + CURRENT_VERSION + ') هستید.');
 				}
 			} catch (err) {
-				if (isManual) { document.getElementById('update-toggle').classList.remove('animate-pulse'); alert('خطا لطفا از طریق ربات اقدام کنید'); }
+				alert('خطا لطفا از طریق ربات اقدام کنید');
+			} finally {
+				if (btn) btn.classList.remove('animate-pulse');
 			}
-		}	
+		}
 		function toggleTokenModal(show) {
 			setModalState('token-modal', show);
 			if (!show) {
@@ -14578,12 +14583,7 @@ if (selectedItems.length === 0) { alert('موردی در مخزن انتخاب �
 			const selectEl = document.getElementById('refresh-rate-select');
 			if (selectEl) { selectEl.value = String(initialRate); }
 			window.startRefreshInterval(initialRate);
-			checkAutoUpdateSetup().then(() => {
-				setTimeout(() => checkForUpdates(false), 1000);
-			});
-			setInterval(() => {
-				if (!document.hidden) checkForUpdates(false);
-			}, 300000);
+			checkAutoUpdateSetup();
 			setTimeout(() => checkGlobalMessage(), 3000);
 			setInterval(() => {
 				if (!document.hidden) checkGlobalMessage();
