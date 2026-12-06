@@ -346,6 +346,22 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.15.0 D1/request minimization + Sanaei slow-load + tablet/mobile
+layout: 30s list refresh (paused on hidden tab, immediate on
+focus/actions/sync end), heavy stats at most every 60s, denormalized
+last-sync/derived fields instead of sync_jobs/heavy columns per poll,
+idle-cron fast path (one due-check, COUNT(*) queue, candidate-only
+link lookup, change-only known/last-check writes), uuid/trojan_hash
+indexes and split lookups, links/config read once per subscription
+with last_sync_at throttle and change-only link updates, 45s settings
+cache, schema_version gate, 300s heartbeat, slower sync/stop polls.
+Sanaei tab renders localStorage/server SWR cache immediately, no
+inbounds/list on tab load, slow inbounds capped so clients are not
+blocked, 15s frontend timeout with cache kept on error. Tablet
+640-1024px local list uses cards with minmax(0,1fr) and no horizontal
+overflow; on mobile the header/stats chips scroll away (not sticky).
+Sanaei read-only rules unchanged.
+
 1.14.0 user-list redesign: local and Sanaei lists share the top-bar/login
 glass black/white design language — unified tabs, search/filter/sort
 controls and pagination, two-level local cards (status/volume/expiry
