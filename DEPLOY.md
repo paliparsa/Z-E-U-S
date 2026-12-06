@@ -346,6 +346,19 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.25.6 fix: black overlay / delayed panel load from closed modals.
+The closed modal state is now fully self-contained in the panel
+CSS (position:fixed; inset:0; opacity:0; visibility:hidden;
+pointer-events:none) with no dark background and no
+backdrop-filter, independent of Tailwind classes; the dark
+backdrop and blur apply only under .bw-modal-open, and
+visibility flips off after the close fade. A small critical
+inline style in the panel head applies the same closed/open
+contract before dashboard.css or Tailwind arrive, so no black
+blocks paint during load. Modal open/close logic (Escape,
+backdrop, scroll lock, focus) and all quota, sync, cron and
+Sanaei logic are unchanged; Sanaei read-only rules unchanged.
+
 1.25.5 functional fix: real manual order for local users.
 users.sort_order (schema v8, backfilled by id) backs a new
 "manual" sort option that persists across refresh; drag is

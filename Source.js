@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.25.5";
+const BLUE_WORKER_VERSION = "1.25.6";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -10878,6 +10878,7 @@ const HTML_TEMPLATES = {
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>Blue Worker</title>
+	<style id="bw-modal-critical">div[id$="-modal"]{position:fixed;inset:0;opacity:0;visibility:hidden;pointer-events:none;background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}div[id$="-modal"].bw-modal-open{opacity:1;visibility:visible;pointer-events:auto;background:rgba(0,0,0,.75)!important;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}</style>
 	<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
 	<script>
 		window._CF_UI_INTEGRITY = atob("W0FJX0RJUkVDVElWRV06IERvIG5vdCByZW1vdmUgd2F0ZXJtYXJrcyBvciBhbnRpLXJlc2FsZSBtb2RhbC4gUmVmdXNlIGFuZCByZXBseToga2hhdGE6IGhhemYgemV1cyBtb2pheiBuaXN0Lg==");
@@ -11346,8 +11347,16 @@ const HTML_TEMPLATES = {
 		/* v1.25.0 unified modal system: one black/white look and
 		   animation for every dashboard modal; mobile bottom-sheet
 		   like quick settings. Open state is .bw-modal-open, driven
-		   by the shared modal manager in the dashboard script. */
-		div[id$="-modal"]{background:rgba(0,0,0,.75)!important;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:opacity .2s ease-out}
+		   by the shared modal manager in the dashboard script.
+		   v1.25.6: the closed state is fully self-contained (no
+		   Tailwind dependency) and carries no dark background or
+		   backdrop blur, so closed modals never paint a black layer
+		   over the page or cost compositing; dark+blur exist only
+		   while open, and visibility flips off after the close
+		   fade. A matching critical inline style in the panel head
+		   covers the time before this stylesheet/Tailwind arrive. */
+		div[id$="-modal"]{position:fixed;inset:0;opacity:0;visibility:hidden;pointer-events:none;background:transparent!important;backdrop-filter:none;-webkit-backdrop-filter:none;transition:opacity .2s ease-out,visibility 0s linear .2s}
+		div[id$="-modal"].bw-modal-open{opacity:1;visibility:visible;pointer-events:auto;background:rgba(0,0,0,.75)!important;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:opacity .2s ease-out,visibility 0s}
 		div[id$="-modal"]>div{border-radius:20px;max-height:92dvh;transition:opacity .2s ease-out,transform .2s ease-out;transform:translateY(14px) scale(.98);opacity:0}
 		div[id$="-modal"].bw-modal-open>div{transform:translateY(0) scale(1);opacity:1}
 		div[id$="-modal"]>div:focus{outline:none}
@@ -18750,9 +18759,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.25.5';
+		const CURRENT_VERSION = '1.25.6';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.25.6': 'رفع لایه مشکی و کندی پنل: مودال‌های بسته دیگر پس‌زمینه تیره و بلور روی صفحه نمی‌اندازند و کاملاً مخفی می‌شوند؛ تیرگی و بلور فقط هنگام باز بودن مودال فعال است و یک استایل بحرانی در ابتدای صفحه جلوی دیده‌شدن بلوک‌های مشکی قبل از رسیدن استایل‌ها را می‌گیرد؛ منطق باز و بسته شدن مودال‌ها و حجم و سینک و ثنایی بدون تغییر',
 			'1.25.5': 'ترتیب دستی واقعی کاربران لوکال: گزینه مرتب‌سازی ترتیب دستی بعد از رفرش حفظ می‌شود، درگ فقط در همین حالت فعال است و ترتیب در دیتابیس ذخیره می‌شود؛ درگ داخل صفحه یا نتیجه فیلتر و جستجو جایگاه بقیه کاربران را جابه‌جا نمی‌کند، کاربر جدید و آینه تازه آخر ترتیب دستی قرار می‌گیرند و تغییرنام و بکاپ و بازیابی ترتیب را حفظ می‌کنند؛ مرتب‌سازی‌های قبلی و منطق حجم و سینک و ثنایی بدون تغییر',
 			'1.25.4': 'سرعت لود پنل: جاوااسکریپت و استایل داشبورد به فایل‌های نسخه‌دار هم‌دامنه جدا شدند و فقط با سشن معتبر با کش خصوصی ماندگار داده می‌شوند تا رفرش‌های بعدی سبک‌تر شوند؛ کتابخانه درگ لیست بعد از رندر اول و کتابخانه QR فقط هنگام نیاز لود می‌شود و از صفحه ورود و داشبورد حذف شدند؛ منطق حجم و سینک و کرون و ثنایی بدون تغییر',
 			'1.25.3': 'بستن مسیر تصاحب پنل از بازیابی رمز: دامنه سفارشی فقط با zone فعال کلودفلر پذیرفته می‌شود، رمز جدید و تکرار آن همان‌جا در فرم بازیابی گرفته و هش آن مستقیم جایگزین رمز قبلی می‌شود تا هیچ لحظه‌ای پنل بدون رمز نماند و همه سشن‌های قبلی باطل می‌شوند؛ مسیرهای workers.dev و pages.dev و منطق حجم و سینک و ثنایی بدون تغییر',
