@@ -1,8 +1,8 @@
 {
   "name": "blue-worker",
   "private": true,
-  "version": "1.25.4",
-  "description": "Blue Worker panel (Cloudflare Worker) \u2014 auto-deploy via GitHub Actions (cacheable dashboard assets + lazy Sortable/QR)",
+  "version": "1.25.5",
+  "description": "Blue Worker panel (Cloudflare Worker) — auto-deploy via GitHub Actions (real manual user order in D1)",
   "scripts": {
     "check": "node --check Source.js && node --check installer-bot.js",
     "deploy": "wrangler deploy",

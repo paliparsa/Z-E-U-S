@@ -346,6 +346,21 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.25.5 functional fix: real manual order for local users.
+users.sort_order (schema v8, backfilled by id) backs a new
+"manual" sort option that persists across refresh; drag is
+active only in manual sort and saves to D1 via
+POST /api/users/order with saving/success feedback and DOM
+revert on failure. Dragging inside a page or a filtered/
+searched subset swaps only the global sort_order slots those
+visible users already occupied, so other users keep their
+positions and pagination/filtering stay stable. New local
+users and fresh Sanaei mirrors go to the end of the manual
+order; rename and backup/restore preserve sort_order (an old
+backup without it keeps an existing user's position and puts
+new users at the end). Existing sorts, quota, sync, cron and
+Sanaei logic are unchanged; Sanaei read-only rules unchanged.
+
 1.25.4 performance: dashboard JS/CSS are served as versioned
 same-origin assets (/panel-assets/1.25.4/dashboard.js|css),
 only with a valid panel session, with private immutable
