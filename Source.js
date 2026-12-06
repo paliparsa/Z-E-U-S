@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.20.0";
+const BLUE_WORKER_VERSION = "1.21.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -3181,14 +3181,16 @@ const Router = {
 						setField("fingerprint", String(body.fingerprint));
 					}
 					if (body.ech !== undefined) {
-						if (typeof body.ech === "boolean") setField("ech", body.ech ? "cloudflare-ech.com+udp://1.1.1.1" : null);
+						if (typeof body.ech === "boolean") setField("ech", body.ech ? (qUser.ech || "cloudflare-ech.com+udp://1.1.1.1") : null);
 						else { const ev = String(body.ech || "").trim(); if (ev.length > 300 || /\s/.test(ev)) return bad("مقدار ECH نامعتبر است"); setField("ech", ev || null); }
 					}
 					if (body.enable_direct !== undefined) setField("enable_direct", body.enable_direct ? 1 : 0);
 					if (body.clean_ip !== undefined) {
-						const cip = String(body.clean_ip || "").trim();
-						if (cip && !/^[a-zA-Z0-9.\-\[\]:]+$/.test(cip)) return bad("آی‌پی تمیز نامعتبر است");
-						setField("ips", cip || null);
+						// v1.21.0: multi clean-IP list survives quick settings
+						// (comma/newline separated, stored one per line).
+						const cips = String(body.clean_ip || "").split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+						if (cips.some((cip) => !/^[a-zA-Z0-9.\-\[\]:]+$/.test(cip))) return bad("آی‌پی تمیز نامعتبر است");
+						setField("ips", cips.length ? cips.join("\n") : null);
 					}
 					if (body.port !== undefined) {
 						const ports = String(body.port).split(",").map((x) => x.trim()).filter(Boolean);
@@ -3237,7 +3239,13 @@ const Router = {
 					if (Object.keys(body).length === 0) {
 						return new Response(JSON.stringify({ error: "Invalid request body" }), { status: 400, headers: { "Content-Type": "application/json" } });
 					}
-					if (body.toggle_only !== undefined) {
+					if (body.set_active !== undefined) {
+						// v1.21.0 bulk: idempotent set (not toggle), works for
+						// users selected on other pages without a list lookup.
+						await env.DB.prepare("UPDATE users SET is_active = ?, xui_quota_disabled = 0 WHERE username = ?").bind(body.set_active ? 1 : 0, username).run();
+						const propagation = await XuiService.propagateLocalChange(env, username, url.hostname, ctx);
+						return new Response(JSON.stringify({ success: true, propagation }), { headers: { "Content-Type": "application/json" } });
+					} else if (body.toggle_only !== undefined) {
 						// v1.17.1 fast save: no Sanaei sync in toggle path.
 					await env.DB.prepare("UPDATE users SET is_active = CASE WHEN is_active = 1 THEN 0 ELSE 1 END, xui_quota_disabled = 0 WHERE username = ?").bind(username).run();
 						const propagation = await XuiService.propagateLocalChange(env, username, url.hostname, ctx);
@@ -3260,25 +3268,38 @@ const Router = {
 						return new Response(JSON.stringify({ success: true, propagation }), { headers: { "Content-Type": "application/json" } });
 					} else {
 						const { username: new_username, limit_gb, expiry_days, limit_req, ips, tls, port, fingerprint, ip_limit, block_porn, block_ads, frag_len, frag_int, advanced_frag, cipher_suites, tls_mask, ech, user_proxy_iata, user_socks5, user_proxy_ip, auto_reset_vol_days, auto_reset_req_days, auto_rotate_ip, rotate_time, ip_operator, ip_count, auto_rotate_user_proxy, start_on_first_connect, enable_direct, connection_type, protocols } = body;
-						if (new_username && new_username !== username) {
-							if (!/^[a-zA-Z0-9_-]+$/.test(new_username)) {
+						const existingUser = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first();
+						// v1.21.0 mirror lock (server): Sanaei is master for
+						// name/quota/expiry/start-on-first-connect of managed
+						// mirrors; a direct form save cannot change them.
+						let isMirrorUser = false;
+						try { const _ml = await env.DB.prepare("SELECT managed FROM xui_links WHERE username = ? AND managed = 1").bind(username).first(); isMirrorUser = !!_ml; } catch (_) {}
+						const effNewUsername = isMirrorUser ? username : new_username;
+						const effLimitGb = isMirrorUser && existingUser ? existingUser.limit_gb : (limit_gb ? parseFloat(limit_gb) : null);
+						const effExpiryDays = isMirrorUser && existingUser ? existingUser.expiry_days : (expiry_days ? parseInt(expiry_days) : null);
+						const effStartFirst = isMirrorUser && existingUser ? (existingUser.start_on_first_connect ? 1 : 0) : (start_on_first_connect ? 1 : 0);
+						// Hidden fields preserved when the form omits them.
+						const effRotateTime = rotate_time !== undefined ? rotate_time : (existingUser ? existingUser.rotate_time : 0);
+						const effUserProxyIp = user_proxy_ip !== undefined ? user_proxy_ip : (existingUser ? existingUser.user_proxy_ip : null);
+						if (effNewUsername && effNewUsername !== username) {
+							if (!/^[a-zA-Z0-9_-]+$/.test(effNewUsername)) {
 								return new Response(JSON.stringify({ error: "نام کاربری جدید غیرمجاز است" }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } });
 							}
-							const existing = await env.DB.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").bind(new_username).first();
+							const existing = await env.DB.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").bind(effNewUsername).first();
 							if (existing) {
 								return new Response(JSON.stringify({ error: "این نام کاربری از قبل وجود دارد" }), { status: 400, headers: { "Content-Type": "application/json" } });
 							}
 							if (GLOBAL_TRAFFIC_CACHE.has(username)) {
-								GLOBAL_TRAFFIC_CACHE.set(new_username, GLOBAL_TRAFFIC_CACHE.get(username));
+								GLOBAL_TRAFFIC_CACHE.set(effNewUsername, GLOBAL_TRAFFIC_CACHE.get(username));
 								GLOBAL_TRAFFIC_CACHE.delete(username);
 							}
-							if (USER_REQ_CACHE.has(username)) { USER_REQ_CACHE.set(new_username, USER_REQ_CACHE.get(username)); USER_REQ_CACHE.delete(username); }
+							if (USER_REQ_CACHE.has(username)) { USER_REQ_CACHE.set(effNewUsername, USER_REQ_CACHE.get(username)); USER_REQ_CACHE.delete(username); }
 							if (ACTIVE_CONNECTIONS_COUNT.has(username)) {
-								ACTIVE_CONNECTIONS_COUNT.set(new_username, ACTIVE_CONNECTIONS_COUNT.get(username));
+								ACTIVE_CONNECTIONS_COUNT.set(effNewUsername, ACTIVE_CONNECTIONS_COUNT.get(username));
 								ACTIVE_CONNECTIONS_COUNT.delete(username);
 							}
 							if (GLOBAL_LAST_ACTIVE_WRITE.has(username)) {
-								GLOBAL_LAST_ACTIVE_WRITE.set(new_username, GLOBAL_LAST_ACTIVE_WRITE.get(username));
+								GLOBAL_LAST_ACTIVE_WRITE.set(effNewUsername, GLOBAL_LAST_ACTIVE_WRITE.get(username));
 								GLOBAL_LAST_ACTIVE_WRITE.delete(username);
 							}
 						}
@@ -3286,14 +3307,13 @@ const Router = {
 						if (protocols && Array.isArray(protocols) && protocols.length > 0) {
 							finalConnType = protocols.join(",");
 						} else if (connection_type) { finalConnType = connection_type; }
-						const existingUser = await env.DB.prepare("SELECT uuid FROM users WHERE username = ?").bind(username).first();
 						const trojanHash = existingUser && existingUser.uuid ? sha224Pure(existingUser.uuid) : null;
 						const _putUserStmt = env.DB.prepare("UPDATE users SET username = ?, limit_gb = ?, expiry_days = ?, limit_req = ?, ips = ?, tls = ?, port = ?, fingerprint = ?, max_connections = ?, ip_limit = ?, block_porn = ?, block_ads = ?, frag_len = ?, frag_int = ?, advanced_frag = ?, cipher_suites = ?, tls_mask = ?, ech = ?, user_proxy_iata = ?, user_socks5 = ?, user_proxy_ip = ?, auto_reset_vol_days = ?, auto_reset_req_days = ?, auto_rotate_ip = ?, rotate_time = ?, ip_operator = ?, ip_count = ?, auto_rotate_user_proxy = ?, start_on_first_connect = ?, enable_direct = ?, connection_type = CASE WHEN ? IS NOT NULL THEN ? ELSE connection_type END, trojan_hash = COALESCE(trojan_hash, ?) WHERE username = ?")
-							.bind(new_username || username, limit_gb ? parseFloat(limit_gb) : null, expiry_days ? parseInt(expiry_days) : null, limit_req ? parseInt(limit_req) : null, ips || null, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, block_porn ? 1 : 0, block_ads ? 1 : 0, frag_len !== undefined ? frag_len : "200-3000", frag_int !== undefined ? frag_int : "1-2", advanced_frag || null, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, user_proxy_ip || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, auto_rotate_ip || 0, rotate_time || 0, ip_operator || "all", ip_count || 20, auto_rotate_user_proxy ? 1 : 0, start_on_first_connect ? 1 : 0, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, finalConnType !== undefined ? finalConnType : null, finalConnType !== undefined ? finalConnType : null, trojanHash, username);
+							.bind(effNewUsername || username, effLimitGb, effExpiryDays, limit_req ? parseInt(limit_req) : null, ips || null, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, block_porn ? 1 : 0, block_ads ? 1 : 0, frag_len !== undefined ? frag_len : "200-3000", frag_int !== undefined ? frag_int : "1-2", advanced_frag || null, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, effUserProxyIp || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, auto_rotate_ip || 0, effRotateTime || 0, ip_operator || "all", ip_count || 20, auto_rotate_user_proxy ? 1 : 0, effStartFirst, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, finalConnType !== undefined ? finalConnType : null, finalConnType !== undefined ? finalConnType : null, trojanHash, username);
 						// Transactional rename: user + links land together.
 						await XuiService.dbBatch(env, [_putUserStmt,
-							(new_username && new_username !== username) ? env.DB.prepare("UPDATE xui_links SET username = ? WHERE username = ?").bind(new_username, username) : null]);
-						const propagation = await XuiService.propagateLocalChange(env, new_username || username, url.hostname, ctx);
+							(effNewUsername && effNewUsername !== username) ? env.DB.prepare("UPDATE xui_links SET username = ? WHERE username = ?").bind(effNewUsername, username) : null]);
+						const propagation = await XuiService.propagateLocalChange(env, effNewUsername || username, url.hostname, ctx);
 						return new Response(JSON.stringify({ success: true, propagation }), { headers: { "Content-Type": "application/json" } });
 					}
 				}
@@ -3836,7 +3856,7 @@ const XuiService = {
         if (!r.ok || d.success === false) throw new Error("ورود به پنل ثنایی ناموفق بود: " + String(d.msg || r.status).slice(0, 200));
         const cookie = (r.headers.get("set-cookie") || "").split(";")[0];
         if (!cookie) throw new Error("ورود به پنل ثنایی ناموفق بود (کوکی دریافت نشد)");
-        XUI_CACHE.cookie = cookie; XUI_CACHE.cookieAt = Date.now(); XUI_CACHE.cookieKey = cfg.base + "\n" + cfg.username;
+        if (!cfg._ephemeral) { XUI_CACHE.cookie = cookie; XUI_CACHE.cookieAt = Date.now(); XUI_CACHE.cookieKey = cfg.base + "\n" + cfg.username; }
         return cookie;
     },
     // v1.12.2 subrequest budget: every Sanaei fetch (incl. login and
@@ -3873,8 +3893,8 @@ const XuiService = {
             const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
             if (cfg.token) headers.Authorization = "Bearer " + cfg.token;
             else {
-                if (!XUI_CACHE.cookie || XUI_CACHE.cookieKey !== cfg.base + "\n" + cfg.username || Date.now() - XUI_CACHE.cookieAt > 20 * 60 * 1000) await this.login(cfg, opts.signal, opts.budget);
-                headers.Cookie = XUI_CACHE.cookie;
+                const cachedOk = !cfg._ephemeral && XUI_CACHE.cookie && XUI_CACHE.cookieKey === cfg.base + "\n" + cfg.username && Date.now() - XUI_CACHE.cookieAt <= 20 * 60 * 1000;
+                headers.Cookie = cachedOk ? XUI_CACHE.cookie : await this.login(cfg, opts.signal, opts.budget);
             }
             this.spendSubrequest(opts.budget);
             return this.fetchTimeout(cfg.base + "/panel/api" + path, {
@@ -3893,8 +3913,7 @@ const XuiService = {
             }
         }
         if ((r.status === 401 || r.status === 403) && !cfg.token && cfg.username) {
-            XUI_CACHE.cookie = null;
-            await this.login(cfg, opts.signal, opts.budget);
+            if (!cfg._ephemeral) XUI_CACHE.cookie = null;
             r = await doFetch();
         }
         const endpoint = (opts.method || "GET") + " /panel/api" + path;
@@ -3944,7 +3963,7 @@ const XuiService = {
         const opts = { ...reqOpts, cfg };
         // Cookie auth: log in ONCE before the parallel calls below, so
         // clients/list + inbounds/list do not each trigger a login.
-        if (this.isConfigured(cfg) && !cfg.token && cfg.username
+        if (!cfg._ephemeral && this.isConfigured(cfg) && !cfg.token && cfg.username
             && (!XUI_CACHE.cookie || XUI_CACHE.cookieKey !== cfg.base + "\n" + cfg.username || Date.now() - XUI_CACHE.cookieAt > 20 * 60 * 1000)) {
             try { await this.login(cfg, opts.signal, opts.budget); } catch (e) { if (isSyncStopped(e, opts.signal)) throw syncStoppedError(); }
         }
@@ -4012,7 +4031,7 @@ const XuiService = {
             }
             clients = [...byEmail.values()];
         }
-        XUI_CACHE.clients = clients; XUI_CACHE.clientsAt = Date.now();
+        if (!opts.noCache) { XUI_CACHE.clients = clients; XUI_CACHE.clientsAt = Date.now(); }
         return clients;
     },
     publicClient(c, linkInfo) {
@@ -6176,7 +6195,7 @@ const XuiService = {
                 job.error || "", job.summary || "", job.stop_requested ? 1 : 0,
                 now, now, Number(job.finished_at) || 0, job.id, force ? 1 : 0).run();
         // Denormalize last-sync state onto users for the list poll.
-        if (job.username && ["done", "error", "stopped", "inactive"].includes(job.status)) {
+        if (job.username && ["done", "completed_with_warnings", "error", "stopped", "inactive"].includes(job.status)) {
             try {
                 await env.DB.prepare("UPDATE users SET xui_last_sync_status = ?, xui_last_sync_summary = ?, xui_last_sync_at = ? WHERE username = ?")
                     .bind(job.status, String(job.summary || "").slice(0, 300), Number(job.finished_at) || now, job.username).run();
@@ -6215,7 +6234,7 @@ const XuiService = {
         await env.DB.prepare("INSERT INTO sync_jobs (id, type, email, username, host, status, current_step, steps, counters, error, summary, stop_requested, started_at, updated_at, heartbeat_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
             .bind(job.id, job.type, job.email, job.username, job.host, job.status, 0, JSON.stringify(steps), JSON.stringify(job.counters), "", "", 0, now, now, now, 0).run();
         // Prune old finished jobs (keep the latest 100 rows).
-        try { await env.DB.prepare("DELETE FROM sync_jobs WHERE status IN ('done','error','stopped','inactive') AND started_at < ?").bind(now - 7 * 86400000).run(); } catch (_) {}
+        try { await env.DB.prepare("DELETE FROM sync_jobs WHERE status IN ('done','completed_with_warnings','error','stopped','inactive') AND started_at < ?").bind(now - 7 * 86400000).run(); } catch (_) {}
         return job;
     },
     async activeSyncJob(env) {
@@ -6355,11 +6374,15 @@ const XuiService = {
             if (job.steps[maxPhase]) job.steps[maxPhase].status = "pending";
         } else {
             for (let i = 0; i < 5; i++) { job.steps[i].status = "done"; if (!job.steps[i].detail) job.steps[i].detail = "انجام شد"; }
-            job.steps[5].status = agg.errors ? "warning" : "done";
+            // v1.21.0 honest finish: errors or queued remainder are
+            // completed_with_warnings, never a plain "done".
+            const hasWarnings = agg.errors > 0 || agg.pending > 0;
+            job.steps[5].status = hasWarnings ? "warning" : "done";
             job.steps[5].detail = summary;
             job.current_step = 5;
             job.counters.percent = agg.pending ? Math.min(99, agg.percent) : 100;
-            job.status = "done"; job.summary = "همگام‌سازی کلی کامل شد: " + summary;
+            job.status = hasWarnings ? "completed_with_warnings" : "done";
+            job.summary = (hasWarnings ? "همگام‌سازی کلی کامل شد با هشدار: " : "همگام‌سازی کلی کامل شد: ") + summary;
         }
     },
     async startSyncJob(env, type, email, username, host, ctx) {
@@ -6485,9 +6508,26 @@ const XuiService = {
                 return json(result, result.success ? 200 : 400);
             }
             if (url.pathname === "/api/xui/test" && request.method === "POST") {
-                const cfg = await this.getConfig(env, true);
-                const clients = await this.listClients(env, true, 0, { cfg, timeout: 15000 });
-                return json({ success: true, count: clients.length });
+                // v1.21.0: test the UNSAVED form values when sent; a blank
+                // token/password falls back to the stored secret. Nothing
+                // is saved and caches are not polluted by the test config.
+                const body = await request.json().catch(() => ({}));
+                const stored = await this.getConfig(env, true);
+                const hasForm = body && ["panel_url", "sub_url", "username", "api_token", "password"].some((k) => body[k] !== undefined);
+                let cfg = stored;
+                if (hasForm) {
+                    cfg = {
+                        base: body.panel_url !== undefined ? xuiNormalizeHttpsUrl(body.panel_url, "آدرس پنل ثنایی") : stored.base,
+                        subBase: body.sub_url !== undefined ? xuiNormalizeHttpsUrl(body.sub_url, "آدرس سابسکریپشن ثنایی") : stored.subBase,
+                        username: body.username !== undefined ? String(body.username || "").trim() : stored.username,
+                        token: body.api_token ? String(body.api_token).trim() : stored.token,
+                        password: body.password ? String(body.password) : stored.password,
+                        _ephemeral: true
+                    };
+                    if (!cfg.base) return json({ success: false, error: "آدرس پنل ثنایی را وارد کنید." }, 400);
+                }
+                const clients = await this.listClients(env, true, 0, { cfg, timeout: 15000, skipInbounds: true, noCache: hasForm });
+                return json({ success: true, count: clients.length, tested_unsaved: !!hasForm });
             }
             if (url.pathname === "/api/xui/clients" && request.method === "GET") {
                 const cfg = await this.getConfig(env);
@@ -10453,17 +10493,39 @@ const HTML_TEMPLATES = {
 		.bw-bulk-btn{min-height:44px;padding:0 .9rem;border-radius:14px;display:inline-flex;align-items:center;gap:.4rem;font-size:.78rem;font-weight:900;cursor:pointer;background:#fff;color:#27272a;border:1px solid #e4e4e7}
 		html.dark .bw-bulk-btn{background:#141414;color:#f4f4f5;border-color:#2a2a2a}
 		.bw-bulk-btn.bw-danger{color:#dc2626;border-color:#fecaca;background:#fef2f2}
+		/* v1.21.0 local card dimensions: one card layout for every
+		   width <=1024px (mobile 1 column, tablet 2 equal columns),
+		   fixed table columns on desktop. No overflow/stretch:
+		   every track is minmax(0,1fr), cards fill their track and
+		   stretch to the row height, inner min-widths are neutralized. */
+		.bw-card-main{box-sizing:border-box;min-width:0;max-width:100%;overflow:hidden}
+		.bw-card-main [class*="min-w-"],.bw-cell [class*="min-w-"]{min-width:0!important}
+		.bw-card-main .w-max,.bw-cell .w-max{max-width:100%}
+		.bw-last-sync{height:28px;overflow:hidden;margin:0}
+		.bw-sync-slot{height:72px;flex:0 0 72px}
+		@media (min-width:1025px){
+			.bw-users-table{table-layout:fixed}
+			.bw-users-table th,.bw-users-table td{min-width:0;overflow:hidden}
+			.bw-users-table th:nth-child(1){width:4%}
+			.bw-users-table th:nth-child(2){width:13%}
+			.bw-users-table th:nth-child(3){width:9%}
+			.bw-users-table th:nth-child(4){width:7%}
+			.bw-users-table th:nth-child(5){width:17%}
+			.bw-users-table th:nth-child(6){width:6%}
+			.bw-users-table th:nth-child(7){width:9%}
+			.bw-users-table th:nth-child(8){width:10%}
+			.bw-users-table th:nth-child(9){width:8%}
+			.bw-users-table th:nth-child(10){width:9%}
+			.bw-users-table th:nth-child(11){width:8%}
+			.bw-cell{height:292px}
+			.bw-cell>*{max-width:100%;min-width:0}
+		}
 		@media (max-width:768px){
 			.bw-tabs,.bw-controls{border-radius:18px}
 			.bw-sync-all{flex:1 1 100%}
 			.bw-select{flex:1 1 40%}
-			.bw-table-wrap{overflow:visible}
-			.bw-user-card{display:block;margin-bottom:.75rem}
 		}
-		/* v1.15.0 tablet (640-1024px): the 11-column desktop table does
-		   not fit, so local users use the card layout here too. No
-		   horizontal overflow/scroll, everything wraps or truncates. */
-		@media (min-width:640px) and (max-width:1024px){
+		@media (max-width:1024px){
 			.bw-list-scope{max-width:100%;min-width:0;overflow-x:hidden}
 			.bw-tabs,.bw-controls,.bw-list-head,.bw-pagination{flex-wrap:wrap;min-width:0}
 			.bw-tab-btn{flex:1 1 0;min-width:0}
@@ -10472,19 +10534,28 @@ const HTML_TEMPLATES = {
 			.bw-select{flex:1 1 8rem;min-width:0;width:auto}
 			.bw-tools{flex-wrap:wrap;min-width:0}
 			.bw-table-wrap{overflow-x:hidden;max-width:100%}
-			.bw-users-table{display:block;width:100%;max-width:100%;table-layout:fixed}
+			.bw-users-table{display:block;width:100%;max-width:100%}
 			.bw-thead{display:none!important}
-			.bw-users-table tbody{display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem;width:100%;max-width:100%}
-			.bw-user-card{display:block;width:100%;max-width:100%;min-width:0;margin-bottom:0}
-			.bw-card-main{display:block!important;width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow:hidden}
+			.bw-users-table tbody{display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem;width:100%;max-width:100%;align-items:stretch}
+			.bw-user-card{display:block;width:100%;max-width:100%;min-width:0;height:100%;margin:0}
+			.bw-card-main{display:flex!important;flex-direction:column;width:100%;max-width:100%;min-width:0;height:100%;box-sizing:border-box;overflow:hidden}
+			.bw-card-main>:last-child{margin-top:auto;padding-top:.75rem}
 			.bw-cell{display:none!important}
 			.bw-card-main .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 			.bw-card-main *{min-width:0;max-width:100%}
+			.bw-card-main .truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 			.bw-chip,.bw-badge,.bw-mini-chip{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}
 			.bw-card-btn,.bw-sub-btn{white-space:normal;flex-wrap:wrap;min-width:0}
 			.bw-pagination{flex-wrap:wrap}
 			.bw-page-info{flex:1 1 100%;order:-1}
+		}
+		@media (min-width:640px) and (max-width:1024px){
+			.bw-users-table tbody{grid-template-columns:repeat(2,minmax(0,1fr))}
 			.bw-xui-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+		}
+		@media (max-width:639px){
+			.bw-card-main{padding:.85rem}
+			.bw-card-main .grid{gap:.75rem}
 		}
 		@media (prefers-reduced-motion:reduce){.bw-tab-btn,.bw-tool-btn,.bw-card-btn,.bw-icon-action,.bw-xui-card,.bw-usage-fill{transition:none!important}}
 	</style>
@@ -10710,7 +10781,8 @@ const HTML_TEMPLATES = {
 					<tr class="text-center [&>th]:bg-white [&>th]:dark:bg-amoled-card/60 drop-shadow-sm">
 						<th class="py-3 px-1.5 w-10 text-center rounded-r-xl border-y border-r border-gray-200 dark:border-amoled-border align-middle">
 							<div class="flex flex-col items-center justify-center h-full">
-								<input type="checkbox" id="select-all-users" onchange="toggleSelectAllUsers(this)" class="w-4 h-4 rounded border-2 border-gray-300 dark:border-zinc-700 text-green-600 bg-white dark:bg-zinc-900 checked:bg-green-600 checked:border-green-600 focus:ring-green-500/50 focus:ring-offset-0 transition-all duration-200 cursor-pointer hover:scale-105 active:scale-95" style="filter: none !important; accent-color: #16a34a !important;">
+								<input type="checkbox" id="select-all-users" title="انتخاب همه کاربران این صفحه" onchange="toggleSelectAllUsers(this)" class="w-4 h-4 rounded border-2 border-gray-300 dark:border-zinc-700 text-green-600 bg-white dark:bg-zinc-900 checked:bg-green-600 checked:border-green-600 focus:ring-green-500/50 focus:ring-offset-0 transition-all duration-200 cursor-pointer hover:scale-105 active:scale-95" style="filter: none !important; accent-color: #16a34a !important;">
+								<span class="text-[9px] font-black text-gray-500 dark:text-zinc-400 whitespace-nowrap">همه این صفحه</span>
 							</div>
 						</th>
 						<th class="py-3 px-2 border-y border-gray-200 dark:border-amoled-border align-middle">
@@ -11083,7 +11155,7 @@ const HTML_TEMPLATES = {
 				<div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
 					<label class="block"><span class="block text-[10px] font-black text-gray-600 dark:text-zinc-300 mb-1">آی‌پی تمیز</span><input id="qm-clean-ip" onchange="quickModalSetting({clean_ip:this.value},this)" placeholder="آی‌پی تمیز" dir="ltr" class="min-h-[44px] w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs font-bold text-center text-gray-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-zinc-500/50"></label>
 					<label class="block"><span class="block text-[10px] font-black text-gray-600 dark:text-zinc-300 mb-1">پورت</span><input id="qm-port" onchange="quickModalSetting({port:this.value},this)" placeholder="443" dir="ltr" class="min-h-[44px] w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs font-bold text-center text-gray-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-zinc-500/50"></label>
-					<label class="block"><span class="block text-[10px] font-black text-gray-600 dark:text-zinc-300 mb-1">پروتکل</span><select id="qm-protocol" onchange="quickModalSetting({protocol:this.value},this)" class="min-h-[44px] w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs font-bold text-gray-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-zinc-500/50" dir="ltr"><option value="vless">VLESS</option><option value="trojan">Trojan</option><option value="shadowsocks">Shadowsocks</option></select></label>
+					<div class="block"><span class="block text-[10px] font-black text-gray-600 dark:text-zinc-300 mb-1">پروتکل (چندتایی)</span><div id="qm-protocol" class="min-h-[44px] flex items-center gap-2 px-2 py-2 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-[11px] font-black text-gray-900 dark:text-zinc-100" dir="ltr"><label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="qm-proto-vless" onchange="quickModalProtocolChange(this)" style="accent-color:#16a34a">VLESS</label><label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="qm-proto-trojan" onchange="quickModalProtocolChange(this)" style="accent-color:#16a34a">Trojan</label><label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="qm-proto-shadowsocks" onchange="quickModalProtocolChange(this)" style="accent-color:#16a34a">SS</label></div></div>
 				</div>
 			</section>
 			<section class="p-4 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-2xl space-y-3">
@@ -11093,8 +11165,8 @@ const HTML_TEMPLATES = {
 				</div>
 				<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
 					<button type="button" id="qm-refresh-proxies-btn" onclick="quickModalSetting({action:'refresh_proxies'},this)" class="min-h-[44px] px-3 py-2 rounded-xl border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black text-xs transition shadow-sm">رفرش پروکسی کشورها</button>
-					<button type="button" id="qm-reset-volume-btn" onclick="quickModalSetting({action:'reset_volume'},this)" class="min-h-[44px] px-3 py-2 rounded-xl border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black text-xs transition shadow-sm">ریست حجم</button>
-					<button type="button" id="qm-reset-time-btn" onclick="quickModalSetting({action:'reset_time'},this)" class="min-h-[44px] px-3 py-2 rounded-xl border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black text-xs transition shadow-sm">ریست زمان</button>
+					<button type="button" id="qm-reset-volume-btn" onclick="quickModalReset('reset_volume',this)" class="min-h-[44px] px-3 py-2 rounded-xl border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black text-xs transition shadow-sm">ریست حجم</button>
+					<button type="button" id="qm-reset-time-btn" onclick="quickModalReset('reset_time',this)" class="min-h-[44px] px-3 py-2 rounded-xl border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black text-xs transition shadow-sm">ریست زمان</button>
 					<button type="button" id="qm-enable-btn" onclick="quickModalToggleEnable(this)" class="min-h-[44px] px-3 py-2 rounded-xl border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black text-xs transition shadow-sm">فعال / غیرفعال</button>
 					<button type="button" id="qm-rotate-sub-btn" onclick="quickModalRotateSubToken(this)" class="min-h-[44px] px-3 py-2 rounded-xl border-2 border-red-500 text-red-600 dark:text-red-400 font-black text-xs transition shadow-sm">چرخش توکن ساب</button>
 					<button type="button" id="qm-copy-test-btn" onclick="quickModalCopyTestConfig(this)" class="min-h-[44px] px-3 py-2 rounded-xl bg-black text-white dark:bg-white dark:text-black font-black text-xs transition shadow-sm hover:opacity-85 sm:col-span-2">کپی کانفیگ تست</button>
@@ -11273,11 +11345,12 @@ const HTML_TEMPLATES = {
 										<span>نام تصادفی</span>
 									</button>
 								</div>
+									<p id="mirror-lock-note" class="hidden mb-2 text-[11px] font-black text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-800 rounded-xl px-3 py-2">کاربر آینه‌ای ثنایی است؛ نام، حجم، انقضا و شروع پس از اولین اتصال از ثنایی می‌آید و اینجا قفل است.</p>
 								<div class="relative">
 									<span class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-gray-400">
 										<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
 									</span>
-									<input type="text" id="input-name" placeholder="blue worker" dir="ltr" class="w-full pl-3 pr-9 py-2.5 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-semibold text-gray-800 dark:text-zinc-100 placeholder-gray-400 transition shadow-sm">
+								<input type="text" id="input-name" placeholder="blue worker" dir="ltr" class="w-full pl-3 pr-9 py-2.5 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-semibold text-gray-800 dark:text-zinc-100 placeholder-gray-400 transition shadow-sm">
 								</div>
 							</div>
 							<div class="p-4 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-xl space-y-4">
@@ -12272,6 +12345,7 @@ const HTML_TEMPLATES = {
 		<div class="flex items-center gap-2">
 			<span class="w-3 h-3 bg-black rounded-full animate-pulse shadow-sm shadow-zinc-500/50"></span>
 			<span id="bulk-selected-count" class="text-sm font-bold text-gray-800 dark:text-zinc-200">۰ کاربر انتخاب شده</span>
+			<button type="button" id="bulk-clear-btn" onclick="clearBulkSelection()" class="bw-bulk-btn">پاک‌کردن انتخاب</button>
 		</div>
 		<div class="flex flex-wrap gap-2 justify-end">
 			<button onclick="bulkToggleStatus(1)" class="bw-bulk-btn">
@@ -12695,21 +12769,26 @@ ${COMMON_TOAST_HTML}
 		}
 		window.selectedUsernames = new Set();
 		function toggleSelectAllUsers(el) {
+			// Select-all covers ONLY the current page (label says so);
+			// selections from other pages are kept in the set.
 			const checkboxes = document.querySelectorAll('input[name="select-user"]');
 			checkboxes.forEach(cb => {
 				cb.checked = el.checked;
 				const username = decodeURIComponent(cb.value);
-				if (el.checked) {
-					window.selectedUsernames.add(username);
-				} else { window.selectedUsernames.delete(username); }
+				if (el.checked) window.selectedUsernames.add(username);
+				else window.selectedUsernames.delete(username);
 			});
 			updateBulkActionsBar();
 		}
 		function onUserSelectChange(el) {
 			const username = decodeURIComponent(el.value);
-			if (el.checked) {
-				window.selectedUsernames.add(username);
-			} else { window.selectedUsernames.delete(username); }
+			if (el.checked) window.selectedUsernames.add(username);
+			else window.selectedUsernames.delete(username);
+			updateBulkActionsBar();
+		}
+		function clearBulkSelection() {
+			window.selectedUsernames.clear();
+			document.querySelectorAll('input[name="select-user"]').forEach(cb => { cb.checked = false; });
 			updateBulkActionsBar();
 		}
 		function updateBulkActionsBar() {
@@ -12717,12 +12796,10 @@ ${COMMON_TOAST_HTML}
 			const countSpan = document.getElementById('bulk-selected-count');
 			const selectAllCheckbox = document.getElementById('select-all-users');
 			const selectedCount = window.selectedUsernames.size;
-			if (countSpan) { countSpan.innerText = selectedCount + ' کاربر انتخاب شده'; }
+			if (countSpan) countSpan.innerText = selectedCount + ' کاربر انتخاب شده';
 			const checkboxes = document.querySelectorAll('input[name="select-user"]');
-			if (checkboxes.length > 0) {
-				const allChecked = Array.from(checkboxes).every(cb => cb.checked);
-				if (selectAllCheckbox) selectAllCheckbox.checked = allChecked;
-			} else { if (selectAllCheckbox) selectAllCheckbox.checked = false; }
+			if (selectAllCheckbox) selectAllCheckbox.checked = checkboxes.length > 0 && Array.from(checkboxes).every(cb => cb.checked);
+			if (!bar) return;
 			if (selectedCount > 0) {
 				bar.classList.remove('opacity-0', 'pointer-events-none', 'translate-y-28');
 				bar.classList.add('opacity-100', 'pointer-events-auto', 'translate-y-0');
@@ -12731,98 +12808,84 @@ ${COMMON_TOAST_HTML}
 				bar.classList.add('opacity-0', 'pointer-events-none', 'translate-y-28');
 			}
 		}
+		// v1.21.0 bulk runner: real work for EVERY selected username
+		// (including other pages), limited concurrency, honest
+		// success/failure report, failures stay selected for retry.
+		async function runBulkOperation(actionLabel, worker) {
+			const usernames = Array.from(window.selectedUsernames);
+			if (!usernames.length) return null;
+			const bar = document.getElementById('bulk-actions-bar');
+			const buttons = bar ? bar.querySelectorAll('button') : [];
+			buttons.forEach(btn => btn.disabled = true);
+			const failed = [];
+			let successCount = 0, nextIndex = 0;
+			const CONCURRENCY = 4;
+			async function runner() {
+				while (nextIndex < usernames.length) {
+					const uname = usernames[nextIndex++];
+					try {
+						const ok = await worker(uname);
+						if (ok) { successCount++; window.selectedUsernames.delete(uname); }
+						else failed.push(uname);
+					} catch (e) { failed.push(uname); }
+				}
+			}
+			try {
+				await Promise.all(Array.from({ length: Math.min(CONCURRENCY, usernames.length) }, runner));
+			} finally {
+				buttons.forEach(btn => btn.disabled = false);
+				updateBulkActionsBar();
+			}
+			const report = actionLabel + ': ' + successCount + ' موفق' + (failed.length ? '، ' + failed.length + ' ناموفق (' + failed.join('، ') + ')؛ ناموفق‌ها انتخاب‌شده ماندند تا دوباره تلاش کنید.' : '، بدون خطا.');
+			alert((failed.length ? '⚠️ ' : '✅ ') + report);
+			await loadUsers(true);
+			updateBulkActionsBar();
+			return { successCount, failed };
+		}
+		async function bulkApiOk(url, opts) {
+			const res = await fetch(url, opts);
+			const data = await res.json().catch(() => ({}));
+			return !!(res.ok && data.success !== false);
+		}
 		async function bulkDelete() {
 			const usernames = Array.from(window.selectedUsernames);
-			if (usernames.length === 0) return;
+			if (!usernames.length) return;
 			if (await customConfirm('⚠️ آیا از حذف گروهی ' + usernames.length + ' کاربر انتخاب شده مطمئن هستید؟ این عمل غیرقابل بازگشت است.')) {
-				const bar = document.getElementById('bulk-actions-bar');
-				const buttons = bar.querySelectorAll('button');
-				buttons.forEach(btn => btn.disabled = true);
-				try {
-					let successCount = 0;
-					await Promise.all(usernames.map(async (uname) => {
-						try {
-							const res = await fetch('/api/users/' + encodeURIComponent(uname), { method: 'DELETE' });
-							if (res.ok) { successCount++; window.selectedUsernames.delete(uname); }
-						} catch(e) {}
-					}));
-					alert('✅ عملیات حذف گروهی انجام شد. ' + successCount + ' کاربر با موفقیت حذف شدند.');
-				} finally {
-					buttons.forEach(btn => btn.disabled = false);
-					updateBulkActionsBar();
-					await loadUsers(true);
-				}
+				return runBulkOperation('حذف گروهی', (uname) => bulkApiOk('/api/users/' + encodeURIComponent(uname), { method: 'DELETE' }));
 			}
 		}
 		async function bulkToggleStatus(targetActive) {
 			const usernames = Array.from(window.selectedUsernames);
-			if (usernames.length === 0) return;
+			if (!usernames.length) return;
 			const actionText = targetActive === 1 ? 'فعال‌سازی' : 'غیرفعال‌سازی';
 			if (await customConfirm('آیا از ' + actionText + ' گروهی ' + usernames.length + ' کاربر انتخاب شده مطمئن هستید؟')) {
-				const bar = document.getElementById('bulk-actions-bar');
-				const buttons = bar.querySelectorAll('button');
-				buttons.forEach(btn => btn.disabled = true);
-				try {
-					let successCount = 0;
-					await Promise.all(usernames.map(async (uname) => {
-						const user = window.allUsers.find(u => u.username === uname);
-						if (!user) return;
-						const isCurrentActive = user.is_active !== 0;
-						const shouldToggle = (targetActive === 1 && !isCurrentActive) || (targetActive === 0 && isCurrentActive);
-						if (shouldToggle) {
-							try {
-								const res = await fetch('/api/users/' + encodeURIComponent(uname), {
-									method: 'PUT',
-									headers: { 'Content-Type': 'application/json' },
-									body: JSON.stringify({ toggle_only: true })
-								});
-								if (res.ok) successCount++;
-							} catch(e) {}
-						} else { successCount++; }
-					}));
-					alert('✅ عملیات ' + actionText + ' با موفقیت برای تمامی کاربران واجد شرایط اعمال شد.');
-				} finally {
-					buttons.forEach(btn => btn.disabled = false);
-					updateBulkActionsBar();
-					await loadUsers(true);
-				}
+				// set_active is idempotent server-side: no page-local lookup,
+				// no toggle in the wrong direction for off-page users.
+				return runBulkOperation(actionText + ' گروهی', (uname) => bulkApiOk('/api/users/' + encodeURIComponent(uname), {
+					method: 'PUT', headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ set_active: targetActive === 1 })
+				}));
 			}
 		}
 		async function bulkReset(actionType) {
 			const usernames = Array.from(window.selectedUsernames);
-			if (usernames.length === 0) return;
+			if (!usernames.length) return;
 			let actionName = '';
 			if (actionType === 'volume') actionName = 'حجم مصرفی';
 			else if (actionType === 'req') actionName = 'تعداد ریکوئست‌ها';
 			else if (actionType === 'time') actionName = 'زمان اشتراک';
 			if (await customConfirm('آیا از ریست کردن گروهی ' + actionName + ' برای ' + usernames.length + ' کاربر انتخاب شده مطمئن هستید؟')) {
-				const bar = document.getElementById('bulk-actions-bar');
-				const buttons = bar.querySelectorAll('button');
-				buttons.forEach(btn => btn.disabled = true);
-				try {
-					let successCount = 0;
-					await Promise.all(usernames.map(async (uname) => {
-						try {
-							const res = await fetch('/api/users/' + encodeURIComponent(uname), {
-								method: 'PUT',
-								headers: { 'Content-Type': 'application/json' },
-								body: JSON.stringify({ reset_action: actionType })
-							});
-							if (res.ok) {
-								successCount++;
-								if (window.smoothCache && window.smoothCache[uname]) {
-									if (actionType === 'volume') window.smoothCache[uname].gb = 0;
-									if (actionType === 'req') window.smoothCache[uname].req = 0;
-								}
-							}
-						} catch(e) {}
-					}));
-					alert('✅ عملیات ریست گروهی ' + actionName + ' با موفقیت برای ' + successCount + ' کاربر اعمال شد.');
-				} finally {
-					buttons.forEach(btn => btn.disabled = false);
-					updateBulkActionsBar();
-					await loadUsers(true);
-				}
+				return runBulkOperation('ریست گروهی ' + actionName, async (uname) => {
+					const ok = await bulkApiOk('/api/users/' + encodeURIComponent(uname), {
+						method: 'PUT', headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ reset_action: actionType })
+					});
+					if (ok && window.smoothCache && window.smoothCache[uname]) {
+						if (actionType === 'volume') window.smoothCache[uname].gb = 0;
+						if (actionType === 'req') window.smoothCache[uname].req = 0;
+					}
+					return ok;
+				});
 			}
 		}
 		const tlsPorts = ['443', '2053', '2083', '2087', '2096', '8443'];
@@ -12923,7 +12986,14 @@ ${COMMON_TOAST_HTML}
 			document.getElementById('input-ech-value').value = results.join('\\n');
 			if (typeof showToast === 'function') { showToast('✅ ترکیب‌ها با موفقیت ساخته شدند (' + results.length + ' مورد)'); }
 		}
-		function toggleSettingsModal(show) { setModalState('settings-modal', show); if (show && typeof loadXuiSettings === 'function') loadXuiSettings(); }
+		async function toggleSettingsModal(show, force) {
+			if (!show && !force && typeof isXuiSettingsDirty === 'function' && isXuiSettingsDirty()) {
+				if (!(await customConfirm('تغییرات ذخیره‌نشده تنظیمات ثنایی از بین می‌رود. بستن؟'))) return false;
+			}
+			setModalState('settings-modal', show);
+			if (show && typeof loadXuiSettings === 'function') loadXuiSettings();
+			return true;
+		}
 		function toggleTopbarMenu(btn) {
 			const c = document.getElementById('mobile-menu-collapse');
 			const i = document.getElementById('mobile-menu-icon');
@@ -13107,6 +13177,7 @@ ${COMMON_TOAST_HTML}
 			window.proxyPingMap = {};
 		}
 		function toggleModal(show) {
+			if (!show && typeof applyMirrorLock === 'function') applyMirrorLock(false);
 			setModalState('user-modal', show);
 			if (typeof window.switchUserTab === 'function') window.switchUserTab('tab-user-info');
 			if (!show) {
@@ -14153,6 +14224,8 @@ async function executeRocketCreate() {
 	}
 }
 		function openCreateModal() {
+		window.editingUserHidden = null;
+		if (typeof applyMirrorLock === 'function') applyMirrorLock(false);
 			resetUserModalAsyncState();
 			isEditMode = false;
 			editingUsername = ''; if (typeof loadXuiUserLinks === 'function') loadXuiUserLinks('');
@@ -14891,7 +14964,7 @@ async function executeRocketCreate() {
 						+ qChip('فرگمنت ' + (qFragOn ? 'روشن' : 'خاموش'), qFragOn) + qChip('fp=' + qFp, true) + qChip('ALPN http/1.1', true) + qChip('ECH ' + (user.ech ? 'روشن' : 'خاموش'), !!user.ech) + qChip('مستقیم ' + (user.enable_direct !== 0 ? 'روشن' : 'خاموش'), user.enable_direct !== 0)
 						+ '</div>';
 					const qSyncLink = (user.xui_links && user.xui_links.length) ? user.xui_links[0] : null;
-					const qLastSync = user.xui_last_sync ? '<p class="text-[10px] font-bold text-gray-500 dark:text-zinc-400 text-center">آخرین همگام‌سازی: ' + ssEsc(new Date(user.xui_last_sync.finished_at || user.xui_last_sync.started_at).toLocaleString('fa-IR')) + ' · ' + ssEsc(user.xui_last_sync.status === 'done' ? 'کامل شد' : user.xui_last_sync.status === 'error' ? 'خطا' : user.xui_last_sync.status === 'stopped' ? 'متوقف شد' : user.xui_last_sync.status) + '</p>' : '';
+					const qLastSync = user.xui_last_sync ? '<p class="bw-last-sync text-[10px] font-bold text-gray-500 dark:text-zinc-400 text-center">آخرین همگام‌سازی: ' + ssEsc(new Date(user.xui_last_sync.finished_at || user.xui_last_sync.started_at).toLocaleString('fa-IR')) + ' · ' + ssEsc(user.xui_last_sync.status === 'done' ? 'کامل شد' : user.xui_last_sync.status === 'error' ? 'خطا' : user.xui_last_sync.status === 'stopped' ? 'متوقف شد' : user.xui_last_sync.status === 'completed_with_warnings' ? 'کامل با هشدار' : user.xui_last_sync.status) + '</p>' : '<p class="bw-last-sync" aria-hidden="true"></p>';
 					const qSyncButton = qSyncLink ? '<button type="button" data-user="' + qEnc + '" data-email="' + encodeURIComponent(qSyncLink.client_email || '') + '" onclick="openSingleSync(this.dataset.email, this.dataset.user)" class=\"bw-card-btn bw-card-btn-ghost\"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>همگام‌سازی</button>' + qLastSync : '';
 					const qQuickButton = '<button type="button" data-user="' + qEnc + '" onclick="openQuickSettings(this.dataset.user)" class=\"bw-card-btn bw-card-btn-primary\"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>تنظیمات سریع</button>';
 					return '<tr class="bw-user-card group" data-username="' + bwEsc(user.username) + '">' +
@@ -14900,7 +14973,7 @@ async function executeRocketCreate() {
 										'<div class="flex items-center gap-2.5 flex-1 min-w-0 pl-2">' +
 											'<input type="checkbox" name="select-user" value="' + encodeURIComponent(user.username) + '" onchange="onUserSelectChange(this)" ' + isChecked + ' class="w-4 h-4 rounded border-2 border-gray-300 dark:border-zinc-700 text-green-600 bg-white dark:bg-zinc-900 checked:bg-green-600 checked:border-green-600 focus:ring-green-500/50 focus:ring-offset-0 transition-all cursor-pointer flex-shrink-0" style="filter: none !important; accent-color: #16a34a !important;">' +
 											(!isEffectivelyActive ? '<span class="w-2.5 h-2.5 rounded-full bg-red-500 shadow-[0_0_5px_rgba(239,68,68,0.5)] flex-shrink-0"></span>' : (user.is_online === 1 ? '<span class="w-2.5 h-2.5 rounded-full bg-green-500 shadow-[0_0_5px_rgba(34,197,94,0.5)] flex-shrink-0 animate-pulse"></span>' : '<span class="w-2.5 h-2.5 rounded-full bg-gray-300 dark:bg-black flex-shrink-0"></span>')) +
-											'<span class="font-black text-gray-900 dark:text-zinc-100 text-sm truncate max-w-[85px] min-[380px]:max-w-[120px]">' + bwEsc(user.username) + '</span>' +
+											'<span class="font-black text-gray-900 dark:text-zinc-100 text-sm truncate flex-1 min-w-0">' + bwEsc(user.username) + '</span>' +
 											'<div class="scale-90 origin-right flex-shrink-0">' + locBadge + xuiBadge + '</div>' +
 										'</div>' +
 										'<div class="flex items-center flex-shrink-0">' +
@@ -15034,7 +15107,7 @@ async function executeRocketCreate() {
 											'<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7"></path></svg>' +
 											'ساب YAML' +
 										'</button>' +
-										qQuickButton + qSyncButton +
+										qQuickButton + (qSyncButton || '<div class="bw-sync-slot" aria-hidden="true"></div>') +
 									'</div>' +
 								'</td>' +
 								'<td class="bw-cell hidden md:table-cell">' + configsCountHtml + '</td>' +
@@ -15096,6 +15169,27 @@ async function executeRocketCreate() {
 		window.quickModalQueue = [];
 		window.quickModalQueueRunning = false;
 		window.quickModalPendingCount = 0;
+		// v1.21.0: queue/status/confirmed/optimistic state is PER USER.
+		// Switching users mid-queue never leaks display, status or revert.
+		window.quickQueues = {};
+		function quickStateFor(encodedUsername) {
+			if (!window.quickQueues[encodedUsername]) window.quickQueues[encodedUsername] = { encodedUsername: encodedUsername, queue: [], running: false, pending: 0, user: null, confirmed: null, statusKind: 'idle', statusText: 'آماده تغییر', lastEch: null };
+			return window.quickQueues[encodedUsername];
+		}
+		function quickCurrentState() { return window.quickModalEncodedUsername ? quickStateFor(window.quickModalEncodedUsername) : null; }
+		function quickIsCurrent(state) { return !!state && state.encodedUsername === window.quickModalEncodedUsername; }
+		function syncQuickGlobals(state) {
+			if (!quickIsCurrent(state)) return;
+			window.quickModalUser = state.user;
+			window.quickModalConfirmedUser = state.confirmed;
+			window.quickModalQueue = state.queue;
+			window.quickModalPendingCount = state.pending;
+			window.quickModalQueueRunning = state.running;
+		}
+		function setQuickStatusFor(state, kind, text) {
+			if (state) { state.statusKind = kind; state.statusText = text; }
+			if (!state || quickIsCurrent(state)) setQuickStatus(kind, text);
+		}
 		const QUICK_FRAG_PRESETS = { mci: ['10-30', '2-5'], irancell: ['100-200', '5-10'], rightel: ['50-100', '2-5'], tci: ['50-200', '1-3'], gaming: ['200-3000', '1-2'] };
 		function quickModalChipClass(on) { return 'inline-flex items-center px-2 py-1 rounded-md border text-[10px] font-black ' + (on ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white' : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800'); }
 		function quickModalToggleClass(on) { return 'min-h-[44px] px-3 py-2 rounded-xl border-2 font-black text-xs transition shadow-sm ' + (on ? 'border-green-600 text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-900/20' : 'border-red-500 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20'); }
@@ -15124,9 +15218,9 @@ async function executeRocketCreate() {
 			if (payload.fragment !== undefined) { if (payload.fragment) { u.frag_len = u.frag_len || '200-3000'; u.frag_int = u.frag_int || '1-2'; } else { u.frag_len = ''; u.frag_int = ''; } }
 			if (payload.frag_preset && QUICK_FRAG_PRESETS[payload.frag_preset]) { u.frag_len = QUICK_FRAG_PRESETS[payload.frag_preset][0]; u.frag_int = QUICK_FRAG_PRESETS[payload.frag_preset][1]; }
 			if (payload.fingerprint && payload.iphone_mode !== true) u.fingerprint = payload.fingerprint;
-			if (payload.ech !== undefined) u.ech = payload.ech ? 'cloudflare-ech.com+udp://1.1.1.1' : null;
+			if (payload.ech !== undefined) u.ech = payload.ech === true ? (u.ech || 'cloudflare-ech.com+udp://1.1.1.1') : (payload.ech ? String(payload.ech) : null);
 			if (payload.enable_direct !== undefined) u.enable_direct = payload.enable_direct ? 1 : 0;
-			if (payload.clean_ip !== undefined) u.ips = String(payload.clean_ip || '').trim() || null;
+			if (payload.clean_ip !== undefined) { const _cips = String(payload.clean_ip || '').split(/[\\n,]+/).map(function(x) { return x.trim(); }).filter(Boolean); u.ips = _cips.length ? _cips.join('\\n') : null; }
 			if (payload.port !== undefined) u.port = String(payload.port);
 			if (payload.protocol || payload.connection_type) u.connection_type = payload.protocol || payload.connection_type;
 			if (payload.is_active !== undefined) u.is_active = payload.is_active ? 1 : 0;
@@ -15164,8 +15258,8 @@ async function executeRocketCreate() {
 			el.style.boxShadow = ok ? '0 0 0 2px rgba(22,163,74,.8)' : '0 0 0 2px rgba(220,38,38,.8)';
 			setTimeout(function() { if (!(parseInt((el.dataset || {}).qmSaving || '0', 10) > 0)) el.style.boxShadow = ''; }, 1600);
 		}
-		function refreshQuickSavingMarks() {
-			(window.quickModalQueue || []).forEach(function(item) {
+		function refreshQuickSavingMarks(state) {
+			((state && state.queue) || window.quickModalQueue || []).forEach(function(item) {
 				if (item.el && item.el.tagName !== 'SELECT' && item.el.tagName !== 'INPUT' && item.el.textContent && item.el.textContent.indexOf('⏳') < 0) item.el.textContent = item.el.textContent + ' ⏳';
 			});
 		}
@@ -15173,6 +15267,7 @@ async function executeRocketCreate() {
 			if (!user) return;
 			window.quickModalUser = Object.assign({}, window.quickModalUser || {}, user);
 			const u = window.quickModalUser;
+			if (u.username) { const _st = quickStateFor(encodeURIComponent(u.username)); _st.user = u; if (u.ech) _st.lastEch = u.ech; syncQuickGlobals(_st); }
 			const fragOn = !!(u.frag_len && u.frag_int);
 			const fp = (!u.fingerprint || u.fingerprint === 'unsafe') ? 'chrome' : u.fingerprint;
 			const setText = function(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; };
@@ -15193,10 +15288,10 @@ async function executeRocketCreate() {
 			setClass('qm-iphone-btn', 'min-h-[44px] px-3 py-2 rounded-xl font-black text-xs transition shadow-sm ' + (iphoneOn ? 'bg-green-600 text-white hover:bg-green-500' : 'bg-black text-white dark:bg-white dark:text-black hover:opacity-85'));
 			setText('qm-ech-btn', 'ECH: ' + (u.ech ? 'روشن' : 'خاموش')); setClass('qm-ech-btn', quickModalToggleClass(!!u.ech));
 			setText('qm-direct-btn', 'مستقیم: ' + (u.enable_direct !== 0 ? 'روشن' : 'خاموش')); setClass('qm-direct-btn', quickModalToggleClass(u.enable_direct !== 0));
-			setValue('qm-clean-ip', String(u.ips || '').split('\\n')[0].trim());
+			setValue('qm-clean-ip', String(u.ips || '').split(/[\\n,]+/).map(function(x) { return x.trim(); }).filter(Boolean).join(', '));
 			setValue('qm-port', String(u.port || '443'));
-			const conn = String(u.connection_type || 'vless').toLowerCase();
-			setValue('qm-protocol', conn.includes('trojan') ? 'trojan' : (conn.includes('shadowsocks') ? 'shadowsocks' : 'vless'));
+			const connTokens = String(u.connection_type || 'vless').toLowerCase().split(',').map(function(x) { return x.trim(); });
+			['vless', 'trojan', 'shadowsocks'].forEach(function(proto) { const cb = document.getElementById('qm-proto-' + proto); if (cb) cb.checked = connTokens.includes(proto); });
 			setText('qm-enable-btn', u.is_active === 0 ? 'فعال کن' : 'غیرفعال کن'); setClass('qm-enable-btn', quickModalToggleClass(u.is_active !== 0));
 			setText('qm-refresh-proxies-btn', 'رفرش پروکسی کشورها');
 			setText('qm-reset-volume-btn', 'ریست حجم');
@@ -15218,20 +15313,29 @@ async function executeRocketCreate() {
 		}
 		async function openQuickSettings(encodedUsername) {
 			window.quickModalEncodedUsername = encodedUsername;
+			const state = quickStateFor(encodedUsername);
 			const username = decodeURIComponent(encodedUsername);
-			const listed = (window.allUsers || []).find(u => u.username === username);
-			window.quickModalUser = listed ? Object.assign({}, listed) : { username: username };
-			window.quickModalConfirmedUser = Object.assign({}, window.quickModalUser);
-			setQuickStatus('idle', 'آماده تغییر');
-			populateQuickSettings(window.quickModalUser);
+			if (!state.pending) {
+				const listed = (window.allUsers || []).find(u => u.username === username);
+				state.user = listed ? Object.assign({}, listed) : { username: username };
+				state.confirmed = Object.assign({}, state.user);
+				if (state.user.ech) state.lastEch = state.user.ech;
+				if (state.statusKind !== 'error') { state.statusKind = 'idle'; state.statusText = 'آماده تغییر'; }
+			}
+			syncQuickGlobals(state);
+			setQuickStatus(state.statusKind, state.statusText);
+			populateQuickSettings(state.user);
 			setQuickSettingsModalState(true);
 			try {
 				const res = await fetch('/api/users/' + encodedUsername);
 				const data = await res.json();
-				if (data && data.user && window.quickModalEncodedUsername === encodedUsername && !window.quickModalPendingCount) {
+				if (data && data.user && !state.pending) {
 					if (window.allUsers) { const i = window.allUsers.findIndex(u => u.username === username); if (i >= 0) window.allUsers[i] = Object.assign({}, window.allUsers[i], data.user); }
-					window.quickModalConfirmedUser = Object.assign({}, window.quickModalUser || {}, data.user);
-					populateQuickSettings(data.user);
+					state.confirmed = Object.assign({}, state.user || {}, data.user);
+					state.user = Object.assign({}, state.confirmed);
+					if (state.user.ech) state.lastEch = state.user.ech;
+					syncQuickGlobals(state);
+					if (quickIsCurrent(state)) populateQuickSettings(state.user);
 				}
 			} catch (e) {}
 		}
@@ -15244,63 +15348,77 @@ async function executeRocketCreate() {
 				if (event.key === 'Escape' && modal && !modal.classList.contains('pointer-events-none')) closeQuickSettings();
 			});
 		}
-		function rebuildQuickOptimistic() {
-			let user = Object.assign({}, window.quickModalConfirmedUser || window.quickModalUser || {});
-			(window.quickModalQueue || []).forEach(function(item) { if (item.payload) user = applyQuickPayloadToUser(user, item.payload); });
-			window.quickModalUser = user;
-			populateQuickSettings(user);
+		function rebuildQuickOptimistic(state) {
+			state = state || quickCurrentState();
+			if (!state) return null;
+			let user = Object.assign({}, state.confirmed || state.user || {});
+			(state.queue || []).forEach(function(item) { if (item.payload) user = applyQuickPayloadToUser(user, item.payload); });
+			state.user = user;
+			if (user.ech) state.lastEch = user.ech;
+			syncQuickGlobals(state);
+			if (quickIsCurrent(state)) populateQuickSettings(user);
 			syncQuickUserToList(user);
 			return user;
 		}
-		async function runQuickQueue() {
-			if (window.quickModalQueueRunning) return;
-			window.quickModalQueueRunning = true;
-			while (window.quickModalQueue.length) {
-				const item = window.quickModalQueue[0];
+		async function runQuickQueue(state) {
+			state = state || quickCurrentState();
+			if (!state || state.running) return;
+			state.running = true;
+			syncQuickGlobals(state);
+			while (state.queue.length) {
+				const item = state.queue[0];
 				try {
 					const result = await item.run();
-					window.quickModalQueue.shift();
-					window.quickModalPendingCount = window.quickModalQueue.length;
-					if (result && result.user) window.quickModalConfirmedUser = Object.assign({}, window.quickModalConfirmedUser || {}, result.user);
-					rebuildQuickOptimistic();
+					state.queue.shift();
+					state.pending = state.queue.length;
+					if (result && result.user) state.confirmed = Object.assign({}, state.confirmed || {}, result.user);
+					rebuildQuickOptimistic(state);
 					markQuickControlSaving(item.el, false);
-					flashQuickControl(item.el, true);
+					if (quickIsCurrent(state)) flashQuickControl(item.el, true);
 					if (item.kind === 'copy') {
-						if (item.el) item.el.textContent = 'کپی شد ✓';
-						setQuickStatus('success', '✓ کانفیگ تست کپی شد · ' + quickModalNow());
-						showToast('کانفیگ تست کپی شد ✓', 'success');
-						setTimeout(function() { const b = document.getElementById('qm-copy-test-btn'); if (b && !(parseInt((b.dataset || {}).qmSaving || '0', 10) > 0)) b.textContent = 'کپی کانفیگ تست'; }, 1800);
+						if (quickIsCurrent(state)) {
+							if (item.el) item.el.textContent = 'کپی شد ✓';
+							showToast('کانفیگ تست کپی شد ✓', 'success');
+							setTimeout(function() { const b = document.getElementById('qm-copy-test-btn'); if (b && !(parseInt((b.dataset || {}).qmSaving || '0', 10) > 0)) b.textContent = 'کپی کانفیگ تست'; }, 1800);
+						}
+						setQuickStatusFor(state, 'success', '✓ کانفیگ تست کپی شد · ' + quickModalNow());
 					} else {
 						const prop = (result && result.propagation) || {};
-						setQuickStatus('success', '✓ ذخیره شد · ' + quickModalNow() + (window.quickModalQueue.length ? ' · تغییر بعدی در صف است' : ''));
-						if (prop.status === 'ok') showToast('اعمال شد ✓ و ساب ثنایی آپدیت شد', 'success');
-						else if (prop.status === 'queued') showToast('اعمال شد ✓؛ آپدیت ساب ثنایی در صف است و به‌تدریج انجام می‌شود', 'success');
-						else if (prop.status === 'no_link' || prop.status === 'unconfigured' || prop.status === 'disabled' || !prop.status) showToast('اعمال شد ✓', 'success');
-						else showToast('اعمال شد ✓؛ آپدیت ساب ثنایی ناموفق بود', 'error');
+						setQuickStatusFor(state, 'success', '✓ ذخیره شد · ' + quickModalNow() + (state.queue.length ? ' · تغییر بعدی در صف است' : ''));
+						if (quickIsCurrent(state)) {
+							if (prop.status === 'ok') showToast('اعمال شد ✓ و ساب ثنایی آپدیت شد', 'success');
+							else if (prop.status === 'queued') showToast('اعمال شد ✓؛ آپدیت ساب ثنایی در صف است و به‌تدریج انجام می‌شود', 'success');
+							else if (prop.status === 'no_link' || prop.status === 'unconfigured' || prop.status === 'disabled' || !prop.status) showToast('اعمال شد ✓', 'success');
+							else showToast('اعمال شد ✓؛ آپدیت ساب ثنایی ناموفق بود', 'error');
+						}
 					}
 					item.resolve(result);
 				} catch (e) {
-					window.quickModalQueue.shift();
-					window.quickModalPendingCount = window.quickModalQueue.length;
+					state.queue.shift();
+					state.pending = state.queue.length;
 					const reason = (e && e.message) || 'خطا در اعمال تنظیمات';
-					rebuildQuickOptimistic();
+					rebuildQuickOptimistic(state);
 					markQuickControlSaving(item.el, false);
-					flashQuickControl(item.el, false);
-					if (item.kind === 'copy' && item.el) item.el.textContent = 'کپی کانفیگ تست';
-					setQuickStatus('error', '✕ ذخیره نشد: ' + reason);
-					showToast('خطا: ' + reason, 'error');
+					if (quickIsCurrent(state)) {
+						flashQuickControl(item.el, false);
+						if (item.kind === 'copy' && item.el) item.el.textContent = 'کپی کانفیگ تست';
+						showToast('خطا: ' + reason, 'error');
+					}
+					setQuickStatusFor(state, 'error', '✕ ذخیره نشد: ' + reason);
 					item.resolve(null);
 				}
 			}
-			window.quickModalQueueRunning = false;
-			window.quickModalPendingCount = 0;
+			state.running = false;
+			state.pending = 0;
+			syncQuickGlobals(state);
 		}
 		function enqueueQuick(item) {
-			// Coalesce a not-yet-started change for the same control: keep its
-			// queue slot and waiters, replace payload with the latest click.
-			if (item.kind === 'setting' && window.quickModalQueue.length > 1) {
-				for (let i = 1; i < window.quickModalQueue.length; i++) {
-					const q = window.quickModalQueue[i];
+			const state = quickStateFor(item.encodedUsername);
+			// Coalesce a not-yet-started change for the same control of the
+			// SAME user only: keep its queue slot, replace payload.
+			if (item.kind === 'setting' && state.queue.length > 1) {
+				for (let i = 1; i < state.queue.length; i++) {
+					const q = state.queue[i];
 					if (q.kind === 'setting' && q.key === item.key && q.encodedUsername === item.encodedUsername) {
 						q.payload = item.payload;
 						q.run = item.run;
@@ -15312,15 +15430,26 @@ async function executeRocketCreate() {
 			return new Promise(function(resolve) {
 				item.waiters = [resolve];
 				item.resolve = function(v) { item.waiters.forEach(function(fn) { fn(v); }); };
-				window.quickModalQueue.push(item);
-				window.quickModalPendingCount = window.quickModalQueue.length;
-				runQuickQueue();
+				state.queue.push(item);
+				state.pending = state.queue.length;
+				syncQuickGlobals(state);
+				runQuickQueue(state);
 			});
 		}
 		function quickModalSetting(payload, el) { if (window.quickModalEncodedUsername) return quickSetting(window.quickModalEncodedUsername, payload, el); }
 		function quickModalToggleFragment(el) { const u = window.quickModalUser || {}; return quickModalSetting({ fragment: !(u.frag_len && u.frag_int) }, el || document.getElementById('qm-fragment-btn')); }
 		function quickModalFragPreset(el) { if (el && el.value) return quickModalSetting({ frag_preset: el.value }, el); }
-		function quickModalToggleEch(el) { const u = window.quickModalUser || {}; return quickModalSetting({ ech: !u.ech }, el || document.getElementById('qm-ech-btn')); }
+		function quickModalToggleEch(el) { const u = window.quickModalUser || {}; const st = quickCurrentState(); return quickModalSetting({ ech: u.ech ? false : ((st && st.lastEch) || true) }, el || document.getElementById('qm-ech-btn')); }
+		function quickModalProtocolChange(el) {
+			const chosen = ['vless', 'trojan', 'shadowsocks'].filter(function(proto) { const cb = document.getElementById('qm-proto-' + proto); return cb && cb.checked; });
+			if (!chosen.length) { if (el) el.checked = true; setQuickStatus('error', '✕ حداقل یک پروتکل باید فعال بماند'); return null; }
+			return quickModalSetting({ protocol: chosen.join(',') }, el);
+		}
+		async function quickModalReset(action, el) {
+			const label = action === 'reset_volume' ? 'حجم مصرفی' : 'زمان اشتراک';
+			if (!(await customConfirm('ریست ' + label + ' این کاربر انجام شود؟'))) return null;
+			return quickModalSetting({ action: action }, el);
+		}
 		function quickModalToggleDirect(el) { const u = window.quickModalUser || {}; return quickModalSetting({ enable_direct: u.enable_direct === 0 }, el || document.getElementById('qm-direct-btn')); }
 		function quickModalToggleEnable(el) { const u = window.quickModalUser || {}; return quickModalSetting({ is_active: u.is_active === 0 }, el || document.getElementById('qm-enable-btn')); }
 		async function quickModalRotateSubToken(el) {
@@ -15342,15 +15471,17 @@ async function executeRocketCreate() {
 	}
 	function quickModalCopyTestConfig(el) { if (window.quickModalEncodedUsername) return copyTestConfig(window.quickModalEncodedUsername, el || document.getElementById('qm-copy-test-btn')); }
 		function quickSetting(encodedUsername, payload, el) {
-			if (!window.quickModalPendingCount && window.quickModalUser) window.quickModalConfirmedUser = Object.assign({}, window.quickModalUser);
+			const state = quickStateFor(encodedUsername);
+			if (!state.pending && state.user) state.confirmed = Object.assign({}, state.user);
 			// Optimistic: flip the control, chips and card right now.
-			const optimistic = applyQuickPayloadToUser(window.quickModalUser || {}, payload);
-			window.quickModalUser = optimistic;
-			populateQuickSettings(optimistic);
+			const optimistic = applyQuickPayloadToUser(state.user || {}, payload);
+			state.user = optimistic;
+			if (optimistic.ech) state.lastEch = optimistic.ech;
+			syncQuickGlobals(state);
+			if (quickIsCurrent(state)) { populateQuickSettings(optimistic); setQuickStatusFor(state, 'saving', '⏳ در حال ذخیره…'); }
 			syncQuickUserToList(optimistic);
-			setQuickStatus('saving', '⏳ در حال ذخیره…');
 			markQuickControlSaving(el, true);
-			refreshQuickSavingMarks();
+			refreshQuickSavingMarks(state);
 			return enqueueQuick({
 				kind: 'setting', key: quickControlKey(payload), payload: payload, el: el, encodedUsername: encodedUsername,
 				run: async function() {
@@ -15362,7 +15493,7 @@ async function executeRocketCreate() {
 			});
 		}
 		function copyTestConfig(encodedUsername, el) {
-			setQuickStatus('saving', '⏳ در حال ساخت کانفیگ تست…');
+			setQuickStatusFor(quickStateFor(encodedUsername), 'saving', '⏳ در حال ساخت کانفیگ تست…');
 			if (el) el.textContent = 'در حال ساخت…';
 			markQuickControlSaving(el, true);
 			return enqueueQuick({
@@ -15630,7 +15761,7 @@ async function executeRocketCreate() {
 			const auto_reset_vol_days = isAutoReset ? parseInt(document.getElementById('input-auto-reset-vol').value) || 0 : 0;
 			const auto_reset_req_days = isAutoReset ? parseInt(document.getElementById('input-auto-reset-req').value) || 0 : 0;
 			const auto_rotate_ip = document.getElementById('input-auto-rotate-ip-toggle') ? (document.getElementById('input-auto-rotate-ip-toggle').checked ? 1 : 0) : 0;
-			const rotate_time = 0;
+			const rotate_time = parseInt(document.getElementById('hidden-rotate-time').value) || (window.editingUserHidden ? window.editingUserHidden.rotate_time || 0 : 0);
 			const ip_operator = document.getElementById('hidden-ip-operator').value || 'all';
 			const ip_count = parseInt(document.getElementById('hidden-ip-count').value) || 20;
 			const userProxyMode = document.getElementById('user-proxy-mode-toggle') ? document.getElementById('user-proxy-mode-toggle').checked : false;
@@ -15716,7 +15847,7 @@ async function executeRocketCreate() {
 						ech: ech || null,
 						user_proxy_iata: enable_direct ? (panelIso || null) : null,
 						user_socks5: userSocks5 || null,
-						user_proxy_ip: null,
+						user_proxy_ip: (isEditMode && window.editingUserHidden ? window.editingUserHidden.user_proxy_ip : null),
 						auto_reset_vol_days: auto_reset_vol_days,
 						auto_reset_req_days: auto_reset_req_days,
 						auto_rotate_ip: auto_rotate_ip,
@@ -16267,6 +16398,22 @@ function downloadBlueWorkerSource() {
 			if (!link) return;
 			copyTextToClipboard(link, '✅ کـانفـیگ با موفقیت کپی شد!', 'خطا در کپی کردن کـانفـیگ!');
 		}
+// v1.21.0 mirror lock (UI): name/quota/expiry/start-on-first-connect
+// belong to Sanaei for managed mirrors; lock them in the form.
+function applyMirrorLock(isMirror) {
+	window.editingMirrorLocked = !!isMirror;
+	const note = document.getElementById('mirror-lock-note');
+	if (note) note.classList.toggle('hidden', !isMirror);
+	for (const id of ['input-name', 'input-limit', 'input-expiry', 'input-start-on-first-connect']) {
+		const el = document.getElementById(id);
+		if (!el) continue;
+		el.disabled = !!isMirror;
+		if (el.type !== 'checkbox') el.readOnly = !!isMirror;
+		el.classList.toggle('opacity-60', !!isMirror);
+		el.title = isMirror ? 'از پنل ثنایی کنترل می‌شود' : '';
+	}
+	document.querySelectorAll('button[onclick*="setQuickVolume"],button[onclick*="setQuickExpiry"]').forEach(function(btn) { btn.disabled = !!isMirror; btn.classList.toggle('opacity-60', !!isMirror); });
+}
 async function editUser(encodedUsername) {
 	const username = decodeURIComponent(encodedUsername);
 	let user = null;
@@ -16286,6 +16433,8 @@ async function editUser(encodedUsername) {
 	editingUsername = username;
 	if (typeof loadXuiUserLinks === 'function') loadXuiUserLinks(username);
 	window.editingUserIata = user.user_proxy_iata || null;
+	window.editingUserHidden = { rotate_time: user.rotate_time || 0, user_proxy_ip: user.user_proxy_ip || null };
+	applyMirrorLock(!!(user.xui_links || []).some(function(l) { return l && l.managed; }));
 	document.getElementById('modal-title').innerText = 'ویرایش کاربر: ' + username;
 	updateSubmitBtnState('ذخیره تغییرات');
 	const nameInput = document.getElementById('input-name');
@@ -16457,6 +16606,18 @@ window.fillPatternihaValues = function() {
 		window.xuiLinkedEmails = [];
 		function xuiEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 		function xuiFmtBytes(n) { n = Number(n) || 0; if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB'; if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'; return Math.round(n / 1024) + ' KB'; }
+		const XUI_SETTING_FIELD_IDS = ['xui-panel-url','xui-sub-url','xui-api-token','xui-username','xui-password','xui-auto-provision','xui-external-sub','xui-countries-count','xui-clean-ips'];
+		function xuiSettingsSnapshot() {
+			const snap = {};
+			for (const id of XUI_SETTING_FIELD_IDS) { const el = document.getElementById(id); snap[id] = el ? (el.type === 'checkbox' ? !!el.checked : String(el.value || '')) : ''; }
+			return snap;
+		}
+		function markXuiSettingsClean() { window.xuiSettingsCleanSnapshot = xuiSettingsSnapshot(); }
+		function isXuiSettingsDirty() {
+			if (!window.xuiSettingsCleanSnapshot) return false;
+			const now = xuiSettingsSnapshot();
+			return XUI_SETTING_FIELD_IDS.some(function(id) { return String(now[id]) !== String(window.xuiSettingsCleanSnapshot[id]); });
+		}
 		async function loadXuiSettings() {
 			try {
 				const res = await fetch('/api/xui/settings');
@@ -16484,6 +16645,7 @@ window.fillPatternihaValues = function() {
 				if (nc) nc.innerText = 'آخرین چک مصرف ثنایی (هر ۱ دقیقه): ' + (data.last_usage_check_at ? new Date(data.last_usage_check_at).toLocaleString('fa-IR') : 'هنوز انجام نشده') + ' · آخرین چک کلاینت جدید: ' + (data.last_check_at ? new Date(data.last_check_at).toLocaleString('fa-IR') : 'هنوز انجام نشده') + (data.last_new_client ? ' · آخرین کلاینت جدید: ' + data.last_new_client + (data.last_new_at ? ' (' + new Date(data.last_new_at).toLocaleString('fa-IR') + ')' : '') : '');
 				const lg = document.getElementById('xui-sync-log');
 				if (lg) lg.innerHTML = (data.sync_log || []).map(function(l) { return '<p class="text-[10px] ' + (l.level === 'error' ? 'text-red-500' : l.level === 'warn' ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-zinc-400') + '">' + xuiEsc(l.client_email || '') + ' ' + xuiEsc(l.message || l.event || '') + '</p>'; }).join('');
+				markXuiSettingsClean();
 			} catch (e) {}
 		}
 		async function saveXuiSettings() {
@@ -16504,9 +16666,9 @@ window.fillPatternihaValues = function() {
 					password: document.getElementById('xui-password').value
 				}) });
 				const data = await res.json();
-				if (res.ok && data.success) { status.innerText = '✅ تنظیمات پنل ثنایی ذخیره شد.'; showToast('تنظیمات پنل ثنایی ذخیره شد', 'success'); loadXuiSettings(); }
-				else { status.innerText = '❌ ' + (data.error || 'خطا در ذخیره'); }
-			} catch (e) { status.innerText = '❌ خطا در ارتباط با سرور'; }
+				if (res.ok && data.success) { status.innerText = '✅ تنظیمات پنل ثنایی ذخیره شد.'; showToast('تنظیمات پنل ثنایی ذخیره شد', 'success'); document.getElementById('xui-api-token').value = ''; document.getElementById('xui-password').value = ''; markXuiSettingsClean(); loadXuiSettings(); return true; }
+				else { status.innerText = '❌ ' + (data.error || 'خطا در ذخیره'); return false; }
+			} catch (e) { status.innerText = '❌ خطا در ارتباط با سرور'; return false; }
 			finally { btn.disabled = false; }
 		}
 		async function applyCleanIpsToLinked() {
@@ -16528,7 +16690,14 @@ window.fillPatternihaValues = function() {
 			const status = document.getElementById('xui-settings-status');
 			btn.disabled = true; status.innerText = 'در حال تست اتصال...';
 			try {
-				const res = await fetch('/api/xui/test', { method: 'POST' });
+				// v1.21.0: test unsaved form values (blank secret = stored).
+				const res = await fetch('/api/xui/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+					panel_url: document.getElementById('xui-panel-url').value.trim(),
+					sub_url: document.getElementById('xui-sub-url').value.trim(),
+					username: document.getElementById('xui-username').value.trim(),
+					api_token: document.getElementById('xui-api-token').value.trim(),
+					password: document.getElementById('xui-password').value
+				}) });
 				const data = await res.json();
 				const okc = !!(res.ok && data.success);
 				status.innerText = okc ? ('اتصال برقرار است. تعداد کلاینت‌ها: ' + data.count) : (data.error || 'اتصال ناموفق');
@@ -16610,13 +16779,13 @@ window.fillPatternihaValues = function() {
 			if (!el) return;
 			el.textContent = text || '';
 			el.classList.toggle('hidden', !text);
-			el.className = 'px-3 py-2.5 rounded-xl border text-[11px] font-black ' + (isError ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300 dark:border-red-800' : 'bg-green-50 text-green-700 border-green-200 dark:bg-green-900/20 dark:text-green-300 dark:border-green-800');
+			el.className = 'px-3 py-2.5 rounded-xl border text-[11px] font-black ' + (isError === 'warning' ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800' : isError ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300 dark:border-red-800' : 'bg-green-50 text-green-700 border-green-200 dark:bg-green-900/20 dark:text-green-300 dark:border-green-800');
 		}
 		function ssSetButtons(job) {
 			const running = job && (job.status === 'running' || job.status === 'stopping');
-			const canResume = job && (job.status === 'stopped' || job.status === 'error' || job.stale);
+			const canResume = job && (job.status === 'stopped' || job.status === 'error' || job.status === 'completed_with_warnings' || job.stale);
 			const hasError = job && (job.error || (job.steps || []).some(function(st) { return st.status === 'error' || st.status === 'warning'; }));
-			const map = { 'ss-stop-btn': running, 'ss-resume-btn': canResume, 'ss-retry-btn': job && (job.status === 'error' || job.status === 'stopped'), 'ss-copy-test-btn': job && job.type === 'single' && job.username && !running, 'ss-copy-error-btn': hasError };
+			const map = { 'ss-stop-btn': running, 'ss-resume-btn': canResume, 'ss-retry-btn': job && (job.status === 'error' || job.status === 'stopped' || job.status === 'completed_with_warnings'), 'ss-copy-test-btn': job && job.type === 'single' && job.username && !running, 'ss-copy-error-btn': hasError };
 			for (const id in map) { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', !map[id]); }
 		}
 		function renderSyncJob(job) {
@@ -16641,10 +16810,11 @@ window.fillPatternihaValues = function() {
 			if (job.status === 'running') ssSetStatus(job.stale ? 'کار قطع شده به نظر می‌رسد؛ ادامه بزنید' : 'مرحله ' + ((job.current_step || 0) + 1) + ' از ' + (job.steps || []).length + (runningStep ? ': ' + runningStep.title : ''));
 			else if (job.status === 'stopping') ssSetStatus('در حال توقف…');
 			else if (job.status === 'done') ssSetStatus('کامل شد ✓');
+			else if (job.status === 'completed_with_warnings') ssSetStatus('کامل شد با هشدار ⚠');
 			else if (job.status === 'inactive') ssSetStatus('کلاینت غیرفعال/منقضی است');
 			else if (job.status === 'stopped') ssSetStatus('متوقف شد');
 			else if (job.status === 'error') ssSetStatus('با خطا تمام شد');
-			ssShowSummary(job.summary || '', job.status === 'error' || job.status === 'stopped');
+			ssShowSummary(job.summary || '', job.status === 'completed_with_warnings' ? 'warning' : (job.status === 'error' || job.status === 'stopped'));
 			ssSetButtons(job);
 			if (['running', 'stopping'].includes(job.status)) ssStartTick(); else ssStopTick();
 		}
@@ -17070,7 +17240,7 @@ window.fillPatternihaValues = function() {
 					+ '<div class="flex items-center justify-between text-[11px] font-bold text-gray-600 dark:text-zinc-300 mb-1"><span>مصرف: ' + xuiFmtBytes(used) + (c.total > 0 ? ' از ' + xuiFmtBytes(c.total) : ' (نامحدود)') + '</span><span dir="ltr">↑ ' + xuiFmtBytes(c.up) + ' ↓ ' + xuiFmtBytes(c.down) + '</span></div>'
 					+ (c.total > 0 ? '<div class="bw-usage-track mb-2"><div class="bw-usage-fill" style="width:' + pct + '%"></div></div>' : '')
 					+ '<div class="flex items-center justify-between gap-2"><span class="text-[11px] text-gray-500 dark:text-zinc-400">انقضا: ' + xuiEsc(xuiExpiryText(c)) + '</span>' + linked + '</div>'
-					+ (c.lastSync ? '<p class="text-[10px] font-bold text-gray-500 dark:text-zinc-400 mt-2">آخرین همگام‌سازی: ' + ssEsc(new Date(c.lastSync.finished_at || c.lastSync.started_at).toLocaleString('fa-IR')) + ' · ' + ssEsc(c.lastSync.status === 'done' ? 'کامل شد' : c.lastSync.status === 'error' ? 'خطا' : c.lastSync.status === 'stopped' ? 'متوقف شد' : c.lastSync.status) + '</p>' : '')
+					+ (c.lastSync ? '<p class="text-[10px] font-bold text-gray-500 dark:text-zinc-400 mt-2">آخرین همگام‌سازی: ' + ssEsc(new Date(c.lastSync.finished_at || c.lastSync.started_at).toLocaleString('fa-IR')) + ' · ' + ssEsc(c.lastSync.status === 'done' ? 'کامل شد' : c.lastSync.status === 'error' ? 'خطا' : c.lastSync.status === 'stopped' ? 'متوقف شد' : c.lastSync.status === 'completed_with_warnings' ? 'کامل با هشدار' : c.lastSync.status) + '</p>' : '')
 					+ '<button type="button" data-email="' + encodeURIComponent(c.email) + '" data-user="' + encodeURIComponent(c.linkedUsername || '') + '" onclick="event.stopPropagation(); openSingleSync(this.dataset.email, this.dataset.user)" class="bw-card-btn bw-card-btn-primary" style="margin-top:.75rem"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>همگام‌سازی</button>'
 					+ '</div>';
 			}).join('');
@@ -17085,11 +17255,32 @@ window.fillPatternihaValues = function() {
 				return '<label class="flex items-center gap-2 p-2 rounded-lg bg-gray-50 dark:bg-zinc-900 text-[11px] font-bold text-gray-700 dark:text-zinc-300"><input type="checkbox" disabled class="xui-inbound-check w-4 h-4" style="accent-color:#16a34a" value="' + Number(ib.id) + '"' + checked + '><span>' + xuiEsc(ib.remark || ('اینباند ' + ib.id)) + ' <span class="text-gray-400">(' + xuiEsc(ib.protocol || '') + ' :' + Number(ib.port || 0) + ')</span></span></label>';
 			}).join('');
 		}
-		function populateXuiLocalUsers(selected) {
+		async function populateXuiLocalUsers(selected) {
 			const selEl = document.getElementById('xui-edit-local-user');
 			if (!selEl) return;
-			const users = window.allUsers || [];
-			selEl.innerHTML = users.map(function(u) { return '<option value="' + xuiEsc(u.username) + '"' + (u.username === selected ? ' selected' : '') + '>' + xuiEsc(u.username) + '</option>'; }).join('');
+			// v1.21.0: picker covers ALL pages, not just the visible page.
+			const seq = (window._xuiPickerSeq = (window._xuiPickerSeq || 0) + 1);
+			const names = new Set((window.allUsers || []).map(function(u) { return u.username; }));
+			if (selected) names.add(selected);
+			const renderPicker = function() {
+				const sorted = Array.from(names).sort();
+				selEl.innerHTML = sorted.map(function(name) { return '<option value="' + xuiEsc(name) + '"' + (name === selected ? ' selected' : '') + '>' + xuiEsc(name) + '</option>'; }).join('');
+				if (selected) selEl.value = selected;
+			};
+			renderPicker();
+			try {
+				let page = 1, totalPages = 1;
+				while (page <= totalPages && page <= 200) {
+					const res = await fetch('/api/users?page=' + page + '&pageSize=100&sort=name&stats=0');
+					const data = await res.json().catch(function() { return null; });
+					if (!data || !Array.isArray(data.users)) break;
+					data.users.forEach(function(u) { if (u && u.username) names.add(u.username); });
+					totalPages = Math.max(1, Number(data.totalPages) || 1);
+					page++;
+				}
+				if (seq === window._xuiPickerSeq) renderPicker();
+			} catch (e) {}
+			return Array.from(names).sort();
 		}
 		async function ensureXuiInbounds(force) {
 			if (!force && Array.isArray(window.xuiInbounds) && window.xuiInbounds.length) return window.xuiInbounds;
@@ -17171,9 +17362,16 @@ window.fillPatternihaValues = function() {
 			try { saved = readListUiState().tab || localStorage.getItem('blue_worker_users_source_tab') || 'local'; } catch (e) {}
 			if (saved === 'xui') setTimeout(function() { switchUsersSourceTab('xui'); }, 0);
 		})();
-	function saveSettings() {
-	toggleSettingsModal(false);
+	async function saveSettings() {
+	// v1.21.0: really save unsaved Sanaei settings; on failure keep
+	// the modal open instead of claiming success.
+	if (typeof isXuiSettingsDirty === 'function' && isXuiSettingsDirty()) {
+		const saved = await saveXuiSettings();
+		if (!saved) { showToast('❌ تنظیمات ثنایی ذخیره نشد؛ خطا را بررسی کنید.', 'error'); return false; }
+	}
+	await toggleSettingsModal(false, true);
 	showToast('✅ تنظیمات با موفقیت ذخیره شد.');
+	return true;
 }
 window.toggleUserProxyMode = function(isSocksMode) {
 	const socksContainer = document.getElementById('user-socks5-container');
@@ -17491,9 +17689,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.20.0';
+		const CURRENT_VERSION = '1.21.0';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.21.0': 'پکیج ۵ جریان‌های داشبورد و ابعاد کارت‌ها: قفل فیلدهای میرور در فرم و سرور، انتخاب کاربر اتصال از همه صفحه‌ها، صف تنظیمات سریع جدا برای هر کاربر، حفظ آی‌پی تمیز و پروتکل چندتایی و ECH سفارشی و مقادیر پنهان، تأیید ریست سریع، عملیات گروهی واقعی بین صفحه‌ها با گزارش موفق/ناموفق، تست اتصال با مقادیر ذخیره‌نشده فرم، سینک کلی کامل با هشدار و دکمه ذخیره تنظیمات واقعی؛ کارت‌های لوکال یکدست و بدون اورفلو در موبایل، تبلت و دسکتاپ',
 			'1.20.0': 'پکیج ۴ کانفیگ و سابسکریپشن: یکی‌شدن ساب متنی و YAML با ECH در هر دو، دایرکت خاموش یعنی بدون کانفیگ مستقیم، ایندکس ثابت کشورها بدون برچسب کشور حدسی، کامل‌شدن TLS و Shadowsocks، هدر مصرف دقیق، uuid قوی برای کاربرهای جدید و کپی کانفیگ کامل از روی کارت با آی‌پی تمیز و پروکسی کشورها',
 			'1.19.0': 'پکیج ۳ حجم و آینه‌ها: ریست ثنایی حجم لوکال را برمی‌گرداند و ریست لوکال دوباره غیرفعال نمی‌شود، بیس‌لاین مستقل هر لینک، ذخیره مطمئن ترافیک بدون گم‌شدن، ریست خودکار بدون زنده‌کردن کاربر دستی/منقضی، مهلت حذف آینه در برابر لیست ناقص ثنایی، ساخت و تغییرنام اتمیک و حذف اکسترنال ساب هنگام حذف کاربر لوکال',
 			'1.18.0': 'پکیج ۲ امنیت: ورود fail-closed با سشن تصادفی قابل ابطال و هش کند نمک‌دار، توکن قابل چرخش ساب/وضعیت بدون شکستن لینک‌های قدیمی، بستن XSS و CSP، allowlist تنظیمات، CSRF، بازیابی محدودشده، بستن SSRF و حذف تله DevTools و برند زئوس از وضعیت',

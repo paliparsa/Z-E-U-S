@@ -346,6 +346,24 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.21.0 audit package 5 (dashboard flows + card dimensions): managed
+mirror name/quota/expiry/start-on-first-connect are locked in the edit
+form and enforced server-side; the Sanaei attach picker lists local
+users from all pages. Quick settings queue/status/revert are per user,
+multi clean IPs, multi protocol and custom ECH survive quick edits,
+hidden rotate_time/user_proxy_ip survive full-form saves, and quick
+resets ask for confirmation. Bulk enable/disable/reset/delete really
+apply across pages (idempotent set_active) with limited concurrency
+and an honest success/failure report; failures stay selected, clear
+selection exists, and select-all is labeled current-page only. Test
+connection uses unsaved form values (blank secret = stored) without
+polluting caches; overall sync finishes as completed_with_warnings
+when errors or queued work remain; the settings save button really
+saves unsaved Sanaei settings. Local cards share one layout at
+<=1024px (mobile 1 column, tablet 2 equal columns) and fixed table
+columns on desktop: uniform dimensions, no overflow or stretch.
+Sanaei read-only rules unchanged.
+
 1.20.0 audit package 4 (configs + subscription): text and YAML
 subscriptions share one proxy-entry resolver; loc-N is the original
 user_socks5 index (stable vs the relay, direct removal never shifts
