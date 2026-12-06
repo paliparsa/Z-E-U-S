@@ -346,6 +346,14 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.16.0 persistent Sanaei client snapshot: clients are stored in
+D1 (xui_client_snapshot, display fields only, no uuid/password);
+panel refresh serves the stored snapshot immediately, background/
+manual refresh diffs by email and writes only new/changed rows,
+deletes only on a successful non-empty fetch (empty keeps snapshot).
+Sanaei tab shows last-updated time + stale badge; refresh on tab
+open only when stale >60s or manual. Sanaei read-only unchanged.
+
 1.15.0 D1/request minimization + Sanaei slow-load + tablet/mobile
 layout: 30s list refresh (paused on hidden tab, immediate on
 focus/actions/sync end), heavy stats at most every 60s, denormalized
