@@ -346,6 +346,22 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.20.0 audit package 4 (configs + subscription): text and YAML
+subscriptions share one proxy-entry resolver; loc-N is the original
+user_socks5 index (stable vs the relay, direct removal never shifts
+it) and country flags come only from stored country data (no guessed
+geo lookup). Direct off with no proxies yields no local configs in
+either format (YAML proxies: []). ECH is emitted in YAML as mihomo
+ech-opts (enable + query-server-name) for vless/trojan; fragment is
+noted as a YAML comment because clash/mihomo has no fragment option,
+while the text subscription carries it. Explicit tls=off is honored,
+Shadowsocks links carry sni/alpn/fp + fragment/ECH params, and
+Subscription-Userinfo download is clamped to the effective total.
+New users get a full crypto.randomUUID() (existing uuids unchanged).
+Copy-config from a card fetches the full user record first (clean IP +
+country proxies) and refuses to copy an incomplete config. Existing
+customer links and Sanaei read-only rules unchanged.
+
 1.19.0 audit package 3 (quota + mirrors): per-link accounting
 (schema v6 counted_bytes + missing_since; local_baseline_gb is now an
 independent per-link snapshot of local_used_gb, converted on migrate).

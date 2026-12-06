@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.19.0";
+const BLUE_WORKER_VERSION = "1.20.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -2037,7 +2037,6 @@ const Router = {
 			if (allowDirect) {
 				if (!proxyList.some(p => p === null || p === "")) proxyList.push(null);
 			} else { proxyList = proxyList.filter(p => p !== null && p !== ""); }
-			if (proxyList.length === 0) proxyList = [null];
 			function getFlag(code) {
 				if (!code || code === "UN") return "🌐";
 				if (String(code).trim().toUpperCase() === "SMART") {
@@ -3482,12 +3481,7 @@ const Router = {
 						return new Response(JSON.stringify({ error: "نام کاربری غیرمجاز است (فقط حروف، اعداد، خط تیره و آندرلاین)" }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } });
 					}
 					let finalUuid = uuid;
-					if (!finalUuid) {
-						const randomHex = Array.from(crypto.getRandomValues(new Uint8Array(6)))
-							.map((b) => b.toString(16).padStart(2, "0"))
-							.join("");
-						finalUuid = `50414e45-4c5f-5a45-5553-${randomHex}`;
-					}
+					if (!finalUuid) finalUuid = crypto.randomUUID(); // v1.20.0: full 122-bit uuid for new users (existing unchanged)
 					const parsedUsedGb = parseFloat(used_gb);
 					const finalUsedGb = !isNaN(parsedUsedGb) ? parsedUsedGb : 0;
 					const parsedLocalUsedGb = parseFloat(local_used_gb);
@@ -6691,9 +6685,12 @@ function subBlockedReason(user) {
 }
 async function subResponseHeaders(user, host, env, filename, prefetchedLinks = null) {
 	const liveUsedGb = (Number(user.used_gb) || 0) + ((GLOBAL_TRAFFIC_CACHE.get(user.username) || 0) / 1073741824);
-	const downloadBytes = Math.max(0, Math.floor(liveUsedGb * 1073741824));
+	let downloadBytes = Math.max(0, Math.floor(liveUsedGb * 1073741824));
 	let totalBytes = user.limit_gb ? Math.floor(user.limit_gb * 1073741824) : 0;
 	if (env) { try { totalBytes = await XuiService.effectiveTotalBytes(env, user, totalBytes, prefetchedLinks); } catch (_) {} }
+	// v1.20.0: download and total on the same basis; never report
+	// more downloaded than the effective total (apps show 0 left).
+	if (totalBytes > 0 && downloadBytes > totalBytes) downloadBytes = totalBytes;
 	const subTitleB64 = "base64:" + btoa(unescape(encodeURIComponent(user.username)));
 	const subWebPageUrl = "https://" + host + "/status/" + encodeURIComponent(user.username);
 	return {
@@ -6709,6 +6706,46 @@ async function subResponseHeaders(user, host, env, filename, prefetchedLinks = n
 		"profile-update-interval": "1",
 		"Content-Disposition": "inline; filename*=UTF-8''" + encodeURIComponent(filename) + "; filename=\"" + encodeURIComponent(filename) + "\"",
 	};
+}
+
+
+// v1.20.0 package 4: one proxy-entry resolver for text + YAML.
+// locIdx is the ORIGINAL index in user_socks5 so /loc-N always
+// selects the same proxy in the relay; removing direct entries
+// never shifts it. Direct off + no proxies = no local configs.
+function bwProxyEntries(user) {
+	const allowDirect = user.enable_direct !== 0;
+	let entries = [];
+	const raw = typeof user.user_socks5 === "string" ? user.user_socks5.trim() : "";
+	if (raw.startsWith("[")) {
+		try {
+			const arr = JSON.parse(raw);
+			if (Array.isArray(arr)) entries = arr.map((item, i) => {
+				const proxyStr = item && typeof item === "object" ? String(item.proxy || "") : String(item || "");
+				const country = item && typeof item === "object" ? String(item.country || "") : "";
+				return proxyStr ? { proxyStr, country, locIdx: i } : { proxyStr: "", country: "", locIdx: null };
+			});
+		} catch (_) { entries = [{ proxyStr: raw, country: "", locIdx: 0 }]; }
+	} else if (raw) entries = [{ proxyStr: raw, country: "", locIdx: 0 }];
+	else if (user.user_proxy_ip) entries = [{ proxyStr: String(user.user_proxy_ip), country: "", locIdx: 0 }];
+	if (allowDirect) {
+		if (!entries.some((e) => e.locIdx === null)) entries.push({ proxyStr: "", country: "", locIdx: null });
+	} else entries = entries.filter((e) => e.locIdx !== null);
+	return entries;
+}
+function bwFlagEmoji(country) {
+	const cc = String(country || "").trim().toUpperCase();
+	if (!/^[A-Z]{2}$/.test(cc) || cc === "UN") return "🌐";
+	try { return String.fromCodePoint(...cc.split("").map((c) => 127397 + c.charCodeAt(0))); } catch (_) { return "🌐"; }
+}
+function bwIsTls(user, portStr) {
+	const t = String(user.tls === undefined || user.tls === null ? "" : user.tls).trim().toLowerCase();
+	if (t === "off" || t === "0" || t === "none" || t === "false") return false;
+	return TLS_PORTS.has(String(portStr));
+}
+function bwEchQueryName(echItem) {
+	const first = String(echItem || "").split("+")[0].trim();
+	return /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(first) ? first : "";
 }
 
 const SubscriptionService = {
@@ -6760,85 +6797,10 @@ const SubscriptionService = {
 		const infoRemark = "📊 remaining | \u200E" + remVol + " | \u200E" + remTime + " | \u200E" + remReq;
 		links.push("vl" + "e" + "ss://" + user.uuid + "@0.0.0.0:1?encryption=none&security=none&type=ws&host=" + host + "&path=" + dynPath + "#" + encodeURIComponent(infoRemark));
 		const rawPath = "/stream/" + ((user.uuid || "").split("-")[4] || "default");
-		let proxyList = [];
-		try {
-			if (user.user_socks5 && user.user_socks5.trim().startsWith("[")) {
-				proxyList = JSON.parse(user.user_socks5);
-			} else if (user.user_socks5 || user.user_proxy_ip) {
-				proxyList = [user.user_socks5 || user.user_proxy_ip];
-			} else {
-				proxyList = [null];
-			}
-		} catch (e) {
-			proxyList = [user.user_socks5 || user.user_proxy_ip];
-		}
-		if (!Array.isArray(proxyList) || proxyList.length === 0) proxyList = [];
-		const allowDirect = user.enable_direct !== 0;
-		if (allowDirect) {
-			let hasDirect = proxyList.some(p => p === null || p === "");
-			if (!hasDirect) proxyList.push(null);
-		} else {
-			proxyList = proxyList.filter(p => p !== null && p !== "");
-		}
-		if (proxyList.length === 0) proxyList = [null];
-		let resolvedProxies = [];
-		for (let locIdx = 0; locIdx < proxyList.length; locIdx++) {
-			let proxyItem = proxyList[locIdx];
-			let proxyStr = typeof proxyItem === "object" && proxyItem !== null ? proxyItem.proxy : proxyItem;
-			let countryCode = typeof proxyItem === "object" && proxyItem !== null ? proxyItem.country : (!proxyStr ? (user.user_proxy_iata || "") : "");
-			if ((!countryCode || countryCode === "UN") && proxyStr) {
-				try {
-					const payload = new TextEncoder().encode("GET /json/?fields=countryCode HTTP/1.1\r\nHost: ip-api.com\r\nConnection: close\r\n\r\n");
-					const s = await connectProxy(proxyStr, "ip-api.com", 80, payload);
-					const reader = s.readable.getReader();
-					let resStr = "";
-					const dec = new TextDecoder();
-					const timeoutId = setTimeout(() => {
-						try { s.close(); } catch (e) { }
-					}, 2000);
-					try {
-						while (true) {
-							const res = await reader.read();
-							if (res.done || !res.value) break;
-							resStr += dec.decode(res.value, { stream: true });
-							if (resStr.includes("countryCode")) break;
-						}
-					} finally {
-						clearTimeout(timeoutId);
-						try { s.close(); } catch (e) { }
-					}
-					const jsonMatch = resStr.match(/\{[^}]*"countryCode"\s*:\s*"([^"]+)"[^}]*\}/);
-					if (jsonMatch && jsonMatch[1]) countryCode = jsonMatch[1];
-				} catch (e) { }
-				if (!countryCode || countryCode === "UN") {
-					let ip = "";
-					let cleanProxy = proxyStr.replace(/^(socks4|socks5|socks|http|https):\/\//i, "");
-					let remain = cleanProxy;
-					if (remain.includes("@")) remain = remain.substring(remain.lastIndexOf("@") + 1);
-					if (remain.startsWith("[")) {
-						ip = remain.substring(1, remain.indexOf("]"));
-					} else {
-						const lastColon = remain.lastIndexOf(":");
-						if (lastColon !== -1 && remain.indexOf(":") === lastColon) ip = remain.substring(0, lastColon);
-						else ip = remain;
-					}
-					if (ip) {
-						try {
-							const geoRes = await fetch(`http://ip-api.com/json/${ip}?fields=countryCode`);
-							const geoData = await geoRes.json();
-							if (geoData && geoData.countryCode) countryCode = geoData.countryCode;
-						} catch (e) { }
-					}
-				}
-			}
-			let flagEmoji = "🌐";
-			if (countryCode && countryCode !== "UN" && /^[A-Z]{2}$/i.test(countryCode)) {
-				const codePoints = countryCode.toUpperCase().split("").map((char) => 127397 + char.charCodeAt(0));
-				try { flagEmoji = String.fromCodePoint(...codePoints); } catch (e) { }
-			}
-			const currentDynPath = encodeURIComponent(rawPath + (proxyItem !== null && proxyItem !== "" ? `/loc-${locIdx}` : ""));
-			resolvedProxies.push({ flagEmoji, currentDynPath });
-		}
+		const resolvedProxies = bwProxyEntries(user).map((e) => ({
+			flagEmoji: bwFlagEmoji(e.country),
+			currentDynPath: encodeURIComponent(rawPath + (e.locIdx !== null ? "/loc-" + e.locIdx : "")),
+		}));
 		const connType = String(user.connection_type || "vless").toLowerCase();
 		const enableVless = connType.includes("vless") || connType === "vl" + "e" + "ss" || (!connType.includes("trojan") && !connType.includes("shadowsocks"));
 		const enableTrojan = connType.includes("trojan");
@@ -6851,12 +6813,13 @@ const SubscriptionService = {
 			let safeIp = ip.includes(":") && !ip.startsWith("[") ? `[${ip}]` : ip;
 			ports.forEach((portStr) => {
 				resolvedProxies.forEach((proxy) => {
-					const isTlsPort = TLS_PORTS.has(portStr);
+					const isTlsPort = bwIsTls(user, portStr);
 					const tlsVal = isTlsPort ? "tls" : "none";
 					let echList = user.ech ? user.ech.split(',').map(e => e.trim()).filter(e => e) : [""];
 					if (echList.length === 0) echList = [""];
 					let protoCounts = { UDP: 0, TCP: 0, DOH: 0, UNK: 0 };
-					echList.forEach((echItem) => {
+					echList.forEach((echItem, echIdx) => {
+						if (!isTlsPort && echIdx > 0) return;
 						let userFrag = "";
 						if (user.frag_len && user.frag_int) userFrag += "&fragment=" + encodeURIComponent(user.frag_len + "," + user.frag_int + (isTlsPort ? ",tlshello" : ""));
 						if (user.advanced_frag) userFrag += "&fm=" + encodeURIComponent(user.advanced_frag);
@@ -6886,7 +6849,8 @@ const SubscriptionService = {
 							const methodPass = btoa("aes-256-gcm:" + user.uuid);
 							let pluginOpts = "v2ray-plugin;mode=websocket;mux=0;host=" + host + ";path=" + decodeURIComponent(proxy.currentDynPath) + (isTlsPort ? ";tls" : "");
 							let pluginStr = encodeURIComponent(pluginOpts);
-							links.push("ss://" + methodPass + "@" + safeIp + ":" + portStr + "/?plugin=" + pluginStr + "#" + encodeURIComponent(ssRemark));
+							const ssTls = isTlsPort ? "&sni=" + host + "&alpn=http%2F1.1&fp=" + fp : "";
+							links.push("ss://" + methodPass + "@" + safeIp + ":" + portStr + "/?plugin=" + pluginStr + ssTls + userFrag + "#" + encodeURIComponent(ssRemark));
 						}
 					});
 				});
@@ -6910,92 +6874,17 @@ const SubscriptionService = {
 		let ports = String(user.port || "443").split(",").map((p) => p.trim()).filter((p) => /^\d+$/.test(p));
 		if (ports.length === 0) ports = ["443"];
 		const rawPath = "/stream/" + ((user.uuid || "").split("-")[4] || "default");
-		let proxyList = [];
-		try {
-			if (user.user_socks5 && user.user_socks5.trim().startsWith("[")) {
-				proxyList = JSON.parse(user.user_socks5);
-			} else if (user.user_socks5 || user.user_proxy_ip) {
-				proxyList = [user.user_socks5 || user.user_proxy_ip];
-			} else {
-				proxyList = [null];
-			}
-		} catch (e) {
-			proxyList = [user.user_socks5 || user.user_proxy_ip];
-		}
-		if (!Array.isArray(proxyList) || proxyList.length === 0) proxyList = [];
-		const allowDirect = user.enable_direct !== 0;
-		if (allowDirect) {
-			let hasDirect = proxyList.some(p => p === null || p === "");
-			if (!hasDirect) proxyList.push(null);
-		} else {
-			proxyList = proxyList.filter(p => p !== null && p !== "");
-		}
-		if (proxyList.length === 0) proxyList = [null];
-		let resolvedProxies = [];
-		for (let locIdx = 0; locIdx < proxyList.length; locIdx++) {
-			let proxyItem = proxyList[locIdx];
-			let proxyStr = typeof proxyItem === "object" && proxyItem !== null ? proxyItem.proxy : proxyItem;
-			let countryCode = typeof proxyItem === "object" && proxyItem !== null ? proxyItem.country : (!proxyStr ? (user.user_proxy_iata || "") : "");
-			if ((!countryCode || countryCode === "UN") && proxyStr) {
-				try {
-					const payload = new TextEncoder().encode("GET /json/?fields=countryCode HTTP/1.1\r\nHost: ip-api.com\r\nConnection: close\r\n\r\n");
-					const s = await connectProxy(proxyStr, "ip-api.com", 80, payload);
-					const reader = s.readable.getReader();
-					let resStr = "";
-					const dec = new TextDecoder();
-					const timeoutId = setTimeout(() => {
-						try { s.close(); } catch (e) { }
-					}, 2000);
-					try {
-						while (true) {
-							const res = await reader.read();
-							if (res.done || !res.value) break;
-							resStr += dec.decode(res.value, { stream: true });
-							if (resStr.includes("countryCode")) break;
-						}
-					} finally {
-						clearTimeout(timeoutId);
-						try { s.close(); } catch (e) { }
-					}
-					const jsonMatch = resStr.match(/\{[^}]*"countryCode"\s*:\s*"([^"]+)"[^}]*\}/);
-					if (jsonMatch && jsonMatch[1]) countryCode = jsonMatch[1];
-				} catch (e) { }
-				if (!countryCode || countryCode === "UN") {
-					let ip = "";
-					let cleanProxy = proxyStr.replace(/^(socks4|socks5|socks|http|https):\/\//i, "");
-					let remain = cleanProxy;
-					if (remain.includes("@")) remain = remain.substring(remain.lastIndexOf("@") + 1);
-					if (remain.startsWith("[")) {
-						ip = remain.substring(1, remain.indexOf("]"));
-					} else {
-						const lastColon = remain.lastIndexOf(":");
-						if (lastColon !== -1 && remain.indexOf(":") === lastColon) ip = remain.substring(0, lastColon);
-						else ip = remain;
-					}
-					if (ip) {
-						try {
-							const geoRes = await fetch(`http://ip-api.com/json/${ip}?fields=countryCode`);
-							const geoData = await geoRes.json();
-							if (geoData && geoData.countryCode) countryCode = geoData.countryCode;
-						} catch (e) { }
-					}
-				}
-			}
-			let flagEmoji = "🌐";
-			if (countryCode && countryCode !== "UN" && countryCode.length === 2) {
-				const codePoints = countryCode.toUpperCase().split("").map((char) => 127397 + char.charCodeAt(0));
-				try { flagEmoji = String.fromCodePoint(...codePoints); } catch (e) { }
-			} else if (proxyStr) {
-				flagEmoji = "🌍";
-			}
-			const currentDynPath = rawPath + (proxyItem !== null && proxyItem !== "" ? "/loc-" + locIdx : "");
-			resolvedProxies.push({ flagEmoji, currentDynPath });
-		}
+		const resolvedProxies = bwProxyEntries(user).map((e) => ({
+			flagEmoji: bwFlagEmoji(e.country),
+			currentDynPath: rawPath + (e.locIdx !== null ? "/loc-" + e.locIdx : ""),
+		}));
 		const connType = String(user.connection_type || "vless").toLowerCase();
 		const enableVless = connType.includes("vless") || connType === "vless" || (!connType.includes("trojan") && !connType.includes("shadowsocks"));
 		const enableTrojan = connType.includes("trojan");
 		const enableSS = connType.includes("shadowsocks");
 		const yamlFp = (!user.fingerprint || user.fingerprint === "unsafe") ? "chrome" : user.fingerprint;
+		const echList = user.ech ? user.ech.split(",").map((e) => e.trim()).filter((e) => e) : [""];
+		const fragComment = (user.frag_len && user.frag_int) ? "  # fragment: " + user.frag_len + "," + user.frag_int + ",tlshello (clash/mihomo has no fragment; text subscription carries it)\n" : "";
 		let yamlProxies = [];
 		let proxyNames = [];
 		let nameCounter = {};
@@ -7008,7 +6897,11 @@ const SubscriptionService = {
 			let yamlIp = ip.includes(":") ? JSON.stringify(ip) : ip;
 			ports.forEach((portStr) => {
 				resolvedProxies.forEach((proxy) => {
-					const isTlsPort = TLS_PORTS.has(portStr);
+					const isTlsPort = bwIsTls(user, portStr);
+					echList.forEach((echItem, echIdx) => {
+					if (!isTlsPort && echIdx > 0) return;
+					const echName = bwEchQueryName(echItem);
+					const echOpts = (isTlsPort && echItem) ? "    ech-opts:\n      enable: true\n" + (echName ? "      query-server-name: " + JSON.stringify(echName) + "\n" : "") : "";
 					let baseName = proxy.flagEmoji + " | " + user.username;
 					if (enableVless) {
 						nameCounter[baseName] = (nameCounter[baseName] || 0) + 1;
@@ -7026,7 +6919,7 @@ const SubscriptionService = {
 							"      headers:\n" +
 							"        Host: " + JSON.stringify(host) + "\n";
 						if (isTlsPort) {
-							pObj += "    tls: true\n    servername: " + JSON.stringify(host) + "\n    alpn:\n      - http/1.1\n    client-fingerprint: " + yamlFp + "\n    skip-cert-verify: false\n";
+							pObj += "    tls: true\n    servername: " + JSON.stringify(host) + "\n    alpn:\n      - http/1.1\n    client-fingerprint: " + yamlFp + "\n    skip-cert-verify: false\n" + echOpts;
 						}
 						yamlProxies.push(pObj);
 					}
@@ -7046,11 +6939,11 @@ const SubscriptionService = {
 							"      headers:\n" +
 							"        Host: " + JSON.stringify(host) + "\n";
 						if (isTlsPort) {
-							pObj += "    skip-cert-verify: false\n    sni: " + JSON.stringify(host) + "\n    alpn:\n      - http/1.1\n    client-fingerprint: " + yamlFp + "\n";
+							pObj += "    skip-cert-verify: false\n    sni: " + JSON.stringify(host) + "\n    alpn:\n      - http/1.1\n    client-fingerprint: " + yamlFp + "\n" + echOpts;
 						}
 						yamlProxies.push(pObj);
 					}
-					if (enableSS) {
+					if (enableSS && echIdx === 0) {
 						nameCounter[baseName] = (nameCounter[baseName] || 0) + 1;
 						let uniqueName = baseName + " " + nameCounter[baseName];
 						proxyNames.push(uniqueName);
@@ -7071,6 +6964,7 @@ const SubscriptionService = {
 						}
 						yamlProxies.push(pObj);
 					}
+					});
 				});
 			});
 		});
@@ -7109,7 +7003,7 @@ const SubscriptionService = {
 			"      - \"+.telegram.org\"\n\n";
 		if (env) { try { const clashProxies = await XuiService.getClashProxies(env, user, host, 2500, subCtx); for (const p of clashProxies) { let nm = p.name; if (proxyNames.includes(nm)) nm = nm + "-xui"; proxyNames.push(nm); yamlProxies.push((nm === p.name ? p.text : p.text.replace(/name:\s*"?[^"\n,}]+"?/, 'name: "' + nm + '"')) + "\n"); } } catch (_) {} }
 			const quotedProxyNames = proxyNames.map((n) => "      - " + JSON.stringify(n) + "\n").join("");
-		yamlStr += "proxies:\n" + yamlProxies.join("") + "\n";
+		yamlStr += yamlProxies.length ? "proxies:\n" + fragComment + yamlProxies.join("") + "\n" : "proxies: []\n";
 		yamlStr += "proxy-groups:\n" +
 			"  - name: PROXY\n" +
 			"    type: select\n" +
@@ -8034,7 +7928,7 @@ async function handlevIees(env, storedData = null, ctx = null, request = null) {
 				}
 				const task = (async () => {
 					let s = null;
-					let socks5 = getSelectedUserProxy(user?.user_socks5, request);
+					let socks5 = getSelectedUserProxy(user?.user_socks5, request) || ((request && /\/loc-0(\D|$)/.test(new URL(request.url).pathname)) ? (user?.user_proxy_ip || "") : "");
 					const panelHost = request ? new URL(request.url).hostname : null;
 					let loopBypassProxies = [];
 					if (!socks5 && panelHost && (addr === panelHost || addr.endsWith('.workers.dev') || addr.endsWith('.pages.dev'))) {
@@ -9793,39 +9687,27 @@ const COMMON_SHARED_FUNCS_JS = `
 			const infoRemark = "📊 remaining | \u200E" + remVol + " | \u200E" + remTime + " | \u200E" + remReq;
 links.push('vle' + 'ss://' + (user.uuid || '') + '@0.0.0.0:1?encryption=none&security=none&type=ws&host=' + host + '&path=' + dynPath + '#' + encodeURIComponent(infoRemark));
 			const rawPath = "/stream/" + (user.uuid ? user.uuid.split("-")[4] : "default");
-			let proxyList = [];
+			let proxyEntries = [];
 			try {
 				if (user.user_socks5 && user.user_socks5.trim().startsWith("[")) {
-					proxyList = JSON.parse(user.user_socks5);
+					proxyEntries = JSON.parse(user.user_socks5).map(function(item, i) {
+						const ps = item && typeof item === "object" ? String(item.proxy || "") : String(item || "");
+						return ps ? { proxyStr: ps, country: (item && typeof item === "object" ? item.country || "" : ""), locIdx: i } : { proxyStr: "", country: "", locIdx: null };
+					});
 				} else if (user.user_socks5 || user.user_proxy_ip) {
-					proxyList = [user.user_socks5 || user.user_proxy_ip];
-				} else { proxyList = [null]; }
-			} catch (e) {
-				proxyList = [user.user_socks5 || user.user_proxy_ip];
-			}
-			if (!Array.isArray(proxyList) || proxyList.length === 0) proxyList = [];
-			const allowDirect = user.enable_direct !== 0;
-			if (allowDirect) {
-				let hasDirect = proxyList.some(function(p) { return p === null || p === ""; });
-				if (!hasDirect) proxyList.push(null);
-			} else {
-				proxyList = proxyList.filter(function(p) { return p !== null && p !== ""; });
-			}
-			if (proxyList.length === 0) proxyList = [null];
+					proxyEntries = [{ proxyStr: String(user.user_socks5 || user.user_proxy_ip), country: "", locIdx: 0 }];
+				}
+			} catch (e) { proxyEntries = []; }
+			if (user.enable_direct !== 0) {
+				if (!proxyEntries.some(function(e) { return e.locIdx === null; })) proxyEntries.push({ proxyStr: "", country: "", locIdx: null });
+			} else proxyEntries = proxyEntries.filter(function(e) { return e.locIdx !== null; });
 			let proxyFlagCache = {};
 			try { proxyFlagCache = JSON.parse(localStorage.getItem('proxy_flag_cache_v2') || '{}'); } catch(e) {}
-			let resolvedProxies = [];
-			for (let locIdx = 0; locIdx < proxyList.length; locIdx++) {
-				let proxyItem = proxyList[locIdx];
-				let proxyStr = typeof proxyItem === "object" && proxyItem !== null ? proxyItem.proxy : proxyItem;
-				let countryCode = typeof proxyItem === "object" && proxyItem !== null ? proxyItem.country : (!proxyStr ? (user.user_proxy_iata || "") : "");
+			let resolvedProxies = proxyEntries.map(function(e) {
 				let flagEmoji = "🌐";
-				if (countryCode && typeof getFlagEmojiText === 'function') {
-					flagEmoji = getFlagEmojiText(countryCode);
-				} else if (proxyStr && proxyFlagCache[proxyStr] && typeof getFlagEmojiText === 'function') { flagEmoji = getFlagEmojiText(proxyFlagCache[proxyStr]); }
-				const currentDynPath = encodeURIComponent(rawPath + ((proxyItem !== null && proxyItem !== "") ? "/loc-" + locIdx : ""));
-				resolvedProxies.push({ flagEmoji, currentDynPath });
-			}
+				if (e.country && typeof getFlagEmojiText === 'function') flagEmoji = getFlagEmojiText(e.country);
+				return { flagEmoji: flagEmoji, currentDynPath: encodeURIComponent(rawPath + (e.locIdx !== null ? "/loc-" + e.locIdx : "")) };
+			});
 			const userConnType = String(user.connection_type || 'vless').toLowerCase();
 			const enableVless = userConnType.includes('vless') || userConnType === 'vl' + 'e' + 'ss' || (!userConnType.includes('trojan') && !userConnType.includes('shadowsocks'));
 			const enableTrojan = userConnType.includes('trojan');
@@ -9838,12 +9720,13 @@ links.push('vle' + 'ss://' + (user.uuid || '') + '@0.0.0.0:1?encryption=none&sec
 				let safeIp = ip.includes(":") && !ip.startsWith("[") ? '[' + ip + ']' : ip;
 				ports.forEach((portStr) => {
 					resolvedProxies.forEach((proxy) => {
-						const isTlsPort = ["443", "2053", "2083", "2087", "2096", "8443"].includes(portStr);
+						const isTlsPort = ["443", "2053", "2083", "2087", "2096", "8443"].includes(portStr) && !["off","0","none","false"].includes(String(user.tls == null ? "" : user.tls).trim().toLowerCase());
 						const tlsVal = isTlsPort ? "tls" : "none";
 						let echList = user.ech ? user.ech.split(',').map(function(e){return e.trim();}).filter(function(e){return e;}) : [""];
 						if (echList.length === 0) echList = [""];
 						let protoCounts = { UDP: 0, TCP: 0, DOH: 0, UNK: 0 };
-						echList.forEach((echItem) => {
+						echList.forEach((echItem, echIdx) => {
+							if (!isTlsPort && echIdx > 0) return;
 							let userFrag = "";
 							if (user.frag_len && user.frag_int) userFrag += "&fragment=" + encodeURIComponent(user.frag_len + "," + user.frag_int + (isTlsPort ? ",tlshello" : ""));
 							if (user.advanced_frag) userFrag += "&fm=" + encodeURIComponent(user.advanced_frag);
@@ -9872,8 +9755,9 @@ links.push('vle' + 'ss://' + (user.uuid || '') + '@0.0.0.0:1?encryption=none&sec
 								const ssRemark = proxy.flagEmoji + " | " + user.username + echSuffix;
 								const methodPass = btoa("aes-256-gcm:" + (user.uuid || ''));
 								let pluginOpts = "v2ray-plugin;mode=websocket;mux=0;host=" + host + ";path=" + decodeURIComponent(proxy.currentDynPath) + (isTlsPort ? ";tls" : "");
-								let pluginStr = encodeURIComponent(pluginOpts);
-								links.push("ss://" + methodPass + "@" + safeIp + ":" + portStr + "/?plugin=" + pluginStr + "#" + encodeURIComponent(ssRemark));
+							let pluginStr = encodeURIComponent(pluginOpts);
+								const ssTls = isTlsPort ? "&sni=" + host + "&alpn=http%2F1.1&fp=" + fp : "";
+								links.push("ss://" + methodPass + "@" + safeIp + ":" + portStr + "/?plugin=" + pluginStr + ssTls + userFrag + "#" + encodeURIComponent(ssRemark));
 							}
 						});
 					});
@@ -14980,7 +14864,6 @@ async function executeRocketCreate() {
 					} else {
 						proxyListConfig = proxyListConfig.filter(function(p) { return p !== null && p !== ""; });
 					}
-					if (proxyListConfig.length === 0) proxyListConfig = [null];
 					let numProxies = (user.proxy_count !== undefined && user.proxy_count !== null) ? Math.max(user.proxy_count, allowDirectConfig ? 1 : 0) : proxyListConfig.length;
 					let numIps = user.ips_count ? user.ips_count : (user.ips ? user.ips.split('\\n').filter(function(ip) { return ip.trim().length > 0; }).length : 1);
 					if (numIps === 0) numIps = 1;
@@ -16364,9 +16247,23 @@ function downloadBlueWorkerSource() {
 			document.body.removeChild(tempInput);
 			window.open(link, '_blank');
 		}
-		function copyConfig(encodedUsername) {
+		async function copyConfig(encodedUsername) {
 			const username = decodeURIComponent(encodedUsername);
-			const link = getvIeesLink(username);
+			// v1.20.0: card rows are slim (no ips/user_socks5); fetch the
+			// full record so the copied config has clean IP + proxies.
+			let fullUser = null;
+			try {
+				const _res = await fetch('/api/users/' + encodeURIComponent(username));
+				const _data = await _res.json().catch(() => null);
+				if (!_res.ok || !_data || !_data.user || !Object.prototype.hasOwnProperty.call(_data.user, 'ips') || !Object.prototype.hasOwnProperty.call(_data.user, 'user_socks5')) throw new Error('full-record');
+				fullUser = _data.user;
+				const _idx = (window.allUsers || []).findIndex(u => u.username === username);
+				if (_idx >= 0) window.allUsers[_idx] = { ...window.allUsers[_idx], ...fullUser };
+			} catch (e) {
+				alert('❌ دریافت اطلاعات کامل کاربر ناموفق بود؛ کانفیگ ناقص کپی نشد. دوباره تلاش کنید.');
+				return;
+			}
+			const link = getvIeesLink(fullUser);
 			if (!link) return;
 			copyTextToClipboard(link, '✅ کـانفـیگ با موفقیت کپی شد!', 'خطا در کپی کردن کـانفـیگ!');
 		}
@@ -17594,9 +17491,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.19.0';
+		const CURRENT_VERSION = '1.20.0';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.20.0': 'پکیج ۴ کانفیگ و سابسکریپشن: یکی‌شدن ساب متنی و YAML با ECH در هر دو، دایرکت خاموش یعنی بدون کانفیگ مستقیم، ایندکس ثابت کشورها بدون برچسب کشور حدسی، کامل‌شدن TLS و Shadowsocks، هدر مصرف دقیق، uuid قوی برای کاربرهای جدید و کپی کانفیگ کامل از روی کارت با آی‌پی تمیز و پروکسی کشورها',
 			'1.19.0': 'پکیج ۳ حجم و آینه‌ها: ریست ثنایی حجم لوکال را برمی‌گرداند و ریست لوکال دوباره غیرفعال نمی‌شود، بیس‌لاین مستقل هر لینک، ذخیره مطمئن ترافیک بدون گم‌شدن، ریست خودکار بدون زنده‌کردن کاربر دستی/منقضی، مهلت حذف آینه در برابر لیست ناقص ثنایی، ساخت و تغییرنام اتمیک و حذف اکسترنال ساب هنگام حذف کاربر لوکال',
 			'1.18.0': 'پکیج ۲ امنیت: ورود fail-closed با سشن تصادفی قابل ابطال و هش کند نمک‌دار، توکن قابل چرخش ساب/وضعیت بدون شکستن لینک‌های قدیمی، بستن XSS و CSP، allowlist تنظیمات، CSRF، بازیابی محدودشده، بستن SSRF و حذف تله DevTools و برند زئوس از وضعیت',
 			'1.17.1': 'فیکس محاسبه حجم ثنایی: مصرف قبلی کلاینت هنگام وصل‌کردن دستی هم روی کارت و حجم کل می‌نشیند و ردیف‌های قدیمی اصلاح می‌شوند؛ ذخیره تغییر دیگر منتظر ثنایی نمی‌ماند و آپدیت ساب در پس‌زمینه انجام می‌شود',
