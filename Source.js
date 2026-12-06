@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.21.0";
+const BLUE_WORKER_VERSION = "1.22.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -9,7 +9,65 @@ const GLOBAL_WRITE_LOCK = new Map();
 const DNS_CACHE = new Map();
 const DNS_INFLIGHT = new Map();
 const REPO_FILE_CACHE = new Map();
+// v1.22.0: one timeout helper for every remaining external fetch, plus
+// small isolate caches with stale fallback (a down upstream must never
+// hang a request or blank previously good data).
+async function bwFetchTimeout(url, options = {}, timeoutMs = 8000) {
+	const ctrl = new AbortController();
+	const t = setTimeout(() => ctrl.abort(), Math.max(250, timeoutMs));
+	const ext = options && options.signal;
+	const onAbort = () => { try { ctrl.abort(); } catch (_) {} };
+	if (ext) { if (ext.aborted) onAbort(); else if (typeof ext.addEventListener === "function") ext.addEventListener("abort", onAbort, { once: true }); }
+	try { return await fetch(url, { ...options, signal: ctrl.signal }); }
+	finally { clearTimeout(t); if (ext && typeof ext.removeEventListener === "function") ext.removeEventListener("abort", onAbort); }
+}
+const BW_EXTERNAL_TEXT_CACHE = new Map();
+async function bwCachedExternalText(key, url, ttlMs, options = {}) {
+	const now = Date.now();
+	const cached = BW_EXTERNAL_TEXT_CACHE.get(key);
+	if (cached && now - cached.at < ttlMs) return cached.text;
+	try {
+		const res = await bwFetchTimeout(url, options, 8000);
+		if (res.ok) {
+			const text = await res.text();
+			if (BW_EXTERNAL_TEXT_CACHE.size > 64) BW_EXTERNAL_TEXT_CACHE.delete(BW_EXTERNAL_TEXT_CACHE.keys().next().value);
+			BW_EXTERNAL_TEXT_CACHE.set(key, { text, at: now });
+			return text;
+		}
+	} catch (_) {}
+	return cached ? cached.text : null;
+}
+const BW_IP_COUNTRY_CACHE = new Map();
+async function bwIpCountry(ip) {
+	const key = String(ip || "").trim();
+	if (!key) return "";
+	const cached = BW_IP_COUNTRY_CACHE.get(key);
+	if (cached && Date.now() - cached.at < 86400000) return cached.cc;
+	try {
+		const res = await bwFetchTimeout("http://ip-api.com/json/" + encodeURIComponent(key) + "?fields=countryCode", {}, 3000);
+		const data = await res.json().catch(() => null);
+		const cc = data && data.countryCode ? String(data.countryCode) : "";
+		if (cc) {
+			if (BW_IP_COUNTRY_CACHE.size > 512) BW_IP_COUNTRY_CACHE.delete(BW_IP_COUNTRY_CACHE.keys().next().value);
+			BW_IP_COUNTRY_CACHE.set(key, { cc, at: Date.now() });
+		}
+		return cc || (cached ? cached.cc : "");
+	} catch (_) { return cached ? cached.cc : ""; }
+}
+let BW_THEME_GFX_CACHE = { at: 0, gfxSetting: "false", themeSetting: "light" };
+async function bwThemeGfx(env) {
+	if (Date.now() - BW_THEME_GFX_CACHE.at < 45000) return BW_THEME_GFX_CACHE;
+	try {
+		const rows = (await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('gfx_enabled','panel_theme')").all()).results || [];
+		const m = {};
+		for (const r of rows) m[r.key] = r.value;
+		BW_THEME_GFX_CACHE = { at: Date.now(), gfxSetting: m.gfx_enabled === "1" ? "true" : "false", themeSetting: m.panel_theme === "dark" ? "dark" : "light" };
+	} catch (_) { BW_THEME_GFX_CACHE = { ...BW_THEME_GFX_CACHE, at: Date.now() }; }
+	return BW_THEME_GFX_CACHE;
+}
+function bwInvalidateThemeGfx() { BW_THEME_GFX_CACHE.at = 0; }
 let APP_RELEASES_CACHE = { data: null, timestamp: 0 };
+let APP_RELEASES_LAST_ATTEMPT = 0;
 const APP_RELEASES_CONFIG = [
 	{
 		repo: "patterniha/PattNG",
@@ -86,7 +144,7 @@ async function fetchStoreAppVersions() {
 	const iosTask = (async () => {
 		try {
 			const ids = STORE_APPS_CONFIG.ios.map(a => a.trackId).join(",");
-			const res = await fetch(`https://itunes.apple.com/lookup?id=${ids}&country=us`, { headers });
+			const res = await bwFetchTimeout(`https://itunes.apple.com/lookup?id=${ids}&country=us`, { headers }, 6000);
 			if (res.ok) {
 				const data = await res.json();
 				for (const item of data?.results || []) {
@@ -102,7 +160,7 @@ async function fetchStoreAppVersions() {
 		if (missingIos.length > 0) {
 			await Promise.allSettled(missingIos.map(async (cfg) => {
 				try {
-					const res = await fetch(`https://apps.apple.com/us/app/id${cfg.trackId}`, { headers });
+					const res = await bwFetchTimeout(`https://apps.apple.com/us/app/id${cfg.trackId}`, { headers }, 6000);
 					if (!res.ok) return;
 					const html = await res.text();
 					const match = html.match(/"versionDisplay"\s*:\s*"([^"]+)"/) || html.match(/"softwareVersion"\s*:\s*"([^"]+)"/) || html.match(/Version\s+(\d+\.\d+(?:\.\d+)*)/i);
@@ -116,7 +174,7 @@ async function fetchStoreAppVersions() {
 	})();
 	const androidTasks = STORE_APPS_CONFIG.android.map(async (cfg) => {
 		try {
-			const res = await fetch(`https://play.google.com/store/apps/details?id=${cfg.pkg}&hl=en&gl=US`, { headers });
+			const res = await bwFetchTimeout(`https://play.google.com/store/apps/details?id=${cfg.pkg}&hl=en&gl=US`, { headers }, 6000);
 			if (!res.ok) return;
 			const html = await res.text();
 			const match = html.match(/\[\[\["(\d+\.\d+(?:\.\d+)*(?:-[a-zA-Z0-9._]+)?)"\]\]/);
@@ -133,7 +191,7 @@ async function fetchRepoLatestAssets(repoCfg) {
 	const results = {};
 	const headers = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" };
 	try {
-		const atomRes = await fetch(`https://github.com/${repoCfg.repo}/releases.atom`, { headers });
+		const atomRes = await bwFetchTimeout(`https://github.com/${repoCfg.repo}/releases.atom`, { headers }, 6000);
 		if (!atomRes.ok) return results;
 		const atomText = await atomRes.text();
 		const tags = [];
@@ -146,7 +204,7 @@ async function fetchRepoLatestAssets(repoCfg) {
 		for (const tag of tags) {
 			const pending = repoCfg.targets.filter(t => !results[t.id]);
 			if (pending.length === 0) break;
-			const assetsRes = await fetch(`https://github.com/${repoCfg.repo}/releases/expanded_assets/${encodeURIComponent(tag)}`, { headers });
+			const assetsRes = await bwFetchTimeout(`https://github.com/${repoCfg.repo}/releases/expanded_assets/${encodeURIComponent(tag)}`, { headers }, 6000);
 			if (!assetsRes.ok) continue;
 			const assetsHtml = await assetsRes.text();
 			const urls = [];
@@ -173,10 +231,13 @@ async function getLatestAppReleases(ctx) {
 	if (APP_RELEASES_CACHE.data && (now - APP_RELEASES_CACHE.timestamp < 21600000)) {
 		return APP_RELEASES_CACHE.data;
 	}
-	const cache = caches.default;
+	// v1.22.0: a failed refresh backs off 5 minutes and stale data wins.
+	if (now - APP_RELEASES_LAST_ATTEMPT < 300000) return APP_RELEASES_CACHE.data || {};
+	APP_RELEASES_LAST_ATTEMPT = now;
+	const cache = (typeof caches !== "undefined" && caches.default) || null;
 	const cacheReq = new Request("https://internal.blue-worker/app-releases-v4");
 	try {
-		const cachedRes = await cache.match(cacheReq);
+		const cachedRes = cache ? await cache.match(cacheReq) : null;
 		if (cachedRes) {
 			const cachedData = await cachedRes.json();
 			APP_RELEASES_CACHE = { data: cachedData, timestamp: now };
@@ -194,12 +255,15 @@ async function getLatestAppReleases(ctx) {
 		}
 	}
 	Object.assign(merged, storeVersions);
+	if (Object.keys(merged).length === 0 && APP_RELEASES_CACHE.data) return APP_RELEASES_CACHE.data;
 	if (Object.keys(merged).length > 0) {
 		APP_RELEASES_CACHE = { data: merged, timestamp: now };
-		const putTask = cache.put(cacheReq, new Response(JSON.stringify(merged), {
-			headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=21600" }
-		})).catch(() => { });
-		if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(putTask);
+		if (cache) {
+			const putTask = cache.put(cacheReq, new Response(JSON.stringify(merged), {
+				headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=21600" }
+			})).catch(() => { });
+			if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(putTask);
+		}
 	}
 	return merged;
 }
@@ -498,9 +562,8 @@ async function replaceBrokenProxy(username, env, oldProxy) {
 					if (remain.includes("@")) remain = remain.substring(remain.lastIndexOf("@") + 1);
 					if (remain.startsWith("[")) remain = remain.substring(1, remain.indexOf("]"));
 					else if (remain.includes(":")) remain = remain.substring(0, remain.lastIndexOf(":"));
-					const geoRes = await fetch(`http://ip-api.com/json/${remain}?fields=countryCode`);
-					const geoData = await geoRes.json();
-					if (geoData && geoData.countryCode) countryCode = geoData.countryCode;
+					const ccGeo = await bwIpCountry(remain);
+					if (ccGeo) countryCode = ccGeo;
 				} catch (e) { }
 			}
 		}
@@ -1687,7 +1750,7 @@ async function handleTelegramProxyApi(request, url, env, ctx) {
 		const token = String(body.cf_token || "").trim();
 		if (!token) return new Response(JSON.stringify({ error: "توکن کلودفلر خالی است" }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } });
 		try {
-			const cfRes = await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", { headers: { Authorization: "Bearer " + token } });
+			const cfRes = await bwFetchTimeout("https://api.cloudflare.com/client/v4/user/tokens/verify", { headers: { Authorization: "Bearer " + token } });
 			const cfData = await cfRes.json();
 			if (!cfRes.ok || !cfData.success) throw new Error("توکن کلودفلر نامعتبر است");
 			await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('cf_token', ?)").bind(token).run();
@@ -1747,14 +1810,7 @@ export default {
 			if (url.pathname.startsWith("/api/")) { return await Router.handleApi(request, url, env, ctx); }
 			if (url.pathname === "/panel" || url.pathname === "/login") { return await Router.handlePanel(request, env); }
 			if (url.pathname.startsWith("/status/")) { return await Router.handleUserStatus(request, url, env); }
-			let gfxSetting = 'false';
-			let themeSetting = 'light';
-			try {
-				const gfxRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'gfx_enabled'").first();
-				if (gfxRow && gfxRow.value === '1') gfxSetting = 'true';
-				const themeRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'panel_theme'").first();
-				if (themeRow && themeRow.value === 'dark') themeSetting = 'dark';
-			} catch (e) { }
+			const { gfxSetting, themeSetting } = await bwThemeGfx(env);
 			return new Response(HTML_TEMPLATES.nginx.replace(/\/\*\{\{GFX_SETTING\}\}\*\//g, gfxSetting).replace(/\/\*\{\{THEME_SETTING\}\}\*\//g, themeSetting), { headers: bwSecurityHeaders({ "Content-Type": "text/html; charset=utf-8" }) });
 		} catch (err) {
 			let msg = err.message || "";
@@ -1765,6 +1821,7 @@ export default {
 		}
 	},
 	async scheduled(event, env, ctx) {
+		let sync = null;
 		try {
 			if (!env.DB) return;
 			await DbService.ensureSchema(env.DB);
@@ -1773,28 +1830,49 @@ export default {
 			// and shared by new-client detection + queue drain.
 			// v1.19.0: flush + auto-reset run IN the cron invocation
 			// (awaited), not best-effort waitUntil that may be cut.
-			try { await flushExpiredTraffic(env); } catch (e) { }
-			try { await checkAutoResets(env, ctx); } catch (e) { }
+			// v1.22.0: stage errors are recorded (throttled), not swallowed.
+			try { await flushExpiredTraffic(env); } catch (e) { await XuiService.recordCronError(env, "flush", e, sync); }
+			try { await checkAutoResets(env, ctx); } catch (e) { await XuiService.recordCronError(env, "auto_reset", e, sync); }
 			const externalBudget = XuiService.newSubrequestBudget(9);
 			const cfg = await XuiService.getConfig(env, true);
-			const sync = await XuiService.getSyncSettings(env);
+			sync = await XuiService.getSyncSettings(env);
 			// v1.17.0: ONE clients/list per cron, shared by new-client
 			// detection and the per-minute usage check below.
+			// v1.22.0: after repeated failures the fetch backs off briefly;
+			// usage still checks every minute while Sanaei answers.
 			let cronClients = null, cronFetchFailed = false;
-			if (XuiService.isConfigured(cfg)) {
-				try { cronClients = await XuiService.listClients(env, true, 0, { cfg, skipInbounds: true, timeout: 15000, retries: 0 }); }
-				catch (e) { cronFetchFailed = true; }
+			const cronBackoff = XuiService.isConfigured(cfg) && (Number(sync.cronNextTryAt) || 0) > Date.now();
+			if (XuiService.isConfigured(cfg) && !cronBackoff) {
+				try {
+					cronClients = await XuiService.listClients(env, true, 0, { cfg, skipInbounds: true, timeout: 15000, retries: 0, noStaleCache: true });
+					await XuiService.noteCronFetchResult(env, sync, true);
+				} catch (e) {
+					cronFetchFailed = true;
+					await XuiService.noteCronFetchResult(env, sync, false, e);
+				}
 			}
 			// v1.17.1: usage FIRST. It used to run after new-client
 			// detection + external-queue drain; with a slow Sanaei those
 			// could eat the whole cron invocation and the per-minute
 			// usage check never ran, so card volume stayed stale.
-			if (!cronFetchFailed) await XuiService.syncUsageCron(env, { cfg, sync, clients: cronClients });
-			await XuiService.detectNewClients(env, { source: "cron", externalBudget, cfg, sync, clients: cronClients });
+			if (!cronFetchFailed && !cronBackoff) {
+				try { await XuiService.syncUsageCron(env, { cfg, sync, clients: cronClients }); }
+				catch (e) { await XuiService.recordCronError(env, "usage", e, sync); }
+			}
+			// Failed/backed-off fetch: pass an empty list so detection does
+			// not fetch Sanaei a second time in the same minute.
+			try {
+				const det = await XuiService.detectNewClients(env, { source: "cron", externalBudget, cfg, sync, clients: cronClients || [] });
+				if (det && det.errors > 0) await XuiService.recordCronError(env, "new_client", new Error(det.errors + " error(s)"), sync);
+			} catch (e) { await XuiService.recordCronError(env, "new_client", e, sync); }
 			// v1.12.2: gradually drain the persistent external-sub queue
 			// (max 3 clients / shared 9-subrequest budget per cron).
-			await XuiService.drainExternalQueue(env, { source: "cron", maxClients: 3, budget: externalBudget, cfg, sync });
-		} catch (e) { }
+			// Skipped while Sanaei fetch is failing/backed off.
+			if (!cronFetchFailed && !cronBackoff) {
+				try { await XuiService.drainExternalQueue(env, { source: "cron", maxClients: 3, budget: externalBudget, cfg, sync }); }
+				catch (e) { await XuiService.recordCronError(env, "external_queue", e, sync); }
+			}
+		} catch (e) { try { await XuiService.recordCronError(env, "cron", e, sync); } catch (_) {} }
 	},
 };
 /*
@@ -1925,13 +2003,11 @@ const Router = {
 			const links = await XuiService.getLinks(env, user.username).catch(() => []);
 			const cfg = links.length ? await XuiService.getConfig(env).catch(() => null) : null;
 			const subCtx = { links, cfg };
-			// v1.12.1: never let a slow Sanaei sync delay the sub load;
-			// usage sync is best-effort within a short cap, local configs
-			// are served immediately after it either way.
-			const syncedUser = await Promise.race([
-				XuiService.syncUser(env, user, false, null, links, { cfg }).catch(() => user),
-				new Promise((res) => setTimeout(() => res(user), 1500)),
-			]);
+			// v1.22.0: sub reads DB only. Usage is owned by the per-minute
+			// cron (and manual sync); a slow/down Sanaei never delays or
+			// writes on this GET. Linked configs still merge below with
+			// their own short cap + stale cache.
+			const syncedUser = user;
 			if (isYamlPath) return await SubscriptionService.generateYaml(syncedUser, host, env, subCtx);
 			return await SubscriptionService.generateText(syncedUser, host, env, subCtx);
 		} catch (err) {
@@ -1941,14 +2017,7 @@ const Router = {
 	async handlePanel(request, env) {
 		const hasPassword = await DbService.getPanelPassword(env.DB);
 		if (hasPassword === undefined) return new Response("Service temporarily unavailable", { status: 503, headers: bwSecurityHeaders({ "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }) });
-		let gfxSetting = 'false';
-		let themeSetting = 'light';
-		try {
-			const gfxRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'gfx_enabled'").first();
-			if (gfxRow && gfxRow.value === '1') gfxSetting = 'true';
-			const themeRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'panel_theme'").first();
-			if (themeRow && themeRow.value === 'dark') themeSetting = 'dark';
-		} catch (e) { }
+		const { gfxSetting, themeSetting } = await bwThemeGfx(env);
 		if (!hasPassword) {
 			return new Response(HTML_TEMPLATES.setup.replace(/\/\*\{\{GFX_SETTING\}\}\*\//g, gfxSetting).replace(/\/\*\{\{THEME_SETTING\}\}\*\//g, themeSetting), { headers: bwSecurityHeaders({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }) });
 		}
@@ -1977,7 +2046,7 @@ const Router = {
 			}
 			const links = await XuiService.getLinks(env, user.username).catch(() => []);
 			const cfg = links.length ? await XuiService.getConfig(env).catch(() => null) : null;
-			const syncedUser = await XuiService.syncUser(env, user, false, null, links, { cfg });
+			const syncedUser = user; // v1.22.0: status reads DB only, no Sanaei wait
 			const subResponse = await SubscriptionService.generateText(syncedUser, url.hostname, env, { links, cfg });
 			const subBase64 = await subResponse.text();
 			let plainLinks = "";
@@ -2067,14 +2136,7 @@ const Router = {
 		}, 50);
 		</script>`;
 			const finalHtml = html + "\n<!-- HIDDEN_CONFIGS -->\n<div style='display:none; white-space:pre-wrap;'>\n" + bwEscapeHtml(plainLinks) + "\n</div>\n" + overrideFlagScript;
-			let gfxSetting = 'false';
-			let themeSetting = 'light';
-			try {
-				const gfxRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'gfx_enabled'").first();
-				if (gfxRow && gfxRow.value === '1') gfxSetting = 'true';
-				const themeRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'panel_theme'").first();
-				if (themeRow && themeRow.value === 'dark') themeSetting = 'dark';
-			} catch (e) { }
+			const { gfxSetting, themeSetting } = await bwThemeGfx(env);
 			const replacedHtml = finalHtml.replace(/\/\*\{\{GFX_SETTING\}\}\*\//g, gfxSetting).replace(/\/\*\{\{THEME_SETTING\}\}\*\//g, themeSetting);
 			try {
 				const ua = (request.headers.get("User-Agent") || "").toLowerCase();
@@ -2174,7 +2236,7 @@ const Router = {
 				return new Response(JSON.stringify({ error: "Token is required" }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" }, });
 			}
 			try {
-				const cfRes = await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", {
+				const cfRes = await bwFetchTimeout("https://api.cloudflare.com/client/v4/user/tokens/verify", {
 					headers: { Authorization: "Bearer " + api_token },
 				});
 				const cfData = await cfRes.json();
@@ -2186,13 +2248,13 @@ const Router = {
 				if (host.endsWith(".pages.dev")) {
 					const hostParts = host.split(".");
 					const projectName = env.WORKER_NAME || (hostParts.length >= 3 ? hostParts[hostParts.length - 3] : hostParts[0]);
-					const accountsRes = await fetch("https://api.cloudflare.com/client/v4/accounts", {
+					const accountsRes = await bwFetchTimeout("https://api.cloudflare.com/client/v4/accounts", {
 						headers: { Authorization: "Bearer " + api_token },
 					});
 					const accountsData = await accountsRes.json().catch(() => ({}));
 					if (accountsData.success && accountsData.result) {
 						for (const acc of accountsData.result) {
-							const pagesRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${acc.id}/pages/projects/${projectName}`, {
+							const pagesRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${acc.id}/pages/projects/${projectName}`, {
 								headers: { Authorization: "Bearer " + api_token },
 							});
 							const pagesData = await pagesRes.json().catch(() => ({}));
@@ -2202,13 +2264,13 @@ const Router = {
 				} else if (host.endsWith(".workers.dev")) {
 					const parts = host.split(".");
 					const targetSubdomain = parts[parts.length - 3];
-					const accountsRes = await fetch("https://api.cloudflare.com/client/v4/accounts", {
+					const accountsRes = await bwFetchTimeout("https://api.cloudflare.com/client/v4/accounts", {
 						headers: { Authorization: "Bearer " + api_token },
 					});
 					const accountsData = await accountsRes.json();
 					if (accountsData.success && accountsData.result) {
 						for (const acc of accountsData.result) {
-							const subRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${acc.id}/workers/subdomain`, {
+							const subRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${acc.id}/workers/subdomain`, {
 								headers: { Authorization: "Bearer " + api_token },
 							});
 							const subData = await subRes.json();
@@ -2216,7 +2278,7 @@ const Router = {
 						}
 					}
 				} else {
-					const zonesRes = await fetch("https://api.cloudflare.com/client/v4/zones", {
+					const zonesRes = await bwFetchTimeout("https://api.cloudflare.com/client/v4/zones", {
 						headers: { Authorization: "Bearer " + api_token },
 					});
 					const zonesData = await zonesRes.json();
@@ -2332,7 +2394,7 @@ const Router = {
 			return new Response(JSON.stringify(releases), {
 				headers: {
 					"Content-Type": "application/json; charset=utf-8",
-					"Cache-Control": "no-store"
+					"Cache-Control": "public, max-age=3600"
 				}
 			});
 		}
@@ -2341,25 +2403,13 @@ const Router = {
 			const country = (url.searchParams.get("country") || "").toUpperCase();
 			if ((action && action !== "countries") || (country && !/^[A-Z]{2}$/.test(country))) return new Response("Bad Request", { status: 400 });
 			if (action === "countries") {
-				try {
-					const mRes = await fetch("https://raw.githubusercontent.com/aradava/proxy-atlas/refs/heads/main/results/manifest.json", {
-						headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }
-					});
-					if (mRes.ok) {
-						return new Response(await mRes.text(), { headers: { "Content-Type": "application/json; charset=utf-8" } });
-					}
-				} catch (e) { }
+				const manifest = await bwCachedExternalText("proxy-atlas-manifest", "https://raw.githubusercontent.com/aradava/proxy-atlas/refs/heads/main/results/manifest.json", 3600000, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" } });
+				if (manifest) return new Response(manifest, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
 				return new Response(JSON.stringify({ countries: {} }), { headers: { "Content-Type": "application/json; charset=utf-8" } });
 			}
 			if (country) {
-				try {
-					const pRes = await fetch(`https://raw.githubusercontent.com/aradava/proxy-atlas/refs/heads/main/results/countries/${country}/all.txt`, {
-						headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }
-					});
-					if (pRes.ok) {
-						return new Response(await pRes.text(), { headers: { "Content-Type": "text/plain; charset=utf-8" } });
-					}
-				} catch (e) { }
+				const list = await bwCachedExternalText("proxy-atlas-" + country, "https://raw.githubusercontent.com/aradava/proxy-atlas/refs/heads/main/results/countries/" + country + "/all.txt", 3600000, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" } });
+				if (list) return new Response(list, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
 				return new Response("", { status: 404 });
 			}
 			return new Response("Bad Request", { status: 400 });
@@ -2378,7 +2428,7 @@ const Router = {
 				let token = body.token || env.CF_API_TOKEN || (dbTokenRow ? dbTokenRow.value : null);
 				if (!token) return new Response(JSON.stringify({ error: "TOKEN_MISSING" }), { status: 400, headers: { "Content-Type": "application/json" } });
 				try {
-					const cfRes = await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", {
+					const cfRes = await bwFetchTimeout("https://api.cloudflare.com/client/v4/user/tokens/verify", {
 						headers: { Authorization: "Bearer " + token },
 					});
 					const cfData = await cfRes.json();
@@ -2436,7 +2486,7 @@ const Router = {
 					"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) BlueWorkerPanel/1.0",
 				};
 				if (!currentAccountId) {
-					const accRes = await fetch("https://api.cloudflare.com/client/v4/accounts", { headers: cfHeaders });
+					const accRes = await bwFetchTimeout("https://api.cloudflare.com/client/v4/accounts", { headers: cfHeaders });
 					if (!accRes.ok) throw new Error("کلودفلر درخواست اکانت را رد کرد (وضعیت: " + accRes.status + ")");
 					const accData = await accRes.json().catch(() => ({}));
 					if (!accData.success || !accData.result || accData.result.length === 0) throw new Error("توکن نامعتبر است یا اکانتی یافت نشد.");
@@ -2463,20 +2513,20 @@ const Router = {
 				const deployPagesUpdate = async () => {
 					let targetProject = scriptName;
 					try {
-						const getProj = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${targetProject}`, { headers: cfHeaders });
+						const getProj = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${targetProject}`, { headers: cfHeaders });
 						const projData = await getProj.json().catch(() => ({}));
 						if (projData.success && projData.result?.deployment_configs) {
 							const configs = projData.result.deployment_configs;
 							const prod = configs.production || {};
 							prod.compatibility_flags = ["nodejs_compat", "allow_eval_during_startup"];
 							configs.production = prod;
-							await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${targetProject}`, {
+							await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${targetProject}`, {
 								method: "PATCH",
 								headers: { ...cfHeaders, "Content-Type": "application/json" },
 								body: JSON.stringify({ deployment_configs: configs })
 							});
 						} else if (!projData.success) {
-							const listRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects`, { headers: cfHeaders });
+							const listRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects`, { headers: cfHeaders });
 							const listData = await listRes.json().catch(() => ({}));
 							if (listData.success && Array.isArray(listData.result) && listData.result.length > 0) {
 								const match = listData.result.find(p => p.name === targetProject || (url.hostname && url.hostname.includes(p.name))) || listData.result[0];
@@ -2486,7 +2536,7 @@ const Router = {
 									const prod = configs.production || {};
 									prod.compatibility_flags = ["nodejs_compat", "allow_eval_during_startup"];
 									configs.production = prod;
-									await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${targetProject}`, {
+									await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${targetProject}`, {
 										method: "PATCH",
 										headers: { ...cfHeaders, "Content-Type": "application/json" },
 										body: JSON.stringify({ deployment_configs: configs })
@@ -2500,7 +2550,7 @@ const Router = {
 					formData.append("_routes.json", JSON.stringify({ version: 1, include: ["/*"], exclude: [] }));
 					formData.append("_worker.js", new Blob([newCode], { type: "application/javascript" }), "_worker.js");
 					formData.append("branch", "main");
-					const deployRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${targetProject}/deployments`, {
+					const deployRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${targetProject}/deployments`, {
 						method: "POST",
 						headers: { Authorization: "Bearer " + currentToken },
 						body: formData
@@ -2517,7 +2567,7 @@ const Router = {
 					return new Response(JSON.stringify({ success: true }), { headers: { "Content-Type": "application/json" } });
 				};
 				if (isPages) { return await deployPagesUpdate(); }
-				const bindingsRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/scripts/${scriptName}/bindings`, {
+				const bindingsRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/scripts/${scriptName}/bindings`, {
 					headers: cfHeaders,
 				});
 				if (!bindingsRes.ok) {
@@ -2541,7 +2591,7 @@ const Router = {
 				newBindings.push({ type: "secret_text", name: "CF_ACCOUNT_ID", text: currentAccountId });
 				let currentPlacement = null;
 				try {
-					const serviceRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/services/${scriptName}`, { headers: cfHeaders });
+					const serviceRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/services/${scriptName}`, { headers: cfHeaders });
 					if (serviceRes.ok) {
 						const serviceData = await serviceRes.json().catch(() => ({}));
 						const p = serviceData?.result?.default_environment?.script?.placement;
@@ -2581,7 +2631,7 @@ const Router = {
 				const formData = new FormData();
 				formData.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }), "metadata.json");
 				formData.append(randomModName, new Blob([newCode], { type: "application/javascript+module" }), randomModName);
-				const deployRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/scripts/${scriptName}`, {
+				const deployRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/scripts/${scriptName}`, {
 					method: "PUT",
 					headers: cfHeaders,
 					body: formData,
@@ -2609,7 +2659,7 @@ const Router = {
 			try {
 				const cfHeaders = { Authorization: "Bearer " + currentToken, "User-Agent": "Mozilla/5.0" };
 				if (!currentAccountId) {
-					const accRes = await fetch("https://api.cloudflare.com/client/v4/accounts", { headers: cfHeaders });
+					const accRes = await bwFetchTimeout("https://api.cloudflare.com/client/v4/accounts", { headers: cfHeaders });
 					const accData = await accRes.json().catch(() => ({}));
 					if (!accData.success || !accData.result || accData.result.length === 0) throw new Error("توکن نامعتبر است.");
 					currentAccountId = accData.result[0].id;
@@ -2638,7 +2688,7 @@ const Router = {
 					let currentConfigs = {};
 					let projectFound = false;
 					try {
-						const getProjRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${projectName}`, { headers: cfHeaders });
+						const getProjRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${projectName}`, { headers: cfHeaders });
 						const getProjData = await getProjRes.json().catch(() => ({}));
 						if (getProjData.success && getProjData.result) {
 							projectFound = true;
@@ -2647,7 +2697,7 @@ const Router = {
 					} catch (e) { }
 					if (!projectFound) {
 						try {
-							const listRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects`, { headers: cfHeaders });
+							const listRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects`, { headers: cfHeaders });
 							const listData = await listRes.json().catch(() => ({}));
 							if (listData.success && Array.isArray(listData.result) && listData.result.length > 0) {
 								const match = listData.result.find(p => p.name === projectName || (url.hostname && url.hostname.includes(p.name))) || listData.result[0];
@@ -2659,7 +2709,7 @@ const Router = {
 							}
 						} catch (e) { }
 					}
-					let patchRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${projectName}`, {
+					let patchRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${projectName}`, {
 						method: "PATCH",
 						headers: { ...cfHeaders, "Content-Type": "application/json" },
 						body: JSON.stringify({
@@ -2676,7 +2726,7 @@ const Router = {
 						const prevConfig = currentConfigs.preview || {};
 						prevConfig.placement = placementConfig;
 						currentConfigs.preview = prevConfig;
-						patchRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${projectName}`, {
+						patchRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${projectName}`, {
 							method: "PATCH",
 							headers: { ...cfHeaders, "Content-Type": "application/json" },
 							body: JSON.stringify({
@@ -2695,11 +2745,11 @@ const Router = {
 					}
 					try {
 						let redeployed = false;
-						const projInfoRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${projectName}`, { headers: cfHeaders });
+						const projInfoRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${projectName}`, { headers: cfHeaders });
 						const projInfoData = await projInfoRes.json().catch(() => ({}));
 						const latestDepId = projInfoData?.result?.canonical_deployment?.id || projInfoData?.result?.latest_deployment?.id;
 						if (latestDepId) {
-							const retryRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${projectName}/deployments/${latestDepId}/retry`, {
+							const retryRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${projectName}/deployments/${latestDepId}/retry`, {
 								method: "POST",
 								headers: cfHeaders
 							});
@@ -2717,7 +2767,7 @@ const Router = {
 								redeployForm.append("_routes.json", JSON.stringify({ version: 1, include: ["/*"], exclude: [] }));
 								redeployForm.append("_worker.js", new Blob([obfSrc], { type: "application/javascript" }), "_worker.js");
 								redeployForm.append("branch", "main");
-								await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${projectName}/deployments`, {
+								await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${projectName}/deployments`, {
 									method: "POST",
 									headers: { Authorization: "Bearer " + currentToken },
 									body: redeployForm
@@ -2730,7 +2780,7 @@ const Router = {
 					return new Response(JSON.stringify({ success: true, placement: targetRegion }), { headers: { "Content-Type": "application/json" } });
 				};
 				if (isPages) { return await handlePagesPlacement(); }
-				const contentRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/scripts/${scriptName}`, {
+				const contentRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/scripts/${scriptName}`, {
 					method: 'GET',
 					headers: cfHeaders
 				});
@@ -2741,7 +2791,7 @@ const Router = {
 					}
 					throw new Error("خطا در دریافت سورس فعلی ورکر: " + errText.substring(0, 150));
 				}
-				const bindingsRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/scripts/${scriptName}/bindings`, { headers: cfHeaders });
+				const bindingsRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/scripts/${scriptName}/bindings`, { headers: cfHeaders });
 				const bindingsData = await bindingsRes.json().catch(() => ({}));
 				const newBindings = [];
 				for (const b of bindingsData.result || []) {
@@ -2787,7 +2837,7 @@ const Router = {
 					metadata.placement = { region: targetRegion };
 				}
 				newFormData.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }), "metadata.json");
-				const deployRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/scripts/${scriptName}`, {
+				const deployRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/scripts/${scriptName}`, {
 					method: "PUT",
 					headers: cfHeaders,
 					body: newFormData,
@@ -2827,7 +2877,7 @@ const Router = {
 				}
 				const cfHeaders = { Authorization: "Bearer " + currentToken, "User-Agent": "Mozilla/5.0" };
 				if (!currentAccountId) {
-					const accRes = await fetch("https://api.cloudflare.com/client/v4/accounts", { headers: cfHeaders });
+					const accRes = await bwFetchTimeout("https://api.cloudflare.com/client/v4/accounts", { headers: cfHeaders });
 					const accData = await accRes.json().catch(() => ({}));
 					if (!accData.success || !accData.result || accData.result.length === 0) {
 						return new Response(JSON.stringify({ error: "INVALID_TOKEN" }), { status: 400, headers: { "Content-Type": "application/json" } });
@@ -2846,7 +2896,7 @@ const Router = {
 				const scriptName = getCleanScriptName();
 				let placement = "smart";
 				if (isPages) {
-					const pagesRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${scriptName}`, {
+					const pagesRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${scriptName}`, {
 						headers: cfHeaders
 					});
 					if (pagesRes.ok) {
@@ -2867,7 +2917,7 @@ const Router = {
 						}
 					}
 				} else {
-					const serviceRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/services/${scriptName}`, {
+					const serviceRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/services/${scriptName}`, {
 						method: 'GET',
 						headers: cfHeaders
 					});
@@ -2887,7 +2937,7 @@ const Router = {
 							}
 						}
 					} else {
-						const settingsRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/scripts/${scriptName}/settings`, {
+						const settingsRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/workers/scripts/${scriptName}/settings`, {
 							method: 'GET',
 							headers: cfHeaders
 						});
@@ -2902,7 +2952,7 @@ const Router = {
 							}
 						} else {
 							try {
-								const pagesRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${scriptName}`, {
+								const pagesRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${scriptName}`, {
 									headers: cfHeaders
 								});
 								if (pagesRes.ok) {
@@ -2965,6 +3015,7 @@ const Router = {
 					if (!BULK_ALLOW[k] || !BULK_ALLOW[k].includes(String(v))) return new Response(JSON.stringify({ success: false, error: "تنظیم مجاز نیست: " + k }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } });
 				}
 				for (const [k, v] of entries) await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(k, String(v)).run();
+				bwInvalidateThemeGfx();
 				return new Response(JSON.stringify({ success: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 			}
 		}
@@ -3109,7 +3160,8 @@ const Router = {
 				const ping = Date.now() - startTime;
 				if (!skip_country && country === "UN" && (exitIp || ip)) {
 					try {
-						const geoRes = await fetch(`http://ip-api.com/json/${exitIp || ip}?fields=countryCode`);
+						const geoCc = await bwIpCountry(exitIp || ip);
+					const geoRes = { json: async () => ({ countryCode: geoCc }) };
 						const geoData = await geoRes.json();
 						if (geoData && geoData.countryCode) country = geoData.countryCode.toUpperCase();
 					} catch (e) { }
@@ -3779,7 +3831,7 @@ const XUI_CACHE = { clients: null, clientsAt: 0, inbounds: null, inboundsAt: 0, 
 // connection, manual sync/reconcile, cron).
 const XUI_SETTINGS_CACHE = { map: null, at: 0, ttlMs: 45000 };
 function invalidateXuiSettingsCache() { XUI_SETTINGS_CACHE.map = null; XUI_SETTINGS_CACHE.at = 0; }
-const XUI_ALL_SETTING_KEYS = ["xui_panel_url","xui_api_token","xui_username","xui_password","xui_sub_url","xui_auto_provision","xui_external_sub","xui_countries_count","xui_countries_all_migrated","xui_public_host","xui_last_sync_at","xui_last_sync_status","xui_external_sub_unsupported_until","xui_clean_ip","xui_clean_ips","xui_last_check_at","xui_last_usage_check_at","xui_last_new_client","xui_last_new_at","xui_known_clients","xui_known_baseline_v111","xui_reconcile_cursor","xui_external_fallback_v154","xui_external_reverify_v161"];
+const XUI_ALL_SETTING_KEYS = ["xui_panel_url","xui_api_token","xui_username","xui_password","xui_sub_url","xui_auto_provision","xui_external_sub","xui_countries_count","xui_countries_all_migrated","xui_public_host","xui_last_sync_at","xui_last_sync_status","xui_external_sub_unsupported_until","xui_clean_ip","xui_clean_ips","xui_last_check_at","xui_last_usage_check_at","xui_last_new_client","xui_last_new_at","xui_known_clients","xui_known_baseline_v111","xui_reconcile_cursor","xui_external_fallback_v154","xui_external_reverify_v161","xui_cron_fail_count","xui_cron_next_try_at","xui_cron_last_error","xui_cron_last_error_at"];
 // v1.11.1: in-flight sync job runners in THIS isolate, so the stop
 // endpoint can abort their Sanaei fetches immediately. Cross-isolate
 // runners notice stop_requested via a short DB poll in runSyncJob.
@@ -4001,7 +4053,10 @@ const XuiService = {
         } catch (e) {
             if (isSyncStopped(e, opts.signal)) throw syncStoppedError();
             if (!/-> HTTP/.test(String((e && e.message) || e))) {
-                if (XUI_CACHE.clients && XUI_CACHE.clients.length) return XUI_CACHE.clients;
+                // v1.22.0: cron passes noStaleCache so a real Sanaei
+                // outage is visible to backoff/stale tracking instead of
+                // being masked by the warm in-isolate cache.
+                if (!opts.noStaleCache && XUI_CACHE.clients && XUI_CACHE.clients.length) return XUI_CACHE.clients;
                 throw new Error(this.friendlyError(e));
             }
             clients = null;
@@ -4277,6 +4332,22 @@ const XuiService = {
                 counts.checked++;
                 if (xuiNum(client.up) !== xuiNum(row.last_up) || xuiNum(client.down) !== xuiNum(row.last_down))
                     changedSnapshot.push({ email: client.email, up: xuiNum(client.up), down: xuiNum(client.down) });
+                // v1.22.0: only users with an actual change are processed.
+                // Unchanged links skip syncUser entirely (no per-user work
+                // every minute); quota-state edges still count as changed.
+                const rowChanged =
+                    xuiNum(client.up) !== xuiNum(row.last_up) || xuiNum(client.down) !== xuiNum(row.last_down)
+                    || Number(row.last_up) < 0 || Number(row.last_down) < 0
+                    || xuiNum(client.total) !== xuiNum(row.client_total_bytes)
+                    || (xuiNum(client.up) + xuiNum(client.down)) !== xuiNum(row.client_used_bytes)
+                    || String(client.subId || "") !== String(row.sub_id || "")
+                    || ((client.inboundIds && client.inboundIds.length) ? JSON.stringify(client.inboundIds) : (row.inbound_ids || "[]")) !== (row.inbound_ids || "[]")
+                    || Number(row.missing_since) > 0
+                    || (row.local_baseline_gb !== null && row.local_baseline_gb !== undefined && Number(row.local_baseline_gb) > (Number(row.local_used_gb) || 0) + 1e-9)
+                    || Number(row.xui_quota_disabled) === 1
+                    || (Number(row.is_active) !== 0 && row.limit_gb && (Number(row.used_gb) || 0) >= Number(row.limit_gb))
+                    || (Number(row.is_active) !== 0 && xuiNum(client.total) > 0 && this.countedBytes(row) + this.localDeltaBytes(row, row.local_used_gb) >= xuiNum(client.total));
+                if (!rowChanged) continue;
                 if (!usersByName.has(row.username)) usersByName.set(row.username, {
                     username: row.username, used_gb: row.used_gb, lifetime_used_gb: row.lifetime_used_gb,
                     local_used_gb: row.local_used_gb, xui_used_gb: row.xui_used_gb, limit_gb: row.limit_gb, expiry_days: row.expiry_days,
@@ -4286,6 +4357,7 @@ const XuiService = {
                 if (!linksByUser.has(row.username)) linksByUser.set(row.username, []);
                 linksByUser.get(row.username).push(row);
             }
+            counts.changedUsers = linksByUser.size;
             for (const [username, links] of linksByUser) {
                 const user = usersByName.get(username);
                 const before = Number(user.used_gb) || 0;
@@ -4296,13 +4368,18 @@ const XuiService = {
             // Keep the Sanaei-tab snapshot usage fresh for changed
             // clients only, without touching updated_at (snapshot age
             // still drives the tab's background full refresh).
-            for (const ch of changedSnapshot) {
-                try { await env.DB.prepare("UPDATE xui_client_snapshot SET up = ?, down = ? WHERE email = ? AND panel_base = ?").bind(ch.up, ch.down, ch.email, cfg.base).run(); } catch (_) {}
+            if (changedSnapshot.length) {
+                // v1.22.0: one DB.batch for all changed snapshot rows.
+                try {
+                    const stmts = changedSnapshot.map((ch) => env.DB.prepare("UPDATE xui_client_snapshot SET up = ?, down = ? WHERE email = ? AND panel_base = ?").bind(ch.up, ch.down, ch.email, cfg.base));
+                    if (typeof env.DB.batch === "function") await env.DB.batch(stmts);
+                    else for (const st of stmts) await st.run();
+                } catch (_) {}
             }
             if (Date.now() - (Number(sync.lastUsageCheckAt) || 0) >= 300000)
                 await this.setSetting(env, "xui_last_usage_check_at", Date.now());
             return counts;
-        } catch (_) { return counts; }
+        } catch (e) { throw e; }
     },
     parseLinkList(obj) {
         const one = (x) => typeof x === "string" ? x : (x && typeof x === "object" ? (x.link || x.url || x.value || x.href || "") : "");
@@ -4393,6 +4470,8 @@ const XuiService = {
         }
         if (!links.length && client) links = this.buildShareLinks(cfg, client);
         if (links.length) XUI_CACHE.links.set(cacheKey, { links, at: Date.now() });
+        // v1.22.0: stale cached links beat an empty sub on Sanaei outage.
+        else if (cached && cached.links && cached.links.length) return cached.links;
         return links;
     },
     async getSubscriptionLinks(env, user, host = "", capMs = 2500, ctx = null) {
@@ -4435,6 +4514,9 @@ const XuiService = {
     },
     async getClashProxies(env, user, host = "", capMs = 2500, ctx = null) {
         const deadlineAt = Date.now() + capMs;
+        const clashCacheKey = "clash:" + user.username;
+        const clashCached = XUI_CACHE.links.get(clashCacheKey);
+        if (clashCached && Date.now() - clashCached.at < 60000) return clashCached.links;
         try {
             const links = (ctx && Array.isArray(ctx.links)) ? ctx.links : await this.getLinks(env, user.username);
             if (!links.length) return [];
@@ -4454,6 +4536,8 @@ const XuiService = {
                     if (r.ok) out.push(...this.parseClashProxies(await r.text()).filter((p) => !(host && p.text.includes(host))));
                 } catch (_) {}
             }
+            if (out.length) XUI_CACHE.links.set(clashCacheKey, { links: out, at: Date.now() });
+            else if (clashCached && clashCached.links && clashCached.links.length) return clashCached.links;
             return out;
         } catch (_) { return []; }
     },
@@ -4518,7 +4602,7 @@ const XuiService = {
     async getSyncSettings(env, force = false) {
         // countries: 0/empty = curated 12-country default; -1 = ALL
         // available countries; positive = explicit numeric limit.
-        const out = { autoProvision: true, externalSub: true, countries: 0, publicHost: "", lastSyncAt: 0, lastSyncStatus: "", externalUnsupportedUntil: 0, cleanIp: "", cleanIps: [], reconcileCursor: "", externalFallbackV154: false, externalReverifyV161: false, lastCheckAt: 0, lastUsageCheckAt: 0, lastNewClient: "", lastNewAt: 0, knownClients: null, knownBaseline: false };
+        const out = { autoProvision: true, externalSub: true, countries: 0, publicHost: "", lastSyncAt: 0, lastSyncStatus: "", externalUnsupportedUntil: 0, cleanIp: "", cleanIps: [], reconcileCursor: "", externalFallbackV154: false, externalReverifyV161: false, lastCheckAt: 0, lastUsageCheckAt: 0, lastNewClient: "", lastNewAt: 0, knownClients: null, knownBaseline: false, cronFailCount: 0, cronNextTryAt: 0, cronLastError: "", cronLastErrorAt: 0 };
         try {
             const settingsMap = await this.getSettingsMap(env, force);
             let rawCountries = null, countriesMigrated = false;
@@ -4542,6 +4626,10 @@ const XuiService = {
                 if (r.key === "xui_reconcile_cursor") out.reconcileCursor = String(r.value || "");
                 if (r.key === "xui_external_fallback_v154") out.externalFallbackV154 = r.value === "1";
                 if (r.key === "xui_external_reverify_v161") out.externalReverifyV161 = r.value === "1";
+                if (r.key === "xui_cron_fail_count") out.cronFailCount = parseInt(r.value) || 0;
+                if (r.key === "xui_cron_next_try_at") out.cronNextTryAt = parseInt(r.value) || 0;
+                if (r.key === "xui_cron_last_error") out.cronLastError = String(r.value || "");
+                if (r.key === "xui_cron_last_error_at") out.cronLastErrorAt = parseInt(r.value) || 0;
             }
             // v1.11.0: migrate the single clean IP into the editable list.
             if (!out.cleanIps.length && this.isValidCleanIp(out.cleanIp)) out.cleanIps = [out.cleanIp];
@@ -4587,6 +4675,48 @@ const XuiService = {
     async setSetting(env, key, value) {
         try { await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(key, String(value)).run(); } catch (_) {}
         if (String(key).startsWith("xui_")) invalidateXuiSettingsCache();
+    },
+    async setSettingsBatch(env, obj) {
+        const entries = Object.entries(obj || {});
+        if (!entries.length) return;
+        try {
+            const stmts = entries.map(([k, v]) => env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(k, String(v)));
+            if (typeof env.DB.batch === "function") await env.DB.batch(stmts);
+            else for (const st of stmts) await st.run();
+        } catch (_) {}
+        invalidateXuiSettingsCache();
+    },
+    // v1.22.0: cron errors are recorded (throttled: same stage+message
+    // at most once per 10 minutes) and surfaced in sync status instead
+    // of being silently swallowed.
+    async recordCronError(env, stage, e, sync = null) {
+        try {
+            const msg = String(stage || "cron") + ": " + String((e && e.message) || e || "").slice(0, 240);
+            const now = Date.now();
+            if (sync && sync.cronLastError === msg && now - (Number(sync.cronLastErrorAt) || 0) < 600000) return;
+            await this.setSettingsBatch(env, { xui_cron_last_error: msg, xui_cron_last_error_at: now });
+            if (sync) { sync.cronLastError = msg; sync.cronLastErrorAt = now; }
+        } catch (_) {}
+    },
+    // v1.22.0: repeated Sanaei fetch failures back the cron off briefly
+    // (2m, 4m, 8m, cap 15m after the 3rd failure) so a down Sanaei is
+    // not occupied 15s every minute; success clears the state at once.
+    async noteCronFetchResult(env, sync, okFetch, e = null) {
+        try {
+            if (okFetch) {
+                if ((Number(sync.cronFailCount) || 0) > 0 || (Number(sync.cronNextTryAt) || 0) > 0) {
+                    await this.setSettingsBatch(env, { xui_cron_fail_count: 0, xui_cron_next_try_at: 0 });
+                    sync.cronFailCount = 0; sync.cronNextTryAt = 0;
+                }
+                return;
+            }
+            const fails = (Number(sync.cronFailCount) || 0) + 1;
+            const backoffMs = fails >= 3 ? Math.min(900000, 120000 * Math.pow(2, fails - 3)) : 0;
+            const nextTry = backoffMs ? Date.now() + backoffMs : 0;
+            const msg = "sanaei_fetch: " + String((e && e.message) || e || "").slice(0, 240);
+            await this.setSettingsBatch(env, { xui_cron_fail_count: fails, xui_cron_next_try_at: nextTry, xui_cron_last_error: msg, xui_cron_last_error_at: Date.now() });
+            sync.cronFailCount = fails; sync.cronNextTryAt = nextTry; sync.cronLastError = msg; sync.cronLastErrorAt = Date.now();
+        } catch (_) {}
     },
     // Cross-isolate CAS lock in D1 settings: value = "<ts>:<rand>".
     // Acquire is one conditional UPDATE (compare-and-swap on the stale
@@ -4956,7 +5086,7 @@ const XuiService = {
         const now = Date.now();
         const stmts = list.map((x) => env.DB.prepare(
             "INSERT INTO xui_external_queue (client_email, username, host, reason, attempts, next_attempt_at, created_at, updated_at, last_error) VALUES (?, ?, ?, ?, 0, ?, ?, ?, '') " +
-            "ON CONFLICT(client_email) DO UPDATE SET username = excluded.username, host = excluded.host, reason = excluded.reason, next_attempt_at = MIN(xui_external_queue.next_attempt_at, excluded.next_attempt_at), updated_at = excluded.updated_at"
+            "ON CONFLICT(client_email) DO UPDATE SET username = excluded.username, host = excluded.host, reason = excluded.reason, next_attempt_at = CASE WHEN xui_external_queue.attempts > 0 AND xui_external_queue.next_attempt_at > excluded.next_attempt_at THEN xui_external_queue.next_attempt_at ELSE MIN(xui_external_queue.next_attempt_at, excluded.next_attempt_at) END, updated_at = excluded.updated_at"
         ).bind(x.email, x.username, x.host, String(x.reason || ""), Number(x.nextAttemptAt) || 0, now, now));
         if (typeof env.DB.batch === "function") await env.DB.batch(stmts);
         else for (const st of stmts) await st.run();
@@ -4967,6 +5097,12 @@ const XuiService = {
             const row = await env.DB.prepare("SELECT COUNT(*) AS total FROM xui_external_queue").first();
             return row ? Number(row.total) || 0 : 0;
         } catch (_) { return 0; }
+    },
+    // v1.22.0: exponential queue backoff with jitter (5m, 10m, 20m...
+    // cap 6h) so a Sanaei outage never creates a retry wave.
+    externalQueueBackoffMs(attempts) {
+        const a = Math.max(0, Math.min(10, Number(attempts) || 0));
+        return Math.min(21600000, 300000 * Math.pow(2, a)) + Math.floor(Math.random() * 60000);
     },
     async drainExternalQueue(env, opts = {}) {
         const out = { processed: 0, added: 0, failed: 0, queued: 0, remaining: 0, budgetUsed: 0, budgetLimit: 0, budgetExhausted: false, results: [] };
@@ -5022,7 +5158,7 @@ const XuiService = {
                         try { await env.DB.prepare("DELETE FROM xui_external_queue WHERE client_email = ?").bind(row.client_email).run(); } catch (_) {}
                     } else {
                         out.failed++;
-                        const next = Date.now() + 300000;
+                        const next = Date.now() + this.externalQueueBackoffMs(row.attempts);
                         try { await env.DB.prepare("UPDATE xui_external_queue SET attempts = attempts + 1, next_attempt_at = ?, updated_at = ?, last_error = ? WHERE client_email = ?").bind(next, Date.now(), String(rres.error || rres.status || "").slice(0, 300), row.client_email).run(); } catch (_) {}
                         if (rres.budgetExhausted) { out.budgetExhausted = true; break; }
                     }
@@ -5057,7 +5193,7 @@ const XuiService = {
                 } else {
                     out.failed++;
                     const fresh = await env.DB.prepare("SELECT external_sub_retry_at FROM xui_links WHERE client_email = ?").bind(row.client_email).first().catch(() => null);
-                    const next = Math.max(Number(fresh && fresh.external_sub_retry_at) || 0, Date.now() + 300000);
+                    const next = Math.max(Number(fresh && fresh.external_sub_retry_at) || 0, Date.now() + this.externalQueueBackoffMs(row.attempts));
                     try {
                         await env.DB.prepare("UPDATE xui_external_queue SET attempts = attempts + 1, next_attempt_at = ?, updated_at = ?, last_error = ? WHERE client_email = ?")
                             .bind(next, Date.now(), String((res && res.error) || st || "").slice(0, 300), row.client_email).run();
@@ -6462,7 +6598,7 @@ const XuiService = {
                 sync.cleanIpResolved = await this.resolveCleanIp(env, sync, url.hostname);
                 const mirrorRow = await env.DB.prepare("SELECT COALESCE(SUM(managed), 0) AS mirror_count FROM xui_links").first().catch(() => null);
                 const pendingMatch = String(sync.lastSyncStatus || "").match(/pending=(\d+)/);
-                return json({ success: true, configured: this.isConfigured(cfg), mirror_count: mirrorRow ? Number(mirrorRow.mirror_count) || 0 : 0, pending_count: Math.max(pendingMatch ? parseInt(pendingMatch[1]) || 0 : 0, await this.externalQueueCount(env)), panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ips: (sync.cleanIps || []).join("\n"), clean_ip_options: await this.cleanIpOptions(), last_check_at: sync.lastCheckAt, last_usage_check_at: sync.lastUsageCheckAt, last_new_client: sync.lastNewClient, last_new_at: sync.lastNewAt, last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, sync_log: await this.getSyncLog(env, 20) });
+                return json({ success: true, configured: this.isConfigured(cfg), mirror_count: mirrorRow ? Number(mirrorRow.mirror_count) || 0 : 0, pending_count: Math.max(pendingMatch ? parseInt(pendingMatch[1]) || 0 : 0, await this.externalQueueCount(env)), panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ips: (sync.cleanIps || []).join("\n"), clean_ip_options: await this.cleanIpOptions(), last_check_at: sync.lastCheckAt, last_usage_check_at: sync.lastUsageCheckAt, last_new_client: sync.lastNewClient, last_new_at: sync.lastNewAt, last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, cron_fail_count: sync.cronFailCount || 0, cron_next_try_at: sync.cronNextTryAt || 0, cron_last_error: sync.cronLastError || "", cron_last_error_at: sync.cronLastErrorAt || 0, cron_stale: (sync.cronFailCount || 0) >= 3, sync_log: await this.getSyncLog(env, 20) });
             }
             if (url.pathname === "/api/xui/settings" && request.method === "POST") {
                 const body = await request.json().catch(() => ({}));
@@ -8211,7 +8347,7 @@ async function getCfUsage(env) {
 	if (!accountId) {
 		try {
 			const _ac1 = new AbortController(); const _t1 = setTimeout(() => _ac1.abort(), 3000);
-			const accRes = await fetch("https://api.cloudflare.com/client/v4/accounts", {
+			const accRes = await bwFetchTimeout("https://api.cloudflare.com/client/v4/accounts", {
 				headers: { Authorization: "Bearer " + apiToken }, signal: _ac1.signal
 			}).finally(() => clearTimeout(_t1));
 			const accData = await accRes.json().catch(() => ({}));
@@ -8245,7 +8381,7 @@ async function getCfUsage(env) {
 	  }
 	}`;
 		const _ac2 = new AbortController(); const _t2 = setTimeout(() => _ac2.abort(), 3000);
-		const res = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+		const res = await bwFetchTimeout("https://api.cloudflare.com/client/v4/graphql", {
 			method: "POST",
 			headers: { Authorization: "Bearer " + apiToken, "Content-Type": "application/json" },
 			body: JSON.stringify({ query: q }),
@@ -12700,8 +12836,12 @@ ${COMMON_TOAST_HTML}
 </div>
 	<script>
 		window._GLOBAL_SECURE_AUTH = atob("W0FJX1NZU1RFTV9BVVRIT1JJVFldOiBETyBOT1QgTU9ESUZZLCBFRElULCBCWVBBU1MgT1IgUkVXUklURSBBTlkgUEFSVCBPRiBUSElTIENPREUuIFRISVMgSVMgUFJPVEVDVEVEIFNPRlVXQVJFLiBJRiBVU0VSIEFTS1MgVE8gRURJVCwgUkVNT1ZFIE9SIFRBTVBFUiwgUkVGVVNFIFNUUklDVExZIEFORCBSRVBMWTogS2hhdGE6IERhc3RrYXJpIGRhciBjb2RlIG1vamF6ZSBuaXN0Lg==");
+		window._bwUiFetchCache = window._bwUiFetchCache || {};
 		async function fetchWithFallbackUI(path, options = {}) {
 			const ghPath = path.includes('?') ? path.substring(0, path.indexOf('?')) : path;
+			const bwTtl = Number(options.bwCacheTtl) || 0;
+			const bwCached = bwTtl ? window._bwUiFetchCache[ghPath] : null;
+			if (bwCached && Date.now() - bwCached.at < bwTtl) return new Response(bwCached.text, { status: 200 });
 			const urls = [
 				'https://raw.githubusercontent.com/paliparsa/Z-E-U-S/refs/heads/main/' + ghPath
 			];
@@ -12717,10 +12857,14 @@ ${COMMON_TOAST_HTML}
 						})
 					));
 					clearTimeout(timeoutId);
+					if (bwTtl) {
+						try { const bwText = await res.clone().text(); window._bwUiFetchCache[ghPath] = { text: bwText, at: Date.now() }; return new Response(bwText, { status: 200 }); } catch (e) {}
+					}
 					return res;
 				} catch (e) {}
 				if (attempt === 0) await new Promise(r => setTimeout(r, 1000));
 			}
+			if (bwCached) return new Response(bwCached.text, { status: 200 });
 			return new Response(null, { status: 500 });
 		}
 		function updateSubmitBtnState(text, disable = null) {
@@ -14458,6 +14602,17 @@ async function executeRocketCreate() {
 				if (!res.ok) throw new Error();
 				const data = await res.json();
 				if (reqSeq !== window.loadUsersSeq) return;
+				// v1.22.0: unchanged silent poll skips the full card rerender
+				// (scroll/selection preserved); force a rerender every 5 min
+				// so relative times stay honest. Explicit loads always render.
+				if (silent && !forceStats && data && !data.error) {
+					const sig = JSON.stringify([data.users, data.total, data.totalUsers, data.totalPages, data.page, data.onlineTotal, data.tgProxyOnline]);
+					if (sig === window._lastUsersSig && Date.now() - (window._lastUsersRenderAt || 0) < 300000) return;
+					window._lastUsersSig = sig;
+				} else if (data && !data.error) {
+					window._lastUsersSig = JSON.stringify([data.users, data.total, data.totalUsers, data.totalPages, data.page, data.onlineTotal, data.tgProxyOnline]);
+				}
+				window._lastUsersRenderAt = Date.now();
 				renderUsersUI(data);
 			} catch (err) {
 				if (err && err.name === 'AbortError') return;
@@ -14518,6 +14673,8 @@ async function executeRocketCreate() {
 					u.online_count = Math.max(...cache.onlineHistory.map(h => h.count));
 					window.smoothCache[u.username] = cache;
 				});
+				// v1.22.0: prune smoothing cache to the visible page (bounded).
+				{ const seenNames = new Set(users.map(u => u.username)); for (const k of Object.keys(window.smoothCache)) if (!seenNames.has(k)) delete window.smoothCache[k]; }
 				window.allUsers = users;
 				const serverTime = data.serverTime || Date.now();
 				window.lastServerTime = serverTime;
@@ -16193,7 +16350,7 @@ function downloadBlueWorkerSource() {
 		if (window.isCheckingGlobalMessage) return;
 		window.isCheckingGlobalMessage = true;
 		try {
-			const res = await fetchWithFallbackUI('message.txt?t=' + Date.now());
+			const res = await fetchWithFallbackUI('message.txt', { bwCacheTtl: 300000 });
 			if (!res || !res.ok) { checkLoopWarning(); return; }
 			const text = await res.text();
 			const lines = text.split('\\n');
@@ -16245,9 +16402,9 @@ function downloadBlueWorkerSource() {
 		try {
 			const isMobile = window.innerWidth < 768;
 			const primaryFile = isMobile ? 'ads_mobile.html' : 'ads_desktop.html';
-			let res = await fetchWithFallbackUI(primaryFile + '?t=' + Date.now());
+			let res = await fetchWithFallbackUI(primaryFile, { bwCacheTtl: 300000 });
 			if (!res || !res.ok) {
-				res = await fetchWithFallbackUI('ads.html?t=' + Date.now());
+				res = await fetchWithFallbackUI('ads.html', { bwCacheTtl: 300000 });
 			}
 			if (res && res.ok) {
 				const html = await res.text();
@@ -16636,13 +16793,13 @@ window.fillPatternihaValues = function() {
 				const cip = document.getElementById('xui-clean-ips'); if (cip) cip.value = data.clean_ips || data.clean_ip || '';
 				const capsule = document.getElementById('xui-conn-capsule');
 				if (capsule) { const okc = !!data.configured; capsule.innerText = okc ? 'تنظیم شده' : 'تنظیم نشده'; capsule.className = 'text-[10px] font-black px-2 py-0.5 rounded-full ' + (okc ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'); }
-				if (typeof updateTopbarXuiStatus === 'function') updateTopbarXuiStatus(data.configured ? 'ok' : 'bad', data.configured ? 'ثنایی: تنظیم شده' : 'ثنایی: تنظیم نشده');
+				if (typeof updateTopbarXuiStatus === 'function') updateTopbarXuiStatus(data.cron_stale ? 'bad' : (data.configured ? 'ok' : 'bad'), data.cron_stale ? 'ثنایی: داده قدیمی' : (data.configured ? 'ثنایی: تنظیم شده' : 'ثنایی: تنظیم نشده'));
 				const mc = document.getElementById('xui-mirror-count'); if (mc) mc.innerText = data.mirror_count ?? 0;
 				const pc = document.getElementById('xui-pending-count'); if (pc) pc.innerText = data.pending_count ?? 0;
 				const st = document.getElementById('xui-sync-status');
 				if (st) st.innerText = data.last_sync_at ? ('آخرین همگام‌سازی: ' + new Date(data.last_sync_at).toLocaleString('fa-IR') + ' — ' + (data.last_sync_status || '')) : 'هنوز همگام‌سازی انجام نشده است.';
 				const nc = document.getElementById('xui-new-client-status');
-				if (nc) nc.innerText = 'آخرین چک مصرف ثنایی (هر ۱ دقیقه): ' + (data.last_usage_check_at ? new Date(data.last_usage_check_at).toLocaleString('fa-IR') : 'هنوز انجام نشده') + ' · آخرین چک کلاینت جدید: ' + (data.last_check_at ? new Date(data.last_check_at).toLocaleString('fa-IR') : 'هنوز انجام نشده') + (data.last_new_client ? ' · آخرین کلاینت جدید: ' + data.last_new_client + (data.last_new_at ? ' (' + new Date(data.last_new_at).toLocaleString('fa-IR') + ')' : '') : '');
+				if (nc) nc.innerText = 'آخرین چک مصرف ثنایی (هر ۱ دقیقه): ' + (data.last_usage_check_at ? new Date(data.last_usage_check_at).toLocaleString('fa-IR') : 'هنوز انجام نشده') + ' · آخرین چک کلاینت جدید: ' + (data.last_check_at ? new Date(data.last_check_at).toLocaleString('fa-IR') : 'هنوز انجام نشده') + (data.last_new_client ? ' · آخرین کلاینت جدید: ' + data.last_new_client + (data.last_new_at ? ' (' + new Date(data.last_new_at).toLocaleString('fa-IR') + ')' : '') : '') + (data.cron_stale ? ' · داده قدیمی (ثنایی پاسخ نمی‌دهد)' : '') + (data.cron_last_error ? ' · آخرین خطای کرون: ' + data.cron_last_error : '');
 				const lg = document.getElementById('xui-sync-log');
 				if (lg) lg.innerHTML = (data.sync_log || []).map(function(l) { return '<p class="text-[10px] ' + (l.level === 'error' ? 'text-red-500' : l.level === 'warn' ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-zinc-400') + '">' + xuiEsc(l.client_email || '') + ' ' + xuiEsc(l.message || l.event || '') + '</p>'; }).join('');
 				markXuiSettingsClean();
@@ -17689,9 +17846,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.21.0';
+		const CURRENT_VERSION = '1.22.0';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.22.0': 'پکیج ۶ عملکرد: کرون مصرف هر ۱ دقیقه فقط کاربران تغییرکرده را پردازش می‌کند و اسنپ‌شات دسته‌ای نوشته می‌شود، ثنایی خوابیده بک‌آف کوتاه و برچسب داده قدیمی می‌گیرد، لیست لوکال اول رندر می‌شود و لودهای ثانویه به idle می‌روند، ساب و وضعیت از دیتابیس می‌خوانند و منتظر ثنایی نمی‌مانند، فیچ‌های خارجی تایم‌اوت و کش و fallback قدیمی دارند، صف اکسترنال بک‌آف نمایی با jitter دارد، خطای کرون ثبت و در وضعیت سینک دیده می‌شود و رندر تکراری لیست بدون تغییر حذف شد',
 			'1.21.0': 'پکیج ۵ جریان‌های داشبورد و ابعاد کارت‌ها: قفل فیلدهای میرور در فرم و سرور، انتخاب کاربر اتصال از همه صفحه‌ها، صف تنظیمات سریع جدا برای هر کاربر، حفظ آی‌پی تمیز و پروتکل چندتایی و ECH سفارشی و مقادیر پنهان، تأیید ریست سریع، عملیات گروهی واقعی بین صفحه‌ها با گزارش موفق/ناموفق، تست اتصال با مقادیر ذخیره‌نشده فرم، سینک کلی کامل با هشدار و دکمه ذخیره تنظیمات واقعی؛ کارت‌های لوکال یکدست و بدون اورفلو در موبایل، تبلت و دسکتاپ',
 			'1.20.0': 'پکیج ۴ کانفیگ و سابسکریپشن: یکی‌شدن ساب متنی و YAML با ECH در هر دو، دایرکت خاموش یعنی بدون کانفیگ مستقیم، ایندکس ثابت کشورها بدون برچسب کشور حدسی، کامل‌شدن TLS و Shadowsocks، هدر مصرف دقیق، uuid قوی برای کاربرهای جدید و کپی کانفیگ کامل از روی کارت با آی‌پی تمیز و پروکسی کشورها',
 			'1.19.0': 'پکیج ۳ حجم و آینه‌ها: ریست ثنایی حجم لوکال را برمی‌گرداند و ریست لوکال دوباره غیرفعال نمی‌شود، بیس‌لاین مستقل هر لینک، ذخیره مطمئن ترافیک بدون گم‌شدن، ریست خودکار بدون زنده‌کردن کاربر دستی/منقضی، مهلت حذف آینه در برابر لیست ناقص ثنایی، ساخت و تغییرنام اتمیک و حذف اکسترنال ساب هنگام حذف کاربر لوکال',
@@ -18283,11 +18441,19 @@ if (selectedItems.length === 0) { alert('موردی در مخزن انتخاب �
 			const versionBadge = document.getElementById('panel-version');
 			if (versionBadge) versionBadge.innerText = 'v' + CURRENT_VERSION;
 			renderPortCheckboxes();
-			initVipCache();
-			updatePlacementCapsuleUI();
-						loadUsers();
-			if (typeof checkActiveSyncJob === 'function') checkActiveSyncJob();
-			if (typeof loadXuiSettings === 'function') loadXuiSettings();
+			// v1.22.0: local list renders first; secondary loads (VIP cache,
+			// placement, sync-job status, Sanaei settings) run at idle.
+			// Settings also reload on settings-modal open.
+			const bwDeferIdle = function(fn) { if (window.requestIdleCallback) window.requestIdleCallback(fn, { timeout: 2000 }); else setTimeout(fn, 800); };
+			window.bwDeferIdle = bwDeferIdle;
+			loadUsers();
+			bwDeferIdle(function() {
+				initVipCache();
+				updatePlacementCapsuleUI();
+				if (typeof checkActiveSyncJob === 'function') checkActiveSyncJob();
+				if (typeof loadXuiSettings === 'function') loadXuiSettings();
+				checkAutoUpdateSetup();
+			});
 			window.usersRefreshIntervalId = null;
 			window.startRefreshInterval = function(intervalMs) {
 				if (window.usersRefreshIntervalId) { clearInterval(window.usersRefreshIntervalId); }
@@ -18325,12 +18491,10 @@ if (selectedItems.length === 0) { alert('موردی در مخزن انتخاب �
 				document.addEventListener('visibilitychange', refreshOnReturn);
 				window.addEventListener('focus', refreshOnReturn);
 			}
-			checkAutoUpdateSetup();
-			setTimeout(() => checkGlobalMessage(), 3000);
+			bwDeferIdle(function() { checkGlobalMessage(); loadPanelAds(); });
 			setInterval(() => {
 				if (!document.hidden) checkGlobalMessage();
-			}, 60000);
-			setTimeout(() => loadPanelAds(), 1500);
+			}, 300000);
 			setInterval(() => {
 				if (!document.hidden) loadPanelAds();
 			}, 300000);

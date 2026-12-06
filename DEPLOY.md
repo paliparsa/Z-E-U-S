@@ -346,6 +346,24 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.22.0 audit package 6 (performance / resilience): the per-minute
+Sanaei usage cron processes only changed users and writes changed
+snapshot rows with one DB.batch; repeated Sanaei failures back the
+cron off briefly (2m/4m/8m, cap 15m) with a stale-data badge, and
+cron stage errors are recorded (throttled) and shown in sync status.
+The local user list renders first; VIP cache, placement, sync-job
+status, Sanaei settings, auto-update check, global message and ads
+load at idle (settings also reload on modal open). Subscription and
+status read DB counters only and never wait on Sanaei usage sync
+(cron/manual sync own usage); theme/gfx settings are cached.
+Remaining external fetches (Cloudflare API, ip-api, public proxies,
+app releases) have timeouts, caches and stale fallbacks; global
+message/ads are cacheable and poll every 5 minutes. The external
+queue uses exponential backoff with jitter and re-enqueue no longer
+defeats an active backoff. Unchanged silent polls skip the card
+rerender (scroll/selection preserved) and smoothCache is pruned.
+Sanaei read-only rules unchanged.
+
 1.21.0 audit package 5 (dashboard flows + card dimensions): managed
 mirror name/quota/expiry/start-on-first-connect are locked in the edit
 form and enforced server-side; the Sanaei attach picker lists local
