@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.31.0";
+const BLUE_WORKER_VERSION = "1.32.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -7427,11 +7427,13 @@ const XuiService = {
                 if (row.type !== "external_links") return json({ success: false, error: "تلاش دوباره فقط برای همگام‌سازی لینک‌های ساب است" }, 400);
                 const stale = (row.status === "running" || row.status === "stopping") && Date.now() - (Number(row.heartbeat_at) || 0) > 20000;
                 if ((row.status === "running" || row.status === "stopping") && !stale) return json({ success: true, job: this.publicSyncJob(row), already_running: true });
+                const retryBody = await request.json().catch(() => ({}));
+                const onlyEmail = String((retryBody && retryBody.email) || "");
                 let steps = [];
                 try { steps = JSON.parse(row.steps || "[]"); } catch (_) {}
                 const failedEmails = [];
                 steps = (Array.isArray(steps) ? steps : []).map((st) => {
-                    if (st && (st.status === "error" || st.status === "warning")) {
+                    if (st && (st.status === "error" || st.status === "warning") && (!onlyEmail || String(st.email || st.id || "") === onlyEmail)) {
                         failedEmails.push(String(st.email || st.id || ""));
                         return { ...st, status: "pending", detail: "در صف تلاش دوباره", error: "", nextRetryAt: 0 };
                     }
@@ -12054,6 +12056,97 @@ const HTML_TEMPLATES = {
 			.bw-qm-foot{flex-wrap:wrap}.bw-qm-status{flex-basis:100%}
 		}
 		@media (prefers-reduced-motion:reduce){#quick-settings-modal *{transition:none!important;animation:none!important}}
+
+		/* v1.32.0 redesign step 7: sync popups. One shared focused
+		   progress popup (single/overall/sub-links), flat black/white,
+		   no amber; green/red only for status/error/stop. */
+		#single-sync-modal{--bw-surface:#fff;--bw-surface-2:#fafafa;--bw-border:#e4e4e7;--bw-text:#09090b;--bw-muted:#71717a;--bw-invert:#000;--bw-invert-text:#fff}
+		html.dark #single-sync-modal{--bw-surface:#000;--bw-surface-2:#0a0a0a;--bw-border:#262626;--bw-text:#fff;--bw-muted:#a1a1aa;--bw-invert:#fff;--bw-invert-text:#000}
+		#single-sync-card{background:var(--bw-surface)!important;color:var(--bw-text);border:1px solid var(--bw-border)!important;box-shadow:none!important;border-radius:18px;width:min(38rem,100%);max-height:94dvh}
+		.bw-ss-head{display:flex;align-items:center;gap:.6rem;padding:.8rem 1.1rem;border-bottom:1px solid var(--bw-border);min-width:0}
+		.bw-ss-head-main{flex:1 1 auto;min-width:0}
+		.bw-ss-title{font-size:.95rem;font-weight:900;color:var(--bw-text);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-ss-subtitle{font-size:.75rem;font-weight:700;color:var(--bw-muted);margin:.15rem 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-ss-subtitle span{font-weight:900;color:var(--bw-text)}
+		.bw-ss-capsule{display:inline-flex;align-items:center;min-height:28px;padding:.1rem .6rem;border:1px solid var(--bw-border);border-radius:9999px;background:var(--bw-surface-2);color:var(--bw-muted);font-size:.7rem;font-weight:900;white-space:nowrap;flex:0 0 auto}
+		.bw-ss-capsule.is-running{color:var(--bw-text);border-color:var(--bw-invert)}
+		.bw-ss-capsule.is-done{color:#15803d}html.dark .bw-ss-capsule.is-done{color:#4ade80}
+		.bw-ss-capsule.is-error,.bw-ss-capsule.is-stopped{color:#dc2626}html.dark .bw-ss-capsule.is-error,html.dark .bw-ss-capsule.is-stopped{color:#f87171}
+		.bw-ss-capsule.is-warning{color:var(--bw-text);border-color:var(--bw-invert);background:var(--bw-surface)}
+		.bw-ss-close{min-width:44px;min-height:44px;background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
+		.bw-ss-close:hover{background:var(--bw-surface-2)}
+		.bw-ss-body{display:flex;flex-direction:column;gap:.6rem;padding:.9rem 1.1rem;overflow:hidden;flex:1 1 auto;min-height:0}
+		.bw-ss-progress-row{display:flex;align-items:center;gap:.7rem;min-width:0}
+		.bw-ss-track{flex:1 1 auto;height:8px;border-radius:9999px;background:var(--bw-border);overflow:hidden}
+		#ss-progress-bar{height:100%;border-radius:9999px;background:var(--bw-invert);transition:width .45s ease-out}
+		.bw-ss-percent{font-size:.85rem;font-weight:900;color:var(--bw-text);white-space:nowrap}
+		.bw-ss-time{font-size:.75rem;font-weight:900;color:var(--bw-muted);white-space:nowrap}
+		.bw-ss-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(5.2rem,1fr));gap:.5rem}
+		.bw-ss-metric{display:flex;flex-direction:column;gap:.15rem;border:1px solid var(--bw-border);border-radius:14px;padding:.5rem .6rem;background:var(--bw-surface-2);min-width:0}
+		.bw-ss-metric span{font-size:.7rem;font-weight:900;color:var(--bw-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-ss-metric strong{font-size:.95rem;font-weight:900;color:var(--bw-text);white-space:nowrap}
+		.bw-ss-cooldown{font-size:.78rem;font-weight:900;color:var(--bw-text);border:1px solid var(--bw-invert);border-radius:var(--bw-control-radius);padding:.55rem .7rem;background:var(--bw-surface);margin:0}
+		.bw-ss-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto auto;gap:.5rem}
+		.bw-ss-tools select,.bw-ss-tools input{width:100%;min-height:44px;background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);padding:.5rem .7rem;font-size:.82rem;font-weight:700;box-sizing:border-box;min-width:0}
+		.bw-ss-jump{min-height:44px;padding:.5rem .7rem;background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);font-size:.78rem;font-weight:900;cursor:pointer;white-space:nowrap}
+		.bw-ss-jump:hover{background:var(--bw-surface-2)}
+		.bw-ss-poll-note{font-size:.78rem;font-weight:900;color:var(--bw-text);margin:0}
+		#ss-steps{display:flex;flex-direction:column;gap:.45rem;overflow-y:auto;overscroll-behavior:contain;min-height:0;padding-inline-end:.15rem}
+		.bw-ss-row{display:flex;align-items:flex-start;gap:.6rem;border:1px solid var(--bw-border);border-radius:14px;padding:.55rem .7rem;background:var(--bw-surface);min-width:0}
+		.bw-ss-row.is-running{border-color:var(--bw-invert);background:var(--bw-surface-2)}
+		.bw-ss-row.is-error{border-color:#dc2626}
+		.bw-ss-row.is-warning{border-color:var(--bw-invert)}
+		.bw-ss-row.is-skipped,.bw-ss-row.is-pending{opacity:.72}
+		.bw-ss-row.is-highlight{outline:2px solid var(--bw-invert);outline-offset:-2px}
+		.bw-ss-icon{width:22px;height:22px;border-radius:9999px;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;font-size:.72rem;font-weight:900;border:2px solid var(--bw-border);color:var(--bw-muted);box-sizing:border-box;margin-top:.1rem}
+		.bw-ss-icon svg{width:12px;height:12px}
+		.bw-ss-icon.is-running{border-color:var(--bw-border);border-top-color:var(--bw-invert);animation:bwSsSpin .8s linear infinite}
+		@keyframes bwSsSpin{to{transform:rotate(360deg)}}
+		.bw-ss-icon.is-done{background:#16a34a;border-color:#16a34a;color:#fff}
+		.bw-ss-icon.is-error{background:#dc2626;border-color:#dc2626;color:#fff}
+		.bw-ss-icon.is-warning{background:var(--bw-invert);border-color:var(--bw-invert);color:var(--bw-invert-text)}
+		.bw-ss-row-main{flex:1 1 auto;min-width:0}
+		.bw-ss-row-top{display:flex;align-items:center;justify-content:space-between;gap:.6rem;min-width:0}
+		.bw-ss-row-title{font-size:.82rem;font-weight:900;color:var(--bw-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+		.bw-ss-row-state{font-size:.72rem;font-weight:900;color:var(--bw-muted);white-space:nowrap}
+		.bw-ss-row-state.is-done{color:#15803d}html.dark .bw-ss-row-state.is-done{color:#4ade80}
+		.bw-ss-row-state.is-error{color:#dc2626}html.dark .bw-ss-row-state.is-error{color:#f87171}
+		.bw-ss-row-state.is-warning,.bw-ss-row-state.is-running{color:var(--bw-text)}
+		.bw-ss-row-sub,.bw-ss-row-detail{font-size:.75rem;font-weight:700;color:var(--bw-muted);margin:.25rem 0 0;line-height:1.8;overflow-wrap:anywhere}
+		.bw-ss-row-url{font-size:.7rem;font-weight:700;color:var(--bw-muted);margin:.25rem 0 0;overflow-wrap:anywhere;text-align:left}
+		.bw-ss-row-error{font-size:.72rem;font-weight:700;color:#dc2626;margin:.25rem 0 0;line-height:1.8;overflow-wrap:anywhere;text-align:left}
+		html.dark .bw-ss-row-error{color:#f87171}
+		.bw-ss-row-actions{display:flex;flex-direction:column;gap:.4rem;flex:0 0 auto}
+		.bw-ss-row-btn{min-height:44px;padding:.4rem .65rem;background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);font-size:.75rem;font-weight:900;cursor:pointer;white-space:nowrap}
+		.bw-ss-row-btn:hover{background:var(--bw-surface-2)}
+		.bw-ss-empty{font-size:.82rem;font-weight:900;color:var(--bw-muted);text-align:center;padding:1.2rem .5rem;border:1px dashed var(--bw-border);border-radius:14px}
+		.bw-ss-summary{font-size:.8rem;font-weight:900;border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);padding:.6rem .75rem;background:var(--bw-surface-2);color:var(--bw-text);line-height:1.9;margin:0}
+		.bw-ss-summary.is-ok{color:#15803d;border-color:#16a34a}html.dark .bw-ss-summary.is-ok{color:#4ade80}
+		.bw-ss-summary.is-error{color:#dc2626;border-color:#dc2626}html.dark .bw-ss-summary.is-error{color:#f87171}
+		.bw-ss-summary.is-warning{border-color:var(--bw-invert);background:var(--bw-surface)}
+		.bw-ss-foot{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;padding:.7rem 1.1rem calc(.7rem + env(safe-area-inset-bottom));border-top:1px solid var(--bw-border)}
+		.bw-ss-btn{min-height:44px;padding:.5rem .9rem;background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);font-size:.8rem;font-weight:900;cursor:pointer;white-space:nowrap}
+		.bw-ss-btn:hover{background:var(--bw-surface-2)}
+		.bw-ss-btn-primary{background:var(--bw-invert);color:var(--bw-invert-text);border-color:var(--bw-invert)}
+		.bw-ss-btn-primary:hover{background:var(--bw-invert);opacity:.85}
+		.bw-ss-btn-danger{color:#dc2626;border-color:#dc2626}html.dark .bw-ss-btn-danger{color:#f87171}
+		.bw-ss-foot .bw-ss-btn:last-child{margin-inline-start:auto}
+		#single-sync-modal :focus-visible{outline:2px solid var(--bw-invert);outline-offset:2px}
+		.bw-sync-indicator{display:inline-flex;align-items:center;gap:.4rem;min-height:44px;padding:.35rem .75rem;border:1px solid #000;background:#000;color:#fff;border-radius:9999px;font-size:.75rem;font-weight:900;cursor:pointer;white-space:nowrap}
+		html.dark .bw-sync-indicator{background:#fff;color:#000;border-color:#fff}
+		.bw-sync-indicator .bw-ss-spin-dot{width:8px;height:8px;border-radius:9999px;background:#16a34a;flex:0 0 auto}
+		@media (max-width:639px){
+			#single-sync-modal{align-items:flex-end!important}
+			#single-sync-card{border-radius:18px 18px 0 0;width:100%}
+			.bw-ss-head,.bw-ss-foot{padding-inline:.9rem}
+			.bw-ss-body{padding:.8rem .9rem}
+			.bw-ss-tools{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+			.bw-ss-tools select,.bw-ss-tools input{font-size:16px}
+			.bw-ss-time{display:none}
+			.bw-ss-foot .bw-ss-btn{flex:1 1 auto}
+			.bw-ss-foot .bw-ss-btn:last-child{margin-inline-start:0}
+		}
+		@media (prefers-reduced-motion:reduce){#single-sync-modal *{transition:none!important;animation:none!important}}
 	</style>
 </head>
 <body class="bg-gray-100 dark:bg-amoled-bg text-gray-900 dark:text-zinc-100 min-h-screen transition-colors duration-200">
@@ -12070,6 +12163,7 @@ const HTML_TEMPLATES = {
 					<span id="panel-version" class="bw-version" dir="ltr">v${BLUE_WORKER_VERSION}</span>
 				</div>
 				<span id="bw-xui-status" class="bw-xui-capsule bw-xui-unknown" title="وضعیت اتصال ثنایی"><span class="bw-dot"></span><span id="bw-xui-status-text">ثنایی: در حال بررسی</span></span>
+				<button type="button" id="bw-sync-indicator" onclick="reopenSyncJob()" class="bw-sync-indicator hidden" title="بازکردن همگام‌سازی در حال انجام"><span class="bw-ss-spin-dot" aria-hidden="true"></span><span id="bw-sync-indicator-text">همگام‌سازی</span></button>
 				<div class="bw-actions">
 					<button type="button" id="bw-new-user-btn" onclick="openCreateModal()" class="bw-new-user" title="افزودن کاربر">
 						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
@@ -12584,41 +12678,54 @@ const HTML_TEMPLATES = {
 	</div>
 </div>
 
-<div id="single-sync-modal" onclick="handleSingleSyncOverlayClick(event)" class="fixed inset-0 z-[97] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-200 ease-out" role="dialog" aria-modal="true" aria-labelledby="single-sync-title">
-	<div id="single-sync-card" class="w-full max-w-xl bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] transition-[opacity,transform] duration-200 opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95 ease-out">
-		<div class="px-5 py-4 border-b border-gray-150 dark:border-amoled-border flex justify-between items-center gap-3 bg-gray-50/70 dark:bg-amoled-bg/60">
-			<div class="flex items-center gap-3 min-w-0">
-				<div class="w-10 h-10 rounded-xl bg-black text-white dark:bg-white dark:text-black flex items-center justify-center flex-shrink-0 shadow-sm">
-					<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-				</div>
-				<div class="min-w-0">
-					<h3 id="single-sync-title" class="font-black text-gray-900 dark:text-zinc-100 text-sm sm:text-base tracking-tight">همگام‌سازی کلاینت</h3>
-					<p id="ss-subtitle" class="text-[11px] text-gray-500 dark:text-zinc-400 font-medium truncate">کلاینت ثنایی: <span id="ss-email" dir="ltr" class="font-black text-gray-800 dark:text-zinc-200">-</span></p>
-				</div>
+<div id="single-sync-modal" onclick="handleSingleSyncOverlayClick(event)" class="fixed inset-0 z-[97] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 opacity-0 pointer-events-none transition-opacity duration-200 ease-out" role="dialog" aria-modal="true" aria-labelledby="single-sync-title">
+	<div id="single-sync-card" class="w-full overflow-hidden flex flex-col transition-[opacity,transform] duration-200 opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95 ease-out">
+		<div class="bw-ss-head">
+			<div class="bw-ss-head-main">
+				<h3 id="single-sync-title" class="bw-ss-title">همگام‌سازی کلاینت</h3>
+				<p id="ss-subtitle" class="bw-ss-subtitle"><span id="ss-email" dir="ltr">-</span></p>
 			</div>
-			<button type="button" id="ss-close-x" onclick="closeSingleSync()" class="min-w-[40px] min-h-[40px] p-2 rounded-lg bg-transparent border-2 border-red-500 text-red-600 dark:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all duration-200 shadow-sm flex items-center justify-center flex-shrink-0" title="بستن" aria-label="بستن">
-				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-			</button>
+			<span id="ss-status" aria-live="polite" class="bw-ss-capsule">در انتظار شروع…</span>
+			<button type="button" id="ss-close-x" onclick="closeSingleSync()" class="bw-ss-close" title="بستن" aria-label="بستن"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
 		</div>
-		<div class="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1 overscroll-contain custom-scrollbar">
-			<div class="flex items-center justify-between gap-3">
-				<span id="ss-status" aria-live="polite" class="text-[11px] font-black text-gray-600 dark:text-zinc-300">در انتظار شروع…</span>
-				<span id="ss-percent" dir="ltr" class="text-[11px] font-black text-gray-900 dark:text-zinc-100">0%</span>
+		<div class="bw-ss-body">
+			<div class="bw-ss-progress-row">
+				<div class="bw-ss-track" role="progressbar" aria-label="پیشرفت همگام‌سازی" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="ss-progress-wrap"><div id="ss-progress-bar" style="width:0%"></div></div>
+				<span id="ss-percent" dir="ltr" class="bw-ss-percent">0%</span>
+				<span id="ss-time" class="bw-ss-time"></span>
 			</div>
-			<div class="w-full bg-gray-200 dark:bg-zinc-800 rounded-full h-2 overflow-hidden"><div id="ss-progress-bar" class="bg-black dark:bg-white h-2 rounded-full" style="width:0%;transition:width .45s ease-out"></div></div>
-			<p id="ss-counters" class="hidden text-[11px] font-bold text-gray-500 dark:text-zinc-400"></p>
-			<p id="ss-poll-note" aria-live="polite" class="hidden text-[11px] font-bold text-amber-600 dark:text-amber-400"></p>
-			<div id="ss-steps" class="space-y-2"></div>
-			<div id="ss-summary" aria-live="polite" class="hidden px-3 py-2.5 rounded-xl border text-[11px] font-black bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-900 dark:text-zinc-200 dark:border-zinc-800"></div>
+			<div id="ss-counters" class="bw-ss-metrics hidden"></div>
+			<p id="ss-cooldown" class="bw-ss-cooldown hidden"></p>
+			<div id="ss-tools" class="bw-ss-tools hidden">
+				<label class="sr-only" for="ss-filter">فیلتر ردیف‌ها</label>
+				<select id="ss-filter" onchange="ssFilterChanged()" aria-label="فیلتر ردیف‌ها">
+					<option value="all">همه</option>
+					<option value="running">در حال انجام</option>
+					<option value="failed">ناموفق</option>
+					<option value="queued">در صف</option>
+					<option value="already">به‌روز بود</option>
+					<option value="done">انجام‌شده</option>
+				</select>
+				<label class="sr-only" for="ss-search">جستجوی ایمیل یا کاربر لوکال</label>
+				<input id="ss-search" type="search" oninput="ssFilterChanged()" placeholder="جستجوی ایمیل یا کاربر لوکال" aria-label="جستجوی ایمیل یا کاربر لوکال">
+				<button type="button" id="ss-jump-current-btn" onclick="ssJumpTo('running')" class="bw-ss-jump">کلاینت جاری</button>
+				<button type="button" id="ss-jump-failed-btn" onclick="ssJumpTo('failed')" class="bw-ss-jump">اولین ناموفق</button>
+			</div>
+			<p id="ss-poll-note" aria-live="polite" class="bw-ss-poll-note hidden"></p>
+			<div id="ss-steps"></div>
+			<p id="ss-summary" aria-live="polite" class="bw-ss-summary hidden"></p>
 		</div>
-		<div class="px-5 py-4 border-t border-gray-150 dark:border-amoled-border flex flex-wrap items-center gap-2 bg-gray-50/70 dark:bg-amoled-bg/60">
-			<button type="button" id="ss-stop-btn" onclick="stopSingleSync()" class="hidden flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 bg-transparent border-2 border-red-500 text-red-600 dark:text-red-500 font-black rounded-xl text-xs cursor-pointer shadow-sm hover:bg-red-50 dark:hover:bg-red-900/20 transition">توقف</button>
-			<button type="button" id="ss-resume-btn" onclick="resumeSingleSync()" class="hidden flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 bg-black text-white dark:bg-white dark:text-black font-black rounded-xl text-xs cursor-pointer shadow-sm hover:opacity-85 transition">ادامه از همان مرحله</button>
-			<button type="button" id="ss-copy-error-btn" onclick="copySyncError(this)" class="hidden flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 bg-transparent border-2 border-red-500 text-red-600 dark:text-red-500 font-black rounded-xl text-xs cursor-pointer shadow-sm hover:bg-red-50 dark:hover:bg-red-900/20 transition">کپی ارور</button>
-			<button type="button" id="ss-retry-failed-btn" onclick="retryFailedExternalLinks()" class="hidden flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 bg-black text-white dark:bg-white dark:text-black font-black rounded-xl text-xs cursor-pointer shadow-sm hover:opacity-85 transition">تلاش دوباره ناموفق‌ها</button>
-			<button type="button" id="ss-retry-btn" onclick="retrySingleSync()" class="hidden flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 bg-black text-white dark:bg-white dark:text-black font-black rounded-xl text-xs cursor-pointer shadow-sm hover:opacity-85 transition">تلاش دوباره</button>
-			<button type="button" id="ss-copy-test-btn" onclick="copySingleSyncTestConfig(this)" class="hidden flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 bg-black text-white dark:bg-white dark:text-black font-black rounded-xl text-xs cursor-pointer shadow-sm hover:opacity-85 transition">کپی کانفیگ تست</button>
-			<button type="button" id="ss-close-footer" onclick="closeSingleSync()" class="flex-1 sm:flex-none sm:min-w-32 min-h-[44px] py-2.5 bg-transparent border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black rounded-xl text-xs cursor-pointer shadow-sm hover:bg-gray-100 dark:hover:bg-zinc-800 transition">بستن</button>
+		<div class="bw-ss-foot">
+			<button type="button" id="ss-stop-btn" onclick="stopSingleSync()" class="bw-ss-btn bw-ss-btn-danger hidden">توقف</button>
+			<button type="button" id="ss-resume-btn" onclick="resumeSingleSync()" class="bw-ss-btn bw-ss-btn-primary hidden">ادامه از همان مرحله</button>
+			<button type="button" id="ss-retry-failed-btn" onclick="retryFailedExternalLinks()" class="bw-ss-btn bw-ss-btn-primary hidden">تلاش دوباره ناموفق‌ها</button>
+			<button type="button" id="ss-retry-btn" onclick="retrySingleSync()" class="bw-ss-btn bw-ss-btn-primary hidden">تلاش دوباره</button>
+			<button type="button" id="ss-copy-error-btn" onclick="copySyncError(this)" class="bw-ss-btn hidden">کپی گزارش</button>
+			<button type="button" id="ss-copy-test-btn" onclick="copySingleSyncTestConfig(this)" class="bw-ss-btn bw-ss-btn-primary hidden">کپی کانفیگ تست</button>
+			<button type="button" id="ss-open-local-btn" onclick="ssOpenLocalUser()" class="bw-ss-btn hidden">کاربر لوکال</button>
+			<button type="button" id="ss-open-xui-btn" onclick="ssOpenXuiClient()" class="bw-ss-btn hidden">کلاینت ثنایی</button>
+			<button type="button" id="ss-go-settings-btn" onclick="ssGoSettings()" class="bw-ss-btn bw-ss-btn-primary hidden">تنظیمات ثنایی</button>
+			<button type="button" id="ss-close-footer" onclick="closeSingleSync()" class="bw-ss-btn">بستن</button>
 		</div>
 	</div>
 </div>
@@ -18892,58 +18999,158 @@ window.fillPatternihaValues = function() {
 			} catch (e) { bwSettingsSetText('xui-settings-status', 'خطا در ارتباط با سرور', 'error'); return false; }
 			finally { btn.disabled = false; }
 		}
-		// ---- persisted sync job popup (v1.10.0): single + overall ----
-		// The server job (D1) is the only source of truth; this popup
-		// polls it and renders the real current step. Refresh/close
-		// does not lose progress: on load the active job reopens here.
+		// ---- persisted sync job popup (v1.10.0, redesigned v1.32.0) ----
+		// One shared focused progress popup for single + overall +
+		// sub-links sync. The server job (D1) is the only source of
+		// truth; this popup polls it and renders the real current step.
+		// Closing while running continues in the background: a header
+		// indicator reopens the same job. Refresh reopens the active
+		// job on load. The 500ms tick updates only elapsed/ETA text,
+		// never re-renders the row list (scroll/filter never jump).
 		const SINGLE_SYNC_TITLES = ['خواندن کلاینت از ثنایی', 'بررسی فعال یا منقضی بودن', 'ساخت یا پیدا کردن کاربر لوکال', 'هماهنگی حجم و انقضا', 'تفکیک مصرف لوکال و ثنایی', 'پروکسی‌های VIP و آی‌پی تمیز', 'اکسترنال ساب ثنایی و تأیید آن', 'نتیجه نهایی'];
 		function ssEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+		function ssEnc(v) { return encodeURIComponent(String(v == null ? '' : v)).replace(/'/g, '%27'); }
 		function ssDurationText(ms) { const n = Number(ms) || 0; return n < 1000 ? n + 'ms' : (n / 1000).toFixed(1) + 's'; }
-		function ssStepIcon(status) {
-			if (status === 'running') return '<span class="w-5 h-5 rounded-full border-2 border-zinc-300 dark:border-zinc-700 border-t-black dark:border-t-white animate-spin flex-shrink-0"></span>';
-			if (status === 'done') return '<span class="w-5 h-5 rounded-full bg-green-600 text-white flex items-center justify-center flex-shrink-0"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg></span>';
-			if (status === 'error') return '<span class="w-5 h-5 rounded-full bg-red-600 text-white flex items-center justify-center flex-shrink-0"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12"></path></svg></span>';
-			if (status === 'warning') return '<span class="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center flex-shrink-0 font-black text-[11px]">!</span>';
-			if (status === 'skipped') return '<span class="w-5 h-5 rounded-full bg-zinc-300 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300 flex items-center justify-center flex-shrink-0"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 12h14"></path></svg></span>';
-			return '<span class="w-5 h-5 rounded-full border-2 border-zinc-300 dark:border-zinc-700 flex-shrink-0"></span>';
+		function ssClockText(ms) {
+			const total = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+			const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), sec = total % 60;
+			const pad = function(n) { return (n < 10 ? '0' : '') + n; };
+			return h ? h + ':' + pad(m) + ':' + pad(sec) : m + ':' + pad(sec);
 		}
-		function ssStepClass(status) {
-			if (status === 'running') return 'border-zinc-500 bg-gray-50 dark:bg-amoled-input/40';
-			if (status === 'done') return 'border-green-300 dark:border-green-800 bg-green-50/60 dark:bg-green-900/10';
-			if (status === 'error') return 'border-red-300 dark:border-red-800 bg-red-50/70 dark:bg-red-900/10';
-			if (status === 'warning') return 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-900/10';
-			if (status === 'skipped') return 'border-gray-200 dark:border-amoled-border bg-gray-50/50 dark:bg-amoled-input/20 opacity-75';
-			return 'border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-input/20 opacity-70';
+		function ssAgeText(ms) {
+			const n = Math.max(0, Number(ms) || 0);
+			if (n < 60000) return Math.max(1, Math.round(n / 1000)) + ' ثانیه';
+			if (n < 3600000) return Math.round(n / 60000) + ' دقیقه';
+			return (n / 3600000).toFixed(1) + ' ساعت';
+		}
+		function ssStepIcon(status) {
+			if (status === 'running') return '<span class="bw-ss-icon is-running" aria-hidden="true"></span>';
+			if (status === 'done') return '<span class="bw-ss-icon is-done" aria-hidden="true"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg></span>';
+			if (status === 'error') return '<span class="bw-ss-icon is-error" aria-hidden="true"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12"></path></svg></span>';
+			if (status === 'warning') return '<span class="bw-ss-icon is-warning" aria-hidden="true">!</span>';
+			if (status === 'skipped') return '<span class="bw-ss-icon is-skipped" aria-hidden="true"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 12h14"></path></svg></span>';
+			return '<span class="bw-ss-icon" aria-hidden="true"></span>';
+		}
+		function ssRowKey(st, i) { return String((st && (st.email || st.id)) || ('row-' + i)); }
+		function ssRowCategory(st) {
+			const status = (st && st.status) || 'pending';
+			if (status === 'running') return 'running';
+			if (status === 'error' || status === 'warning') return 'failed';
+			if (status === 'skipped') return 'already';
+			if (status === 'done') return 'done';
+			return 'queued';
+		}
+		function ssRowStatusText(st, isExt) {
+			const status = (st && st.status) || 'pending';
+			if (isExt) return status === 'running' ? 'در حال خواندن…' : status === 'done' ? 'آپدیت و تأیید شد' : status === 'error' ? 'خطا' : status === 'warning' ? 'نامعلوم / در صف' : status === 'skipped' ? 'به‌روز بود' : 'در صف';
+			return status === 'running' ? 'در حال انجام…' : status === 'done' ? 'انجام شد' : status === 'error' ? 'خطا' : status === 'warning' ? 'ارسال شد، تأیید نامعلوم' : status === 'skipped' ? 'رد شد' : 'در انتظار';
+		}
+		function ssVisibleSteps(steps, job) {
+			const rows = (steps || []).map(function(st, i) { return { st: st, i: i }; });
+			if (!job || job.type === 'single') return rows;
+			const filter = window.ssFilter || 'all';
+			const q = String(window.ssSearch || '').trim().toLowerCase();
+			return rows.filter(function(r) {
+				if (filter !== 'all' && ssRowCategory(r.st) !== filter) return false;
+				if (q) {
+					const hay = [r.st.title, r.st.email, r.st.username, r.st.id].join(' ').toLowerCase();
+					if (hay.indexOf(q) < 0) return false;
+				}
+				return true;
+			});
 		}
 		function renderSingleSyncSteps(steps, percent) {
 			const box = document.getElementById('ss-steps');
-			if (!box) return;
-			box.innerHTML = steps.map(function(st, i) {
-				const status = st.status || 'pending';
-				const isExt = !!(window.syncJob && window.syncJob.type === 'external_links');
-				const statusText = isExt
-					? (status === 'running' ? 'در حال خواندن…' : status === 'done' ? 'آپدیت و تأیید شد' : status === 'error' ? 'خطا' : status === 'warning' ? 'نامعلوم / در صف' : status === 'skipped' ? 'به‌روز بود' : 'در صف')
-					: (status === 'running' ? 'در حال انجام…' : status === 'done' ? 'انجام شد' : status === 'error' ? 'خطا' : status === 'warning' ? 'ارسال شد، تأیید نامعلوم' : status === 'skipped' ? 'رد شد' : 'در انتظار');
-				const statusCls = status === 'done' ? 'text-green-700 dark:text-green-400' : status === 'error' ? 'text-red-600 dark:text-red-400' : status === 'warning' ? 'text-amber-600 dark:text-amber-400' : status === 'running' ? 'text-gray-900 dark:text-zinc-100' : 'text-gray-500 dark:text-zinc-400';
-				return '<div class="flex items-start gap-3 p-3 rounded-2xl border transition ' + ssStepClass(status) + '">'
-					+ ssStepIcon(status)
-					+ '<div class="flex-1 min-w-0"><div class="flex items-center justify-between gap-2"><span class="text-xs font-black text-gray-900 dark:text-zinc-100">' + (i + 1) + '. ' + ssEsc(st.title || SINGLE_SYNC_TITLES[i] || '') + '</span>'
-					+ '<span class="text-[10px] font-black whitespace-nowrap ' + statusCls + '">' + statusText + ((status === 'running' && st.started_at) ? ' · <span dir="ltr">' + ssDurationText(Date.now() - st.started_at) + '</span>' : (st.duration_ms ? ' · <span dir="ltr">' + ssDurationText(st.duration_ms) + '</span>' : '')) + '</span></div>'
-					+ (isExt && st.username ? '<p class="text-[11px] font-bold text-gray-500 dark:text-zinc-400 mt-1">کاربر لوکال: ' + ssEsc(st.username) + '</p>' : '')
-					+ (st.detail ? '<p class="text-[11px] font-medium text-gray-500 dark:text-zinc-400 mt-1 leading-relaxed">' + ssEsc(st.detail) + '</p>' : '')
-					+ (isExt && st.oldUrl ? '<p dir="ltr" class="text-[10px] font-medium text-gray-400 mt-1 break-all text-left">old: ' + ssEsc(st.oldUrl) + '</p>' : '')
-					+ (isExt && st.newUrl ? '<p dir="ltr" class="text-[10px] font-medium text-gray-500 dark:text-zinc-400 mt-0.5 break-all text-left">new: ' + ssEsc(st.newUrl) + '</p>' : '')
-					+ (isExt && st.nextRetryAt && st.nextRetryAt > Date.now() ? '<p class="text-[10px] font-bold text-amber-600 dark:text-amber-400 mt-1">تلاش بعدی: ' + ssEsc(new Date(st.nextRetryAt).toLocaleString('fa-IR')) + '</p>' : '')
-					+ (st.error && st.error !== st.detail ? '<p dir="ltr" class="text-[10px] font-medium text-red-500 mt-1 leading-relaxed break-all text-left">' + ssEsc(st.error) + '</p>' : '')
-					+ '</div></div>';
-			}).join('');
-			const pctValue = Number.isFinite(percent) ? percent : Math.round(steps.filter(function(st) { return ['done','skipped','error','warning'].includes(st.status); }).length / Math.max(1, steps.length) * 100);
+			const job = window.syncJob || null;
+			const isExt = !!(job && job.type === 'external_links');
+			const jobRunning = !!(job && (job.status === 'running' || job.status === 'stopping'));
+			if (box) {
+				const visible = ssVisibleSteps(steps, job);
+				const expanded = window.ssExpanded || {};
+				const sig = JSON.stringify([job && job.id, job && job.type, jobRunning, window.ssFilter || 'all', window.ssSearch || '', expanded,
+					visible.map(function(r) { const st = r.st; return [r.i, st.status, st.title, st.username, st.detail, st.error, st.duration_ms, st.oldUrl, st.newUrl, st.nextRetryAt]; })]);
+				if (sig !== window.ssRowsSig || !box.innerHTML) {
+					const scrollTop = box.scrollTop || 0;
+					box.innerHTML = visible.length ? visible.map(function(r) {
+						const st = r.st, i = r.i;
+						const status = st.status || 'pending';
+						const key = ssRowKey(st, i);
+						const isOpen = !!expanded[key];
+						const detailShown = !!(st.detail && (isOpen || status === 'running' || status === 'error' || status === 'warning'));
+						const hasMore = !!(st.oldUrl || st.newUrl || st.nextRetryAt || (st.detail && !detailShown));
+						const dur = (status === 'running' && st.started_at)
+							? ' · <span dir="ltr" data-ss-dur="' + Number(st.started_at) + '">' + ssDurationText(Date.now() - st.started_at) + '</span>'
+							: (st.duration_ms ? ' · <span dir="ltr">' + ssDurationText(st.duration_ms) + '</span>' : '');
+						let html = '<div class="bw-ss-row is-' + ssEsc(status) + '" data-ss-row="' + ssEnc(key) + '">'
+							+ ssStepIcon(status)
+							+ '<div class="bw-ss-row-main"><div class="bw-ss-row-top"><span class="bw-ss-row-title">' + (i + 1) + '. ' + ssEsc(st.title || SINGLE_SYNC_TITLES[i] || '') + '</span>'
+							+ '<span class="bw-ss-row-state is-' + ssEsc(status) + '">' + ssRowStatusText(st, isExt) + dur + '</span></div>';
+						if (isExt && st.username) html += '<p class="bw-ss-row-sub">کاربر لوکال: ' + ssEsc(st.username) + '</p>';
+						if (detailShown) html += '<p class="bw-ss-row-detail">' + ssEsc(st.detail) + '</p>';
+						if (isOpen && isExt && st.oldUrl) html += '<p dir="ltr" class="bw-ss-row-url">old: ' + ssEsc(st.oldUrl) + '</p>';
+						if (isOpen && isExt && st.newUrl) html += '<p dir="ltr" class="bw-ss-row-url">new: ' + ssEsc(st.newUrl) + '</p>';
+						if (isOpen && isExt && st.nextRetryAt && st.nextRetryAt > Date.now()) html += '<p class="bw-ss-row-sub">تلاش بعدی: ' + ssEsc(new Date(st.nextRetryAt).toLocaleString('fa-IR')) + '</p>';
+						if (st.error && st.error !== st.detail) html += '<p dir="ltr" class="bw-ss-row-error">' + ssEsc(st.error) + '</p>';
+						html += '</div>';
+						const canRetry = isExt && !jobRunning && (status === 'error' || status === 'warning');
+						if (canRetry || hasMore) {
+							html += '<div class="bw-ss-row-actions">';
+							if (canRetry) html += '<button type="button" class="bw-ss-row-btn" data-email="' + ssEnc(st.email || st.id || '') + '" onclick="retryExternalLinkRow(this.dataset.email)">تلاش دوباره</button>';
+							if (hasMore) html += '<button type="button" class="bw-ss-row-btn" aria-expanded="' + (isOpen ? 'true' : 'false') + '" data-key="' + ssEnc(key) + '" onclick="ssToggleRow(this.dataset.key)">' + (isOpen ? 'بستن جزئیات' : 'جزئیات') + '</button>';
+							html += '</div>';
+						}
+						return html + '</div>';
+					}).join('') : '<div class="bw-ss-empty">ردیفی با این فیلتر نیست.</div>';
+					box.scrollTop = scrollTop;
+					window.ssRowsSig = sig;
+				}
+			}
+			const pctValue = Number.isFinite(percent) ? percent : Math.round((steps || []).filter(function(st) { return ['done','skipped','error','warning'].includes(st.status); }).length / Math.max(1, (steps || []).length) * 100);
 			const bar = document.getElementById('ss-progress-bar');
-			if (bar) bar.style.width = pctValue + '%';
+			if (bar && bar.style) bar.style.width = pctValue + '%';
+			const wrap = document.getElementById('ss-progress-wrap');
+			if (wrap && wrap.setAttribute) wrap.setAttribute('aria-valuenow', String(pctValue));
 			const pct = document.getElementById('ss-percent');
 			if (pct) pct.textContent = pctValue + '%';
 		}
+		function ssFilterChanged() {
+			const f = document.getElementById('ss-filter');
+			const s = document.getElementById('ss-search');
+			window.ssFilter = f ? f.value : 'all';
+			window.ssSearch = s ? s.value : '';
+			if (window.syncJob) renderSingleSyncSteps(window.syncJob.steps || [], window.syncJob.percent);
+		}
+		function ssToggleRow(encKey) {
+			let key = encKey;
+			try { key = decodeURIComponent(encKey || ''); } catch (e) {}
+			window.ssExpanded = window.ssExpanded || {};
+			window.ssExpanded[key] = !window.ssExpanded[key];
+			if (window.syncJob) renderSingleSyncSteps(window.syncJob.steps || [], window.syncJob.percent);
+		}
+		function ssJumpTo(kind) {
+			const job = window.syncJob;
+			if (!job) return;
+			const steps = job.steps || [];
+			let idx = -1;
+			for (let i = 0; i < steps.length; i++) {
+				const cat = ssRowCategory(steps[i]);
+				if ((kind === 'running' && cat === 'running') || (kind === 'failed' && cat === 'failed')) { idx = i; break; }
+			}
+			if (idx < 0) { if (typeof showToast === 'function') showToast(kind === 'running' ? 'کلاینت جاری‌ای نیست' : 'ردیف ناموفقی نیست', 'error'); return; }
+			window.ssFilter = 'all'; window.ssSearch = '';
+			const f = document.getElementById('ss-filter'); if (f) f.value = 'all';
+			const s = document.getElementById('ss-search'); if (s) s.value = '';
+			renderSingleSyncSteps(steps, job.percent);
+			if (typeof document.querySelector === 'function') {
+				const row = document.querySelector('[data-ss-row="' + ssEnc(ssRowKey(steps[idx], idx)) + '"]');
+				if (row) {
+					if (row.scrollIntoView) row.scrollIntoView({ block: 'center' });
+					if (row.classList) { row.classList.add('is-highlight'); setTimeout(function() { row.classList.remove('is-highlight'); }, 1600); }
+				}
+			}
+		}
 		function setSingleSyncModalState(show) {
+			window.ssModalOpen = !!show;
 			if (typeof bwSetModalState === 'function') { bwSetModalState('single-sync-modal', show); return; }
 			const modal = document.getElementById('single-sync-modal');
 			const card = document.getElementById('single-sync-card');
@@ -18956,31 +19163,94 @@ window.fillPatternihaValues = function() {
 				card.classList.remove('opacity-100', 'translate-y-0', 'sm:scale-100'); card.classList.add('opacity-0', 'translate-y-4', 'sm:scale-95');
 			}
 		}
-		function ssSetStatus(text) { const el = document.getElementById('ss-status'); if (el) el.textContent = text; }
+		function ssSetStatus(text, kind) {
+			const el = document.getElementById('ss-status');
+			if (!el) return;
+			el.textContent = text;
+			el.className = 'bw-ss-capsule' + (kind ? ' is-' + kind : '');
+		}
 		function ssSetPollNote(text) { const el = document.getElementById('ss-poll-note'); if (!el) return; el.textContent = text || ''; el.classList.toggle('hidden', !text); }
+		function ssTimeLine(job) {
+			if (!job || !job.started_at) return '';
+			const running = job.status === 'running' || job.status === 'stopping';
+			const end = running ? Date.now() : (job.finished_at || job.updated_at || Date.now());
+			const elapsed = Math.max(0, end - job.started_at);
+			let eta = 0;
+			if (running && job.counters && job.counters.etaMs) eta = Number(job.counters.etaMs) || 0;
+			else if (running && job.percent > 0 && job.percent < 100) eta = elapsed * (100 - job.percent) / job.percent;
+			return 'گذشته ' + ssClockText(elapsed) + (eta ? ' · باقی‌مانده تقریبی ' + ssClockText(eta) : '');
+		}
+		function ssTickUpdate() {
+			// Tick touches ONLY elapsed/ETA text and the running row's
+			// duration — never the row list, so scroll/filter/selection
+			// stay exactly where the user left them.
+			const job = window.syncJob;
+			if (!job || !['running', 'stopping'].includes(job.status)) { ssStopTick(); return; }
+			const timeEl = document.getElementById('ss-time');
+			if (timeEl) timeEl.textContent = ssTimeLine(job);
+			if (typeof document.querySelectorAll === 'function') {
+				document.querySelectorAll('[data-ss-dur]').forEach(function(el) {
+					const started = Number(el.getAttribute ? el.getAttribute('data-ss-dur') : (el.dataset && el.dataset.ssDur));
+					if (started) el.textContent = ssDurationText(Date.now() - started);
+				});
+			}
+			const cd = document.getElementById('ss-cooldown');
+			if (cd && job.counters && job.counters.cooldownUntil && job.counters.cooldownUntil <= Date.now()) cd.classList.add('hidden');
+		}
 		function ssStopTick() { if (window.syncJobTickTimer) { clearInterval(window.syncJobTickTimer); window.syncJobTickTimer = null; } }
 		function ssStartTick() {
 			ssStopTick();
-			window.syncJobTickTimer = setInterval(function() {
-				const job = window.syncJob;
-				if (!job || !['running', 'stopping'].includes(job.status)) { ssStopTick(); return; }
-				renderSingleSyncSteps(job.steps || [], job.percent);
-			}, 500);
+			window.syncJobTickTimer = setInterval(ssTickUpdate, 500);
 		}
-		function ssShowSummary(text, isError) {
+		function ssShowSummary(text, kind) {
 			const el = document.getElementById('ss-summary');
 			if (!el) return;
 			el.textContent = text || '';
 			el.classList.toggle('hidden', !text);
-			el.className = 'px-3 py-2.5 rounded-xl border text-[11px] font-black ' + (isError === 'warning' ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800' : isError ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300 dark:border-red-800' : 'bg-green-50 text-green-700 border-green-200 dark:bg-green-900/20 dark:text-green-300 dark:border-green-800');
+			el.className = 'bw-ss-summary' + (kind === 'warning' ? ' is-warning' : kind ? ' is-error' : ' is-ok') + (text ? '' : ' hidden');
+		}
+		function ssIsConfigError(job) {
+			if (!job) return false;
+			const text = [job.error || '', job.summary || ''].concat((job.steps || []).map(function(st) { return (st.error || '') + ' ' + (st.detail || ''); })).join(' ');
+			return /تنظیم نشده|تنظیمات ثنایی|توکن|احراز هویت|نام کاربری|رمز عبور|آدرس پنل|HTTP 401|HTTP 403|unauthorized|forbidden|not configured/i.test(text);
+		}
+		function ssMaybeConfigError(message) {
+			const btn = document.getElementById('ss-go-settings-btn');
+			if (btn) btn.classList.toggle('hidden', !ssIsConfigError({ error: String(message || ''), summary: '', steps: [] }));
 		}
 		function ssSetButtons(job) {
-			const running = job && (job.status === 'running' || job.status === 'stopping');
-			const canResume = job && (job.status === 'stopped' || job.status === 'error' || job.status === 'completed_with_warnings' || job.stale);
-			const hasError = job && (job.error || (job.steps || []).some(function(st) { return st.status === 'error' || st.status === 'warning'; }));
-			const hasFailed = job && (job.steps || []).some(function(st) { return st.status === 'error' || st.status === 'warning'; });
-			const map = { 'ss-stop-btn': running, 'ss-resume-btn': canResume, 'ss-retry-failed-btn': job && job.type === 'external_links' && !running && hasFailed, 'ss-retry-btn': job && job.type !== 'external_links' && (job.status === 'error' || job.status === 'stopped' || job.status === 'completed_with_warnings'), 'ss-copy-test-btn': job && job.type === 'single' && job.username && !running, 'ss-copy-error-btn': hasError };
+			const running = !!(job && (job.status === 'running' || job.status === 'stopping'));
+			const canResume = !!(job && (job.status === 'stopped' || job.status === 'error' || job.status === 'completed_with_warnings' || job.stale));
+			const hasFailed = !!(job && (job.steps || []).some(function(st) { return st.status === 'error' || st.status === 'warning'; }));
+			const finished = !!(job && !running);
+			const map = {
+				'ss-stop-btn': running,
+				'ss-resume-btn': canResume,
+				'ss-retry-failed-btn': !!(job && job.type === 'external_links' && !running && hasFailed),
+				'ss-retry-btn': !!(job && job.type !== 'external_links' && (job.status === 'error' || job.status === 'stopped' || job.status === 'completed_with_warnings')),
+				'ss-copy-test-btn': !!(job && job.type === 'single' && job.username && !running),
+				'ss-copy-error-btn': !!job,
+				'ss-open-local-btn': !!(job && job.type === 'single' && finished && job.username),
+				'ss-open-xui-btn': !!(job && job.type === 'single' && finished && job.email),
+				'ss-go-settings-btn': ssIsConfigError(job)
+			};
 			for (const id in map) { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', !map[id]); }
+			const closeBtn = document.getElementById('ss-close-footer');
+			if (closeBtn) closeBtn.textContent = running ? 'بستن و ادامه در پس‌زمینه' : 'بستن';
+		}
+		function ssUpdateIndicator(job) {
+			const el = document.getElementById('bw-sync-indicator');
+			if (!el) return;
+			const running = !!(job && (job.status === 'running' || job.status === 'stopping'));
+			el.classList.toggle('hidden', !running);
+			if (running) {
+				const label = job.type === 'all' ? 'همگام‌سازی کلی' : job.type === 'external_links' ? 'همگام‌سازی لینک‌های ساب' : 'همگام‌سازی کلاینت';
+				const text = document.getElementById('bw-sync-indicator-text');
+				if (text) text.textContent = label + ' ' + (Number(job.percent) || 0) + '%';
+			}
+		}
+		function ssMetric(label, value) {
+			return '<div class="bw-ss-metric"><span>' + ssEsc(label) + '</span><strong dir="ltr">' + ssEsc(value) + '</strong></div>';
 		}
 		function renderSyncJob(job) {
 			if (!job) return;
@@ -18990,32 +19260,50 @@ window.fillPatternihaValues = function() {
 			const title = document.getElementById('single-sync-title');
 			if (title) title.textContent = job.type === 'all' ? 'همگام‌سازی کلی ثنایی و لوکال' : job.type === 'external_links' ? 'همگام‌سازی لینک‌های ساب' : 'همگام‌سازی کلاینت';
 			const em = document.getElementById('ss-email');
-			if (em) em.textContent = job.type === 'all' || job.type === 'external_links' ? (job.currentClient || 'همه کلاینت‌ها') : (job.email || job.username || '-');
+			if (em) em.textContent = job.type === 'single'
+				? ((job.email || '-') + (job.username ? ' · ' + job.username : ''))
+				: (job.currentClient || 'همه کلاینت‌ها');
 			renderSingleSyncSteps(job.steps || [], job.percent);
 			const counters = document.getElementById('ss-counters');
 			if (counters) {
-				if (job.type === 'external_links' && job.counters) {
-					const c = job.counters;
-					const eta = c.etaMs ? ' · زمان تقریبی باقی‌مانده ' + Math.max(1, Math.round(c.etaMs / 1000)) + ' ثانیه' : '';
-					const cd = c.cooldownUntil && c.cooldownUntil > Date.now() ? ' · کول‌داون ریت‌لیمیت تا ' + new Date(c.cooldownUntil).toLocaleTimeString('fa-IR') : '';
-					counters.textContent = 'کل ' + (c.total || 0) + ' · آپدیت و تأیید ' + (c.done || 0) + ' · به‌روز بود ' + (c.already || 0) + ' · خطا ' + (c.failed || 0) + ' · نامعلوم/در صف ' + ((c.warning || 0) + (c.queued || 0)) + eta + cd;
+				const c = job.counters || {};
+				if (job.type === 'external_links') {
+					counters.innerHTML = ssMetric('کل', c.total || 0) + ssMetric('تأییدشده', c.done || 0) + ssMetric('به‌روز بود', c.already || 0) + ssMetric('ناموفق', c.failed || 0) + ssMetric('در صف', (c.warning || 0) + (c.queued || 0));
 					counters.classList.remove('hidden');
-				} else if (job.type === 'all' && job.counters) {
-					const c = job.counters;
-					counters.textContent = 'کلاینت فعلی: ' + (c.currentClient || job.currentClient || '-') + ' · انجام‌شده ' + Math.min(c.processed || 0, c.totalWork || c.processed || 0) + '/' + (c.totalWork || '-') + ' · ساخته ' + (c.created || 0) + ' · پاک‌سازی ' + ((c.deletedInactive || 0) + (c.deleted || 0)) + ' · پروکسی +' + (c.proxiesAdded || 0) + ' · اکسترنال ' + (c.externalAdded || 0) + ' · خطا ' + (c.errors || 0) + ' · در صف ' + (c.pending || 0);
+				} else if (job.type === 'all') {
+					counters.innerHTML = ssMetric('انجام‌شده', Math.min(c.processed || 0, c.totalWork || c.processed || 0) + '/' + (c.totalWork || '-'))
+						+ ssMetric('ساخته', c.created || 0) + ssMetric('پاک‌سازی', (c.deletedInactive || 0) + (c.deleted || 0))
+						+ ssMetric('پروکسی', '+' + (c.proxiesAdded || 0)) + ssMetric('اکسترنال', c.externalAdded || 0)
+						+ ssMetric('خطا', c.errors || 0) + ssMetric('در صف', c.pending || 0);
 					counters.classList.remove('hidden');
 				} else counters.classList.add('hidden');
 			}
+			const cd = document.getElementById('ss-cooldown');
+			if (cd) {
+				const until = job.counters && Number(job.counters.cooldownUntil);
+				if (until && until > Date.now()) {
+					cd.textContent = 'کول‌داون ریت‌لیمیت ثنایی تا ' + new Date(until).toLocaleTimeString('fa-IR') + '؛ تلاش‌ها خودکار و آروم ادامه پیدا می‌کند.';
+					cd.classList.remove('hidden');
+				} else cd.classList.add('hidden');
+			}
+			const tools = document.getElementById('ss-tools');
+			if (tools) tools.classList.toggle('hidden', job.type === 'single');
+			const timeEl = document.getElementById('ss-time');
+			if (timeEl) timeEl.textContent = ssTimeLine(job);
 			const runningStep = (job.steps || [])[job.current_step];
-			if (job.status === 'running') ssSetStatus(job.stale ? 'کار قطع شده به نظر می‌رسد؛ ادامه بزنید' : job.type === 'external_links' ? 'کلاینت ' + ((job.current_step || 0) + 1) + ' از ' + (job.steps || []).length + (runningStep ? ': ' + runningStep.title : '') : 'مرحله ' + ((job.current_step || 0) + 1) + ' از ' + (job.steps || []).length + (runningStep ? ': ' + runningStep.title : ''));
-			else if (job.status === 'stopping') ssSetStatus('در حال توقف…');
-			else if (job.status === 'done') ssSetStatus('کامل شد ✓');
-			else if (job.status === 'completed_with_warnings') ssSetStatus('کامل شد با هشدار ⚠');
-			else if (job.status === 'inactive') ssSetStatus('کلاینت غیرفعال/منقضی است');
-			else if (job.status === 'stopped') ssSetStatus('متوقف شد');
-			else if (job.status === 'error') ssSetStatus('با خطا تمام شد');
-			ssShowSummary(job.summary || '', job.status === 'completed_with_warnings' ? 'warning' : (job.status === 'error' || job.status === 'stopped'));
+			if (job.status === 'running') {
+				if (job.stale) ssSetStatus('قطع شده به نظر می‌رسد؛ آخرین فعالیت ' + ssAgeText(Date.now() - (job.heartbeat_at || job.updated_at || Date.now())) + ' پیش؛ ادامه بزنید', 'warning');
+				else ssSetStatus((job.type === 'external_links' ? 'کلاینت ' : 'مرحله ') + ((job.current_step || 0) + 1) + ' از ' + (job.steps || []).length + (runningStep ? ': ' + runningStep.title : ''), 'running');
+			}
+			else if (job.status === 'stopping') ssSetStatus('در حال توقف…', 'running');
+			else if (job.status === 'done') ssSetStatus('کامل شد', 'done');
+			else if (job.status === 'completed_with_warnings') ssSetStatus('کامل شد با هشدار', 'warning');
+			else if (job.status === 'inactive') ssSetStatus('کلاینت غیرفعال/منقضی است', 'warning');
+			else if (job.status === 'stopped') ssSetStatus('متوقف شد', 'stopped');
+			else if (job.status === 'error') ssSetStatus('با خطا تمام شد', 'error');
+			ssShowSummary(job.summary || '', job.status === 'completed_with_warnings' || job.status === 'inactive' ? 'warning' : (job.status === 'error' || job.status === 'stopped'));
 			ssSetButtons(job);
+			ssUpdateIndicator(job);
 			if (['running', 'stopping'].includes(job.status)) ssStartTick(); else ssStopTick();
 		}
 		function stopSyncJobPolling() { if (window.syncJobPollTimer) { clearTimeout(window.syncJobPollTimer); window.syncJobPollTimer = null; } window.syncJobPolling = false; }
@@ -19056,24 +19344,32 @@ window.fillPatternihaValues = function() {
 			return first;
 		}
 		async function refreshSyncJobDisplay() {
-			// Tab switch / focus / visibility return: re-read the active
-			// job from the server and reopen/update the popup with the
-			// latest state instead of showing a stale frozen step.
+			// Tab/focus return: re-read the job. An open popup updates in
+			// place; a closed one stays closed (header indicator only) —
+			// closing meant "continue in background", not "reopen on me".
 			if (typeof document !== 'undefined' && document.hidden) return null;
 			if (window.syncJobId) {
 				const job = await pollSyncJobOnce();
-				if (job && ['running', 'stopping'].includes(job.status)) {
-					setSingleSyncModalState(true);
-					if (!window.syncJobPolling) startSyncJobPolling();
-				}
+				if (job && ['running', 'stopping'].includes(job.status) && !window.syncJobPolling) startSyncJobPolling();
 				return job;
 			}
 			return checkActiveSyncJob();
 		}
-		async function startSyncJobRequest(type, email, username) {
+		function reopenSyncJob() {
+			if (!window.syncJobId) return checkActiveSyncJob();
 			setSingleSyncModalState(true);
-			ssSetStatus('در حال شروع همگام‌سازی…');
+			if (window.syncJob) renderSyncJob(window.syncJob);
+			startSyncJobPolling();
+			return window.syncJob || null;
+		}
+		async function startSyncJobRequest(type, email, username) {
+			window.ssFilter = 'all'; window.ssSearch = ''; window.ssExpanded = {}; window.ssRowsSig = '';
+			const f = document.getElementById('ss-filter'); if (f) f.value = 'all';
+			const s = document.getElementById('ss-search'); if (s) s.value = '';
+			setSingleSyncModalState(true);
+			ssSetStatus('در حال شروع همگام‌سازی…', 'running');
 			ssShowSummary('', false);
+			ssMaybeConfigError('');
 			const res = await fetch('/api/xui/sync-jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: type, email: email || '', username: username || '' }) });
 			const data = await res.json().catch(function() { return null; });
 			if (!data || !data.job) throw new Error((data && data.error) || 'شروع همگام‌سازی ناموفق بود');
@@ -19085,7 +19381,7 @@ window.fillPatternihaValues = function() {
 		async function runSingleSync() {
 			const target = window.singleSyncTarget || {};
 			try { return await startSyncJobRequest('single', target.email || '', target.username || ''); }
-			catch (e) { ssSetStatus('خطا'); ssShowSummary((e && e.message) || 'خطا در ارتباط با سرور', true); return null; }
+			catch (e) { ssSetStatus('خطا', 'error'); ssShowSummary((e && e.message) || 'خطا در ارتباط با سرور', true); ssMaybeConfigError(e && e.message); return null; }
 		}
 		function openSingleSync(encodedEmail, encodedUsername) {
 			let email = '', username = '';
@@ -19097,11 +19393,19 @@ window.fillPatternihaValues = function() {
 			setSingleSyncModalState(true);
 			return runSingleSync();
 		}
-		function closeSingleSync() { stopSyncJobPolling(); ssStopTick(); setSingleSyncModalState(false); }
+		function closeSingleSync() {
+			// Closing never stops the job. While it runs, polling keeps
+			// the header indicator honest; reopening shows the same job.
+			setSingleSyncModalState(false);
+			ssStopTick();
+			const job = window.syncJob;
+			if (!job || !['running', 'stopping'].includes(job.status)) stopSyncJobPolling();
+			ssUpdateIndicator(job);
+		}
 		function handleSingleSyncOverlayClick(event) { if (event && event.target && event.target.id === 'single-sync-modal') closeSingleSync(); }
 		async function stopSingleSync() {
 			if (!window.syncJobId) return;
-			ssSetStatus('در حال توقف…');
+			ssSetStatus('در حال توقف…', 'running');
 			try {
 				const res = await fetch('/api/xui/sync-jobs/' + encodeURIComponent(window.syncJobId) + '/stop', { method: 'POST' });
 				const data = await res.json().catch(function() { return null; });
@@ -19112,7 +19416,7 @@ window.fillPatternihaValues = function() {
 		function stopXuiSyncNow() { return stopSingleSync(); }
 		async function resumeSingleSync() {
 			if (!window.syncJobId) return null;
-			ssSetStatus('در حال ادامه از همان مرحله…');
+			ssSetStatus('در حال ادامه از همان مرحله…', 'running');
 			try {
 				const res = await fetch('/api/xui/sync-jobs/' + encodeURIComponent(window.syncJobId) + '/resume', { method: 'POST' });
 				const data = await res.json().catch(function() { return null; });
@@ -19125,11 +19429,12 @@ window.fillPatternihaValues = function() {
 			if (window.syncJob && window.syncJob.type === 'all') return syncXuiLocalNow();
 			return runSingleSync();
 		}
-		function syncErrorReportText(job) {
+		function syncFullReportText(job) {
 			if (!job) return '';
-			const lines = ['گزارش خطای همگام‌سازی بلو ورکر', 'نوع: ' + (job.type === 'all' ? 'کلی' : job.type === 'external_links' ? 'لینک‌های ساب' : 'تکی'), 'کلاینت ثنایی: ' + (job.email || '-'), 'کاربر لوکال: ' + (job.username || '-'), 'شناسه کار: ' + job.id, 'وضعیت: ' + job.status, 'شروع: ' + new Date(job.started_at).toISOString(), 'آخرین فعالیت: ' + new Date(job.heartbeat_at || job.updated_at).toISOString(), 'خلاصه: ' + (job.summary || '-')];
+			const lines = ['گزارش همگام‌سازی بلو ورکر', 'نوع: ' + (job.type === 'all' ? 'کلی' : job.type === 'external_links' ? 'لینک‌های ساب' : 'تکی'), 'کلاینت ثنایی: ' + (job.email || job.currentClient || '-'), 'کاربر لوکال: ' + (job.username || '-'), 'شناسه کار: ' + job.id, 'وضعیت: ' + job.status, 'پیشرفت: ' + (Number(job.percent) || 0) + '%', 'شروع: ' + new Date(job.started_at).toISOString(), 'آخرین فعالیت: ' + new Date(job.heartbeat_at || job.updated_at).toISOString(), 'خلاصه: ' + (job.summary || '-')];
+			if (job.counters && Object.keys(job.counters).length) lines.push('شمارنده‌ها: ' + JSON.stringify(job.counters));
 			(job.steps || []).forEach(function(st, i) {
-				lines.push((i + 1) + '. ' + st.title + ' [' + st.status + (st.duration_ms ? ' · ' + st.duration_ms + 'ms' : '') + ']');
+				lines.push((i + 1) + '. ' + st.title + (st.username ? ' (کاربر لوکال: ' + st.username + ')' : '') + ' [' + st.status + (st.duration_ms ? ' · ' + st.duration_ms + 'ms' : '') + ']');
 				if (st.detail) lines.push('   ' + st.detail);
 				if (st.oldUrl) lines.push('   old: ' + st.oldUrl);
 				if (st.newUrl) lines.push('   new: ' + st.newUrl);
@@ -19139,15 +19444,16 @@ window.fillPatternihaValues = function() {
 			if (job.error) lines.push('ارور نهایی: ' + job.error);
 			return lines.join('\\n');
 		}
+		function syncErrorReportText(job) { return syncFullReportText(job); }
 		async function copySyncError(el) {
-			const text = syncErrorReportText(window.syncJob);
+			const text = syncFullReportText(window.syncJob);
 			if (!text) return null;
 			const oldText = el ? el.textContent : '';
 			try {
 				await navigator.clipboard.writeText(text);
 				if (el) el.textContent = 'کپی شد ✓';
-				if (typeof showToast === 'function') showToast('گزارش ارور کپی شد ✓', 'success');
-				setTimeout(function() { if (el) el.textContent = oldText || 'کپی ارور'; }, 1800);
+				if (typeof showToast === 'function') showToast('گزارش همگام‌سازی کپی شد ✓', 'success');
+				setTimeout(function() { if (el) el.textContent = oldText || 'کپی گزارش'; }, 1800);
 			} catch (e) { if (typeof showToast === 'function') showToast('کپی ناموفق بود', 'error'); }
 			return text;
 		}
@@ -19170,6 +19476,27 @@ window.fillPatternihaValues = function() {
 				if (typeof showToast === 'function') showToast('خطا: ' + ((e && e.message) || 'کپی ناموفق'), 'error');
 				return null;
 			}
+		}
+		function ssOpenLocalUser() {
+			const username = (window.syncJob && window.syncJob.username) || (window.singleSyncTarget || {}).username || '';
+			if (!username) return;
+			closeSingleSync();
+			if (typeof editUser === 'function') editUser(encodeURIComponent(username));
+		}
+		async function ssOpenXuiClient() {
+			const email = (window.syncJob && window.syncJob.email) || (window.singleSyncTarget || {}).email || '';
+			if (!email) return;
+			closeSingleSync();
+			const findIdx = function() { return (window.xuiTabClients || []).findIndex(function(c) { return c && c.email === email; }); };
+			let idx = findIdx();
+			if (idx < 0 && typeof loadXuiUsersTab === 'function') { try { await loadXuiUsersTab(true); } catch (e) {} idx = findIdx(); }
+			if (idx >= 0 && typeof openXuiClientEdit === 'function') openXuiClientEdit(idx);
+			else if (typeof showToast === 'function') showToast('کلاینت در فهرست ثنایی پیدا نشد', 'error');
+		}
+		function ssGoSettings() {
+			closeSingleSync();
+			if (typeof toggleSettingsModal === 'function') toggleSettingsModal(true);
+			if (typeof bwSettingsTab === 'function') bwSettingsTab('xui');
 		}
 		// Escape/backdrop/focus for sync popup: shared modal manager (v1.25.0).
 		async function checkActiveSyncJob() {
@@ -19194,24 +19521,29 @@ window.fillPatternihaValues = function() {
 		async function syncXuiLocalNow() {
 			if (typeof isXuiSettingsDirty === 'function' && isXuiSettingsDirty() && typeof showToast === 'function') showToast('همگام‌سازی با تنظیمات ذخیره‌شده ثنایی انجام می‌شود، نه تغییرات ذخیره‌نشده فرم.', 'error');
 			try { return await startSyncJobRequest('all', '', ''); }
-			catch (e) { ssSetStatus('خطا'); ssShowSummary((e && e.message) || 'خطا در همگام‌سازی', true); if (typeof showToast === 'function') showToast('خطا در همگام‌سازی', 'error'); return null; }
+			catch (e) { ssSetStatus('خطا', 'error'); ssShowSummary((e && e.message) || 'خطا در همگام‌سازی', true); ssMaybeConfigError(e && e.message); if (typeof showToast === 'function') showToast('خطا در همگام‌سازی', 'error'); return null; }
 		}
 		async function reconcileXuiNow() { return syncXuiLocalNow(); }
 		async function syncExternalLinksNow() {
 			if (typeof isXuiSettingsDirty === 'function' && isXuiSettingsDirty() && typeof showToast === 'function') showToast('همگام‌سازی لینک‌ها با تنظیمات ذخیره‌شده ثنایی انجام می‌شود، نه تغییرات ذخیره‌نشده فرم.', 'error');
 			try { return await startSyncJobRequest('external_links', '', ''); }
-			catch (e) { ssSetStatus('خطا'); ssShowSummary((e && e.message) || 'خطا در همگام‌سازی لینک‌های ساب', true); if (typeof showToast === 'function') showToast('خطا در همگام‌سازی لینک‌های ساب', 'error'); return null; }
+			catch (e) { ssSetStatus('خطا', 'error'); ssShowSummary((e && e.message) || 'خطا در همگام‌سازی لینک‌های ساب', true); ssMaybeConfigError(e && e.message); if (typeof showToast === 'function') showToast('خطا در همگام‌سازی لینک‌های ساب', 'error'); return null; }
 		}
-		async function retryFailedExternalLinks() {
+		async function retryFailedExternalLinks(onlyEmail) {
 			if (!window.syncJobId) return null;
-			ssSetStatus('در حال تلاش دوباره ناموفق‌ها…');
+			ssSetStatus(onlyEmail ? 'در حال تلاش دوباره همان کلاینت…' : 'در حال تلاش دوباره ناموفق‌ها…', 'running');
 			try {
-				const res = await fetch('/api/xui/sync-jobs/' + encodeURIComponent(window.syncJobId) + '/retry-failed', { method: 'POST' });
+				const res = await fetch('/api/xui/sync-jobs/' + encodeURIComponent(window.syncJobId) + '/retry-failed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(onlyEmail ? { email: onlyEmail } : {}) });
 				const data = await res.json().catch(function() { return null; });
 				if (data && data.job) { renderSyncJob(data.job); startSyncJobPolling(); return data.job; }
 				ssShowSummary((data && data.error) || 'تلاش دوباره ناموفق بود', true);
 			} catch (e) { ssShowSummary('خطا در ارتباط با سرور', true); }
 			return null;
+		}
+		function retryExternalLinkRow(encEmail) {
+			let email = encEmail;
+			try { email = decodeURIComponent(encEmail || ''); } catch (e) {}
+			return retryFailedExternalLinks(email);
 		}
 		async function loadXuiUserLinks(username) {
 			window.xuiLinkedEmails = [];
@@ -20446,8 +20778,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.31.0';
+		const CURRENT_VERSION = '1.32.0';
 		const CHANGELOG = {
+			'1.32.0': 'مرحله هفتم بازطراحی پنل، پاپ‌آپ‌های همگام‌سازی: هر سه سینک تکی و کلی و لینک‌های ساب در همان یک پاپ‌آپ مشترک متمرکز بر پیشرفت، قاب تخت سیاه‌وسفید بدون کهربایی، سربرگ نوع و هدف و کپسول وضعیت، یک نوار پیشرفت با درصد و زمان گذشته و باقی‌مانده تقریبی، مراحل و فازهای فشرده، شمارنده‌های برابر خوانا و کول‌داون ریت‌لیمیت جدا، فیلتر و جستجو و پرش به کلاینت جاری یا اولین ناموفق، تلاش دوباره همان ردیف ناموفق، کپی گزارش کامل همیشه، لینک کاربر لوکال و کلاینت ثنایی بعد از سینک تکی، رفتن مستقیم به تنظیمات ثنایی هنگام خطای پیکربندی، نشان کار در حال انجام در سربرگ پنل برای بازکردن دوباره بعد از بستن و ادامه در پس‌زمینه، تیک فقط برای زمان و ETA بدون رندر کل فهرست و نپریدن اسکرول و فیلتر، سن آخرین فعالیت هنگام stale؛ job ماندگار و توقف و ادامه و کول‌داون و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.31.0': 'مرحله ششم بازطراحی پنل، تنظیمات سریع سبک و تک‌صفحه‌ای: بدون تب و بدون باکس و چیپ تکراری، سربرگ یک‌خطی با وضعیت کاربر، ردیف سوییچ فرگمنت و ECH و مستقیم و آیفون، پریست و فینگرپرینت کامل، آی‌پی تمیز و پورت و پروتکل چیپی و عملیات کوچک در یک صفحه بدون اسکرول دسکتاپ، بازشدن فوری با داده کارت و اصلاح بی‌صدای رکورد کامل فقط روی کنترل دست‌نخورده، حفظ تایپ آی‌پی و پورت و اعمال با Enter یا خروج از فیلد با خطای داخل فرم، حفظ مقدار سفارشی فرگمنت و ECH، نتیجه واقعی رفرش پروکسی، صف جدا برای هر کاربر و بازخورد فوری و برگشت هنگام خطا؛ ریست و فعال و غیرفعال فقط لوکال و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.30.0': 'مرحله پنجم بازطراحی پنل، پاپ‌آپ تنظیمات: قاب تخت سیاه‌وسفید چهارتبی عمومی و ظاهر و ثنایی و همگام‌سازی و امنیت و پشتیبان و سیستم و ابزارها، سربرگ وضعیت نسخه و ثنایی و توکن کلودفلر و ریجن و تغییرات ذخیره‌نشده، فوتر ثابت ذخیره تنظیمات ثنایی، برچسب فوری و محل ذخیره هر کنترل، شانزده قابلیت افزوده شامل تم و سیاه‌سفید و آپدیت دستی و توکن و ریجن و ری‌استارت و نصب اپ و کپی آدرس و خروج و پروکسی تلگرام و سینک لینک ساب و بازکردن ثنایی و حذف راز ذخیره‌شده و آی‌پی پیشنهادی و نمایش رمز و مصرف کلودفلر و D1، حذف برگشت‌پذیر راز ثنایی و تست دقیق مقادیر ذخیره‌نشده، وضعیت و لاگ ساخت‌یافته سینک، تغییر رمز با تکرار و خطای داخل فرم، پشتیبان و بازیابی با پیش‌نمایش و گزارش، لود مستقل بخش‌ها و محافظ ترتیب درخواست؛ قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',

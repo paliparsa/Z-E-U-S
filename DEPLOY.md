@@ -346,6 +346,27 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.32.0 redesign step 7: sync popups.
+Single, overall and sub-links sync keep ONE shared focused progress
+popup (no tabs/dashboard): flat black/white frame with no amber,
+header type/target/status capsule, one progress bar with percent,
+elapsed and approximate remaining time, compact step/phase rows,
+equal readable counters and a separate 429 cooldown line.
+Filter/search/jump-to-current-or-first-failed on row lists,
+per-row retry for a failed sub-link client (retry-failed accepts an
+optional email; global cooldown still respected), masked old/new
+links only when a row is expanded, always-available full report
+copy, local-user/Sanaei-client links after single sync, direct
+go-to-Sanaei-settings on configuration/auth errors, and a header
+running indicator that reopens the same job after closing with
+"close and continue in background". The 500ms tick updates only
+elapsed/ETA and the running row duration, never re-renders the
+list, so scroll/filter/selection do not jump; stale shows the age
+of the last activity. Persisted jobs, stop/resume, retry-failed,
+429 cooldown/backoff and Sanaei read-only rules unchanged: no
+client mutation, only dedicated externalLinks with preserve,
+stop-on-unknown and read-back verification.
+
 1.31.0 redesign step 6: lean quick settings popup.
 Single compact flat black/white screen, deliberately NOT tabbed or
 heavy like edit/settings: one-line header (username, status capsule,
