@@ -346,6 +346,27 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.31.0 redesign step 6: lean quick settings popup.
+Single compact flat black/white screen, deliberately NOT tabbed or
+heavy like edit/settings: one-line header (username, status capsule,
+neutral close), toggle row (fragment/ECH/direct/iPhone), operator
+preset + full fingerprint list, clean IP/port/protocol chips and a
+small actions row (refresh proxies, local reset volume/time, local
+enable/disable, copy test config), footer one-line status plus small
+rotate-token danger text and full-edit link. No five boxes, no
+duplicate chips/descriptions, no desktop scroll; mobile compact
+bottom sheet, 44px targets, pure-black dark, red/green only for
+status/error/danger, monochrome switches. Opens instantly from card
+data with controls clickable; the full record loads silently and
+corrects only untouched controls (request-order guard), typing in
+clean IP/port is never overwritten, Enter/blur applies with inline
+error and an unsaved dot. Custom fragment/ECH values survive off/on.
+Refresh proxies reports the real result (fresh count, zero, or
+failure) in the status line. Per-user queue, optimistic instant
+feedback, same-control merge and revert with exact reason unchanged.
+Reset/enable are explicitly local-only; Sanaei read-only rules
+unchanged: no client mutation, only dedicated externalLinks.
+
 1.30.0 redesign step 5: settings popup.
 Flat black/white four-tab frame (general/appearance, Sanaei/sync,
 security/backup, system/tools) with version/Sanaei/Cloudflare-token/
