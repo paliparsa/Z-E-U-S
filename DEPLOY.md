@@ -346,6 +346,16 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.13.0 top bar redesign: the dashboard header is replaced with a
+sticky glass black/white bar in the login design language (new logo,
+Blue Worker name + version badge, no Zeus look), compact stat chips
+(traffic, online, daily requests, D1 quota) with minimal progress bars
+that wrap to a tidy two-column row on mobile without horizontal
+scroll, unified 44px settings/theme/logout/new-user buttons (new-user
+primary), and a green/red Sanaei status capsule fed from the existing
+settings state (no extra polling). All previous header actions and
+stat ids/handlers are preserved. Sanaei read-only rules unchanged.
+
 1.12.2 external-sub queue fix:
 Current externalLinks are read only from the official
 GET clients/get/{email} payload {client, inboundIds, externalLinks};

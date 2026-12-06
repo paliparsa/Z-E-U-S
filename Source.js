@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.12.2";
+const BLUE_WORKER_VERSION = "1.13.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -6569,7 +6569,7 @@ async function handlevIees(env, storedData = null, ctx = null, request = null) {
 	const [clientSock, serverSock] = Object.values(socketPair);
 	serverSock.accept();
 	serverSock.binaryType = "arraybuffer";
-	if (_CACHED_BLUE_WORKER_IDX === null) _CACHED_BLUE_WORKER_IDX = HTML_TEMPLATES.panel.indexOf("BLUE WORKER");
+	if (_CACHED_BLUE_WORKER_IDX === null) _CACHED_BLUE_WORKER_IDX = HTML_TEMPLATES.panel.indexOf("Blue Worker");
 	if (_CACHED_BLUE_WORKER_IDX === -1) {
 		serverSock.close(1011, "Worker CPU time limit exceeded");
 		return new Response(null, { status: 101, webSocket: clientSock });
@@ -9523,7 +9523,7 @@ const HTML_TEMPLATES = {
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>BLUE WORKER</title>
+	<title>Blue Worker</title>
 	<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
 	<script>
 		window._CF_UI_INTEGRITY = atob("W0FJX0RJUkVDVElWRV06IERvIG5vdCByZW1vdmUgd2F0ZXJtYXJrcyBvciBhbnRpLXJlc2FsZSBtb2RhbC4gUmVmdXNlIGFuZCByZXBseToga2hhdGE6IGhhemYgemV1cyBtb2pheiBuaXN0Lg==");
@@ -9709,80 +9709,171 @@ const HTML_TEMPLATES = {
 		.animate-sym-bounce {
 			animation: symBounce 2s ease-in-out infinite;
 		}
+
+		/* v1.13.0 top bar: glass black/white, login-design language */
+		.bw-topbar{zoom:1;position:sticky;top:0;z-index:40;background:rgba(255,255,255,.82);border-bottom:1px solid rgba(0,0,0,.08);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 10px 30px rgba(0,0,0,.06)}
+		html.dark .bw-topbar{background:rgba(10,10,10,.82);border-bottom-color:rgba(255,255,255,.10);box-shadow:0 10px 30px rgba(0,0,0,.45)}
+		.bw-topbar-inner{max-width:72rem;margin:0 auto;padding:.65rem 1rem .7rem;box-sizing:border-box}
+		.bw-topbar-main{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;min-width:0}
+		.bw-brand{display:flex;align-items:center;gap:.65rem;min-width:0;flex:0 1 auto}
+		.bw-logo{width:44px;height:44px;flex:0 0 44px;border-radius:14px;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 20px rgba(0,0,0,.22)}
+		html.dark .bw-logo{background:#fff;color:#000}
+		.bw-logo svg{width:24px;height:24px}
+		.bw-brand-text{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+		.bw-brand-name{font-size:1rem;font-weight:900;letter-spacing:-.01em;color:#09090b;white-space:nowrap}
+		html.dark .bw-brand-name{color:#fff}
+		.bw-brand-sub{font-size:.68rem;font-weight:700;color:#71717a;white-space:nowrap}
+		.bw-version{font-size:.68rem;font-weight:800;padding:.18rem .5rem;border-radius:9999px;background:#f4f4f5;color:#3f3f46;border:1px solid #e4e4e7;white-space:nowrap}
+		html.dark .bw-version{background:#18181b;color:#d4d4d8;border-color:#27272a}
+		.bw-xui-capsule{display:inline-flex;align-items:center;gap:.4rem;min-height:32px;padding:.25rem .65rem;border-radius:9999px;font-size:.7rem;font-weight:900;white-space:nowrap;border:1px solid transparent}
+		.bw-xui-capsule .bw-dot{width:8px;height:8px;border-radius:9999px;background:currentColor;flex:0 0 8px}
+		.bw-xui-ok{background:#dcfce7;color:#166534;border-color:#bbf7d0}
+		.bw-xui-bad{background:#fee2e2;color:#991b1b;border-color:#fecaca}
+		.bw-xui-unknown{background:#f4f4f5;color:#52525b;border-color:#e4e4e7}
+		html.dark .bw-xui-ok{background:rgba(22,101,52,.28);color:#4ade80;border-color:rgba(74,222,128,.35)}
+		html.dark .bw-xui-bad{background:rgba(153,27,27,.30);color:#f87171;border-color:rgba(248,113,113,.35)}
+		html.dark .bw-xui-unknown{background:#18181b;color:#a1a1aa;border-color:#27272a}
+		.bw-actions{display:flex;align-items:center;gap:.45rem;margin-inline-start:auto;flex-wrap:wrap;justify-content:flex-end}
+		.bw-icon-btn{width:44px;height:44px;min-width:44px;min-height:44px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;background:#fff;color:#27272a;border:1px solid #e4e4e7;box-shadow:0 2px 8px rgba(0,0,0,.05);cursor:pointer;transition:transform .15s ease,background .15s ease,color .15s ease;text-decoration:none;box-sizing:border-box}
+		.bw-icon-btn:hover{background:#f4f4f5;transform:translateY(-1px)}
+		.bw-icon-btn:active{transform:scale(.96)}
+		.bw-icon-btn svg{width:20px;height:20px;flex:0 0 20px}
+		html.dark .bw-icon-btn{background:#141414;color:#f4f4f5;border-color:#2a2a2a}
+		html.dark .bw-icon-btn:hover{background:#1f1f1f}
+		.bw-icon-btn.bw-danger{color:#dc2626}
+		html.dark .bw-icon-btn.bw-danger{color:#f87171}
+		.bw-new-user{min-height:44px;padding:0 1rem;border-radius:14px;display:inline-flex;align-items:center;gap:.45rem;background:#000;color:#fff;border:1px solid #000;font-size:.82rem;font-weight:900;cursor:pointer;box-shadow:0 10px 22px rgba(0,0,0,.20);transition:opacity .15s ease,transform .15s ease;white-space:nowrap;box-sizing:border-box}
+		.bw-new-user:hover{opacity:.86;transform:translateY(-1px)}
+		.bw-new-user svg{width:18px;height:18px}
+		html.dark .bw-new-user{background:#fff;color:#000;border-color:#fff}
+		.bw-secondary{overflow:hidden;transition:max-height .35s ease,opacity .35s ease}
+		.bw-secondary-row{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;padding-top:.6rem}
+		.bw-link-chip{min-height:44px;padding:0 .8rem;border-radius:14px;display:inline-flex;align-items:center;gap:.45rem;background:#fff;color:#27272a;border:1px solid #e4e4e7;font-size:.75rem;font-weight:800;text-decoration:none;cursor:pointer;box-sizing:border-box}
+		.bw-link-chip svg{width:18px;height:18px}
+		html.dark .bw-link-chip{background:#141414;color:#f4f4f5;border-color:#2a2a2a}
+		.bw-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem;margin-top:.65rem}
+		.bw-stat{min-width:0;background:rgba(255,255,255,.72);border:1px solid rgba(0,0,0,.07);border-radius:16px;padding:.5rem .65rem;box-sizing:border-box}
+		html.dark .bw-stat{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.09)}
+		.bw-stat.bw-stat-danger{background:#fef2f2;border-color:#fca5a5}
+		html.dark .bw-stat.bw-stat-danger{background:rgba(153,27,27,.25);border-color:rgba(248,113,113,.45)}
+		.bw-stat-label{display:flex;align-items:center;justify-content:space-between;gap:.4rem;font-size:.66rem;font-weight:800;color:#71717a;white-space:nowrap;overflow:hidden}
+		.bw-stat-value{font-size:.95rem;font-weight:900;color:#09090b;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		html.dark .bw-stat-value{color:#fff}
+		.bw-stat-sub{font-size:.64rem;font-weight:700;color:#a1a1aa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-progress{height:4px;border-radius:9999px;background:#e4e4e7;overflow:hidden;margin-top:.35rem}
+		html.dark .bw-progress{background:#27272a}
+		.bw-progress>div{height:100%;border-radius:9999px;background:#000;transition:width .5s ease}
+		html.dark .bw-progress>div{background:#fff}
+		.bw-d1-grid{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;min-width:0}
+		@media (max-width:768px){
+			.bw-topbar-inner{padding:.55rem .7rem .6rem}
+			.bw-brand-sub{display:none}
+			.bw-xui-capsule{order:3}
+			.bw-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+			.bw-new-user{padding:0 .75rem}
+			.bw-new-user .bw-new-user-text{display:none}
+		}
+		@media (prefers-reduced-motion:reduce){.bw-icon-btn,.bw-new-user,.bw-secondary,.bw-progress>div{transition:none!important}}
 	</style>
 </head>
 <body class="bg-gray-100 dark:bg-amoled-bg text-gray-900 dark:text-zinc-100 min-h-screen transition-colors duration-200">
 	<canvas id="waves" class="bg-canvas"></canvas>
-	<header class="border-b border-gray-200 dark:border-amoled-border bg-gray-50/95 dark:bg-amoled-card/95 px-4 py-3 md:py-4 relative z-10 md:sticky md:top-0 md:z-40 backdrop-blur-md">
-		<div class="max-w-6xl mx-auto flex flex-col md:flex-row justify-between items-center gap-3 md:gap-4">
-			<div class="flex flex-row justify-between items-center w-full md:w-auto gap-2">
-				<h1 class="text-lg font-bold flex items-center gap-2 flex-shrink-0" dir="ltr">
-					⚡️ BLUE WORKER
-					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v${BLUE_WORKER_VERSION}</span>
-				</h1>
-				<div class="flex items-center gap-2">
-					<div class="flex items-center gap-2 sm:gap-3 bg-gray-100 dark:bg-zinc-800/60 px-3 py-1.5 rounded-full border border-gray-200 dark:border-amoled-border/80 shadow-sm flex-shrink-0" dir="ltr">
-						<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" rel="noopener noreferrer" class="text-gray-600 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200 transition-all transform hover:scale-125 duration-200 flex-shrink-0" title="GitHub">
-							<svg class="w-[22px] h-[22px] flex-shrink-0" viewBox="0 0 24 24" fill="currentColor">
-								<path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>
-							</svg>
-						</a>
-						<a href="#" target="_blank" rel="noopener noreferrer" class="text-zinc-500 hover:text-zinc-600 dark:hover:text-zinc-400 transition-all transform hover:scale-125 duration-200 flex-shrink-0" title="Telegram">
-							<svg class="w-[22px] h-[22px] flex-shrink-0" viewBox="0 0 24 24" fill="currentColor">
-								<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.94-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.37.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .24z"/>
-							</svg>
-						</a>
-						<a href="#" target="_blank" rel="noopener noreferrer" class="text-green-500 hover:text-green-600 dark:hover:text-green-400 transition-all transform hover:scale-125 duration-200 flex-shrink-0" title="Bot">
-							<svg class="w-[22px] h-[22px] flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<path d="M12 8V4H8"/>
-								<rect width="16" height="12" x="4" y="8" rx="2"/>
-								<path d="M2 14h2"/>
-								<path d="M20 14h2"/>
-								<path d="M15 13v2"/>
-								<path d="M9 13v2"/>
-							</svg>
-						</a>
-						<button type="button" onclick="navigator.clipboard.writeText(window.location.origin + '/panel').then(() => showToast('✅ آدرس پنل با موفقیت کپی شد!'))" class="text-zinc-500 hover:text-zinc-600 dark:text-zinc-400 dark:hover:text-zinc-300 transition-all transform hover:scale-125 duration-200 flex-shrink-0 cursor-pointer" title="کپی آدرس پنل">
-							<svg class="w-[22px] h-[22px] flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-								<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-							</svg>
-						</button>
+	<header id="bw-topbar" class="bw-topbar">
+		<div class="bw-topbar-inner">
+			<div class="bw-topbar-main">
+				<div class="bw-brand">
+					<div class="bw-logo" aria-hidden="true"><svg fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg></div>
+					<div class="bw-brand-text">
+						<h1 class="bw-brand-name" dir="ltr">Blue Worker</h1>
+						<span class="bw-brand-sub">پنل مدیریت</span>
 					</div>
-					<button id="mobile-menu-toggle" onclick="const c = document.getElementById('mobile-menu-collapse'); const i = document.getElementById('mobile-menu-icon'); c.classList.toggle('max-h-0'); c.classList.toggle('max-h-[500px]'); c.classList.toggle('opacity-0'); c.classList.toggle('opacity-100'); c.classList.toggle('mt-3'); i.classList.toggle('rotate-180');" class="md:hidden w-9 h-9 rounded-full flex items-center justify-center bg-zinc-50 dark:bg-zinc-950/60 hover:bg-zinc-100 dark:hover:bg-zinc-900/70 text-zinc-600 dark:text-zinc-400 focus:outline-none transition-all duration-200 shadow-[0_0_12px_rgba(0,0,0,0.35)] border-2 border-zinc-500 dark:border-zinc-500 cursor-pointer flex-shrink-0">
-						<svg id="mobile-menu-icon" class="w-5 h-5 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
+					<span id="panel-version" class="bw-version" dir="ltr">v${BLUE_WORKER_VERSION}</span>
+				</div>
+				<span id="bw-xui-status" class="bw-xui-capsule bw-xui-unknown" title="وضعیت اتصال ثنایی"><span class="bw-dot"></span><span id="bw-xui-status-text">ثنایی: در حال بررسی</span></span>
+				<div class="bw-actions">
+					<button type="button" id="bw-new-user-btn" onclick="openCreateModal()" class="bw-new-user" title="افزودن کاربر">
+						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
+						<span class="bw-new-user-text">کاربر جدید</span>
+					</button>
+					<button type="button" id="bw-settings-btn" onclick="toggleSettingsModal(true)" class="bw-icon-btn" title="تنظیمات" aria-label="تنظیمات">
+						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+					</button>
+					<button type="button" id="theme-toggle" class="bw-icon-btn" title="تغییر تم" aria-label="تغییر تم">
+						<svg id="sun-icon" class="hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m12.728 0l-.707-.707M6.343 6.343l-.707-.707M14 12a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+						<svg id="moon-icon" class="block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg>
+					</button>
+					<button type="button" id="bw-logout-btn" onclick="logoutAdmin()" class="bw-icon-btn bw-danger" title="خروج" aria-label="خروج">
+						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
+					</button>
+					<button type="button" id="mobile-menu-toggle" onclick="toggleTopbarMenu(this)" class="bw-icon-btn" title="ابزارهای بیشتر" aria-label="ابزارهای بیشتر" aria-expanded="false">
+						<svg id="mobile-menu-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
 					</button>
 				</div>
 			</div>
-			<div id="mobile-menu-collapse" class="max-h-0 opacity-0 overflow-hidden transition-all duration-500 ease-in-out md:max-h-none md:opacity-100 md:overflow-visible w-full md:w-auto">
-				<div class="flex flex-wrap items-center justify-center gap-3 w-full max-w-[260px] mx-auto md:max-w-none md:mx-0 md:w-auto md:mt-0">
-					<button id="pwa-install-btn" onclick="triggerPwaInstall()" class="w-9 h-9 rounded-full inline-flex items-center justify-center bg-gradient-to-r from-zinc-500 to-zinc-500 hover:from-zinc-600 hover:to-zinc-600 transition-all duration-300 text-white shadow-md hover:shadow-lg hover:shadow-zinc-500/30 transform hover:scale-110 cursor-pointer border-none" title="دانلود و نصب اپلیکیشن پنل">
-						<svg class="w-5 h-5 drop-shadow-sm" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg>
+			<div id="mobile-menu-collapse" class="bw-secondary max-h-0 opacity-0">
+				<div class="bw-secondary-row">
+					<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" rel="noopener noreferrer" class="bw-link-chip" title="GitHub">
+						<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+						<span>گیت‌هاب</span>
+					</a>
+					<a href="#" target="_blank" rel="noopener noreferrer" class="bw-link-chip" title="Telegram">
+						<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.94-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.37.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .24z"/></svg>
+						<span>تلگرام</span>
+					</a>
+					<a href="#" target="_blank" rel="noopener noreferrer" class="bw-link-chip" title="Bot">
+						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>
+						<span>ربات</span>
+					</a>
+					<button type="button" id="bw-copy-panel-btn" onclick="copyPanelAddress()" class="bw-link-chip" title="کپی آدرس پنل">
+						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+						<span>کپی آدرس پنل</span>
 					</button>
-						<svg class="w-5 h-5 animate-pulse" fill="currentColor" viewBox="0 0 24 24"><path d="M11.645 20.91l-.007-.003-.022-.012a15.247 15.247 0 01-.383-.218 25.18 25.18 0 01-4.244-3.17C4.688 15.36 2.25 12.174 2.25 8.25 2.25 5.322 4.714 3 7.688 3A5.5 5.5 0 0112 5.052 5.5 5.5 0 0116.313 3c2.973 0 5.437 2.322 5.437 5.25 0 3.925-2.438 7.111-4.739 9.256a25.175 25.175 0 01-4.244 3.17 15.247 15.247 0 01-.383.219l-.022.012-.007.004-.003.001a.752.752 0 01-.704 0l-.003-.001z"/></svg>
+					<button type="button" id="pwa-install-btn" onclick="triggerPwaInstall()" class="bw-icon-btn" title="دانلود و نصب اپلیکیشن پنل" aria-label="دانلود و نصب اپلیکیشن پنل">
+						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg>
 					</button>
-						<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+					<button type="button" id="bw-restart-btn" onclick="restartCore()" class="bw-icon-btn" title="ری‌استارت پنل" aria-label="ری‌استارت پنل">
+						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
 					</button>
-					<button onclick="restartCore()" class="w-9 h-9 rounded-full inline-flex items-center justify-center bg-zinc-50 dark:bg-zinc-950/30 border border-zinc-300 dark:border-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 transition-all duration-200 text-zinc-600 dark:text-zinc-400 shadow-sm" title="ری استارت پـنـل">
-						<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+					<button type="button" id="grayscale-toggle" class="bw-icon-btn" title="حالت سیاه‌سفید" aria-label="حالت سیاه‌سفید">
+						<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20" /><path d="M12 2a10 10 0 0 1 0 20Z" fill="currentColor" opacity="0.3" /><path d="M12 2a10 10 0 0 0 0 20Z" /></svg>
 					</button>
-					<button id="grayscale-toggle" class="w-9 h-9 rounded-full inline-flex items-center justify-center bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-400 dark:border-zinc-700 hover:bg-zinc-200 dark:hover:bg-black transition-all duration-200 text-zinc-600 dark:text-zinc-400 shadow-sm" title="حالت سیاه‌سفید">
-						<svg class="w-5 h-5" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20" /><path d="M12 2a10 10 0 0 1 0 20Z" fill="currentColor" opacity="0.3" /><path d="M12 2a10 10 0 0 0 0 20Z" /></svg>
+					<button type="button" id="update-toggle" onclick="checkForUpdates(true)" class="bw-icon-btn relative" title="آپدیت" aria-label="آپدیت">
+						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 11l3-3m0 0l3 3m-3-3v8m0-13a9 9 0 110 18 9 9 0 010-18z"></path></svg>
+						<span id="update-badge" class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-red-500 border-2 border-white dark:border-black rounded-full hidden animate-pulse"></span>
 					</button>
-					<button id="theme-toggle" class="w-9 h-9 rounded-full inline-flex items-center justify-center bg-zinc-50 dark:bg-zinc-950/30 border border-zinc-300 dark:border-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 transition-all duration-200 text-zinc-500 dark:text-zinc-400 shadow-sm" title="تغییر تم">
-						<svg id="sun-icon" class="w-5 h-5 hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m12.728 0l-.707-.707M6.343 6.343l-.707-.707M14 12a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
-						<svg id="moon-icon" class="w-5 h-5 block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg>
-					</button>
-					<button id="update-toggle" onclick="checkForUpdates(true)" class="w-9 h-9 rounded-full inline-flex items-center justify-center bg-green-50 dark:bg-green-950/30 border border-green-300 dark:border-green-900 hover:bg-green-100 dark:hover:bg-green-900/50 transition-all duration-200 text-green-700 dark:text-green-500 relative shadow-sm" title="آپدیت">
-						<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 11l3-3m0 0l3 3m-3-3v8m0-13a9 9 0 110 18 9 9 0 010-18z"></path></svg>
-						<span id="update-badge" class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-red-500 border-2 border-green-50 dark:border-green-900 rounded-full hidden animate-pulse"></span>
-					</button>
-					<button onclick="toggleSettingsModal(true)" class="w-9 h-9 rounded-full inline-flex items-center justify-center bg-gray-50 dark:bg-zinc-800/50 border border-gray-300 dark:border-zinc-700 hover:bg-gray-100 dark:hover:bg-black/80 transition-all duration-200 text-gray-600 dark:text-zinc-400 shadow-sm" title="تنظیمات">
-						<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
-					</button>
-					<button onclick="logoutAdmin()" class="w-9 h-9 rounded-full inline-flex items-center justify-center bg-red-50 dark:bg-red-950/30 border border-red-300 dark:border-red-900 hover:bg-red-100 dark:hover:bg-red-900/50 transition-all duration-200 text-red-600 dark:text-red-400 shadow-sm hover:shadow-md" title="خروج">
-						<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
-					</button>
+				</div>
+			</div>
+			<div class="bw-stats" aria-label="آمار و وضعیت سرور">
+				<div class="bw-stat">
+					<div id="stat-total-users" class="hidden">0</div>
+					<div class="bw-stat-label"><span>ترافیک مصرفی سرور</span></div>
+					<div class="bw-stat-value" id="stat-total-usage" dir="ltr">0 GB</div>
+					<div class="bw-stat-sub">مجموع مصرف</div>
+				</div>
+				<div class="bw-stat">
+					<div class="bw-stat-label"><span>تعداد اتصال‌ها</span><button type="button" onclick="openOnlineCounterWarning();" class="text-red-500 hover:text-red-400 cursor-pointer inline-flex items-center" title="هشدار" aria-label="هشدار شمارنده اتصال"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg></button></div>
+					<div class="bw-stat-value" id="stat-active-users">0</div>
+					<div class="bw-stat-sub">متصل در این لحظه</div>
+				</div>
+				<div id="card-cf-requests" class="bw-stat">
+					<div class="bw-stat-label"><span>ریکوئست‌های روزانه</span><button type="button" id="cf-warning-btn" onclick="openUsageWarning()" class="hidden items-center justify-center w-4 h-4 bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400 rounded-full font-bold text-[10px] animate-bounce border border-red-300 dark:border-red-700 leading-none">!</button></div>
+					<div class="bw-stat-value"><span id="stat-cf-requests">0</span> <span class="bw-stat-sub">/ 100k · مجموع <span id="stat-cf-total">0</span></span></div>
+					<div class="bw-progress"><div id="stat-cf-progress" style="width: 0%"></div></div>
+				</div>
+				<div id="card-d1-usage" class="bw-stat">
+					<div class="bw-stat-label"><span>سهمیه روزانه D1</span></div>
+					<div class="bw-d1-grid">
+						<div>
+							<div class="bw-stat-value"><span id="stat-d1-writes">0</span> <span class="bw-stat-sub">/ 100k</span></div>
+							<div class="bw-stat-sub">نوشتن</div>
+							<div class="bw-progress"><div id="stat-d1-writes-progress" style="width: 0%"></div></div>
+						</div>
+						<div>
+							<div class="bw-stat-value"><span id="stat-d1-reads">0</span> <span class="bw-stat-sub">/ 5M</span></div>
+							<div class="bw-stat-sub">خواندن</div>
+							<div class="bw-progress"><div id="stat-d1-reads-progress" style="width: 0%"></div></div>
+						</div>
+					</div>
 				</div>
 			</div>
 		</div>
@@ -9791,103 +9882,28 @@ const HTML_TEMPLATES = {
 		<div id="panel-ads-content" class="w-full flex items-center justify-center"></div>
 	</div>
 	<main class="max-w-6xl mx-auto px-4 py-8 pb-56 md:pb-32 relative z-10">
-<div class="bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-300 dark:border-amoled-border rounded-xl mb-6 shadow-sm flex flex-col overflow-hidden">
-	<button onclick="const w = document.getElementById('stats-accordion-wrapper'); const i = document.getElementById('stats-accordion-icon'); w.classList.toggle('max-h-0'); w.classList.toggle('opacity-0'); w.classList.toggle('max-h-[500px]'); w.classList.toggle('opacity-100'); i.classList.toggle('rotate-180'); localStorage.setItem('blue_worker_stats_hidden', w.classList.contains('max-h-0'));" class="w-full flex items-center justify-between text-xs font-bold cursor-pointer outline-none focus:outline-none focus:ring-0 [-webkit-tap-highlight-color:transparent] px-4 py-2 hover:bg-gray-100/50 dark:hover:bg-zinc-800/30 transition-all duration-300 relative z-20">
-		<div class="flex items-center gap-2">
-			<div class="p-1.5 bg-zinc-50 dark:bg-zinc-900/30 text-zinc-500 rounded-md">
-				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
-			</div>
-			<span class="text-gray-800 dark:text-zinc-200 text-sm">آمار و وضعیت سرور</span>
-		</div>
-		<svg id="stats-accordion-icon" class="w-4 h-4 text-gray-500 transition-transform duration-300 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"></path></svg>
-	</button>
-	<div id="stats-accordion-wrapper" class="transition-all duration-500 ease-in-out overflow-hidden max-h-[500px] opacity-100">
-		<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 px-3 pb-3 border-t border-gray-200/50 dark:border-amoled-border pt-3">
-	<div class="bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-2.5 shadow-sm flex flex-col justify-center gap-1 hover:shadow-md hover:border-zinc-400 dark:hover:border-zinc-500/50 transition duration-300 relative overflow-hidden group min-h-[64px]">
-		<div id="stat-total-users" class="hidden">0</div>
-		<div class="absolute -right-4 -bottom-4 w-16 h-16 bg-black/10 rounded-full blur-xl group-hover:scale-150 transition duration-500"></div>
-		<div class="flex items-center justify-between relative z-10">
-			<span class="text-[11px] sm:text-xs font-semibold text-gray-500 dark:text-zinc-400 whitespace-nowrap">ترافیک مصرفی سرور</span>
-			<div class="p-1 bg-zinc-50 dark:bg-zinc-950/30 text-zinc-600 dark:text-zinc-400 rounded-md flex-shrink-0">
-				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
 			</div>
 		</div>
-		<div class="flex items-end justify-between relative z-10 w-full mt-0.5">
-			<div class="text-lg font-black text-zinc-600 dark:text-zinc-400 transition-all whitespace-nowrap leading-none" id="stat-total-usage">0 GB</div>
-			<span class="text-[9px] text-zinc-500 dark:text-zinc-400 flex items-center gap-0.5 font-medium whitespace-nowrap leading-none mb-0.5">
-				<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10"></path></svg>
-				مجموع
-			</span>
+			</div>
+		</div>
 		</div>
 	</div>
-	<div class="bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-2.5 shadow-sm flex flex-col justify-center gap-1 hover:shadow-md hover:border-green-400 dark:hover:border-green-500/50 transition duration-300 relative overflow-hidden group min-h-[64px]">
-		<div class="absolute -right-4 -bottom-4 w-16 h-16 bg-green-500/10 rounded-full blur-xl group-hover:scale-150 transition duration-500"></div>
-		<div class="flex items-center justify-between relative z-10">
-			<span class="text-[11px] sm:text-xs font-semibold text-gray-500 dark:text-zinc-400 whitespace-nowrap flex items-center gap-1">
-				<span>تعداد اتصال ها</span>
-				<button type="button" onclick="openOnlineCounterWarning();" class="text-red-500 hover:text-red-400 transition-transform hover:scale-110 cursor-pointer inline-flex items-center" title="هشدار">
-					<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
-				</button>
-			</span>
-			<div class="p-1 bg-green-50 dark:bg-green-950/30 text-green-600 dark:text-green-400 rounded-md flex-shrink-0">
-				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
 			</div>
 		</div>
-		<div class="flex items-end justify-between relative z-10 w-full mt-0.5">
-			<div class="text-lg font-black text-green-600 dark:text-green-400 transition-all leading-none" id="stat-active-users">0</div>
-			<span class="text-[9px] text-green-500 dark:text-green-400 flex items-center gap-1 font-medium whitespace-nowrap leading-none mb-0.5">
-				<span class="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse"></span>
-				متصل در این لحظه
-			</span>
 		</div>
 	</div>
-	<div id="card-cf-requests" class="bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-2.5 shadow-sm flex flex-col justify-center gap-1 hover:shadow-md hover:border-zinc-400 dark:hover:border-zinc-500/50 transition duration-300 relative overflow-hidden group min-h-[64px]">
-		<div class="absolute -right-4 -bottom-4 w-16 h-16 bg-black/10 rounded-full blur-xl group-hover:scale-150 transition duration-500"></div>
-		<div class="flex items-center justify-between relative z-10">
-			<span class="text-[11px] sm:text-xs font-semibold text-gray-500 dark:text-zinc-400 whitespace-nowrap">ریکوئست‌های روزانه</span>
-			<div class="p-1 bg-zinc-50 dark:bg-zinc-950/30 text-zinc-600 dark:text-zinc-400 rounded-md flex-shrink-0">
-				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path></svg>
 			</div>
 		</div>
-		<div class="relative z-10 min-w-0 flex-1 w-full mt-0.5">
-			<div class="flex items-end justify-between w-full mb-1.5">
-				<div class="flex items-baseline gap-1">
-					<span class="text-lg font-black text-zinc-600 dark:text-zinc-400 transition-all leading-none" id="stat-cf-requests">0</span>
-					<span class="text-[9px] font-bold text-gray-400 mr-0.5 leading-none">/ 100k</span>
-					<button id="cf-warning-btn" onclick="openUsageWarning()" class="hidden flex items-center justify-center w-3 h-3 bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400 rounded-full font-bold text-[9px] animate-bounce shadow-sm border border-red-300 dark:border-red-700 mr-1 leading-none">!</button>
 				</div>
-				<span class="text-[9px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1 font-medium whitespace-nowrap leading-none">
-					<span>Total: <span id="stat-cf-total">0</span></span>
-				</span>
 			</div>
-			<div class="w-full bg-gray-300 dark:bg-zinc-800 rounded-full h-1 shadow-inner">
-				<div id="stat-cf-progress" class="bg-black h-1 rounded-full transition-all duration-500" style="width: 0%"></div>
 			</div>
 		</div>
 	</div>
-	<div id="card-d1-usage" class="bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-2.5 shadow-sm flex flex-col justify-center gap-1 hover:shadow-md hover:border-zinc-400 dark:hover:border-zinc-500/50 transition duration-300 relative overflow-hidden group min-h-[64px]">
-		<div class="absolute -right-4 -bottom-4 w-16 h-16 bg-black/10 rounded-full blur-xl group-hover:scale-150 transition duration-500"></div>
-		<div class="flex items-center justify-between relative z-10">
-			<span class="text-[11px] sm:text-xs font-semibold text-gray-500 dark:text-zinc-400 whitespace-nowrap">سهمیه روزانه D1</span>
-			<div class="p-1 bg-zinc-50 dark:bg-zinc-950/30 text-zinc-600 dark:text-zinc-400 rounded-md flex-shrink-0">
-				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path></svg>
 			</div>
 		</div>
-		<div class="relative z-10 min-w-0 flex-1 w-full mt-1">
-			<div class="grid grid-cols-2 gap-2 w-full">
-				<div class="flex flex-col items-start justify-center">
-					<div class="flex items-baseline gap-1">
-						<span class="text-sm font-black text-zinc-600 dark:text-zinc-400 transition-all leading-none" id="stat-d1-writes">0</span>
-						<span class="text-[9px] font-bold text-gray-400 leading-none">/ 100k</span>
 					</div>
-					<span class="text-[9px] font-medium text-gray-500 dark:text-zinc-400 mt-1">نوشتن</span>
 				</div>
-				<div class="flex flex-col items-end justify-center border-r border-gray-100 dark:border-amoled-border pr-2">
-					<div class="flex items-baseline gap-1">
-						<span class="text-sm font-black text-zinc-600 dark:text-zinc-400 transition-all leading-none" id="stat-d1-reads">0</span>
-						<span class="text-[9px] font-bold text-gray-400 leading-none">/ 5M</span>
 					</div>
-					<span class="text-[9px] font-medium text-gray-500 dark:text-zinc-400 mt-1">خواندن</span>
 				</div>
 			</div>
 		</div>
@@ -9895,17 +9911,6 @@ const HTML_TEMPLATES = {
 	</div>
 </div>
 </div>
-<script>
-	if(localStorage.getItem('blue_worker_stats_hidden') === 'true') {
-		const w = document.getElementById('stats-accordion-wrapper');
-		if(w) {
-			w.classList.remove('max-h-[500px]', 'opacity-100');
-			w.classList.add('max-h-0', 'opacity-0');
-		}
-		const i = document.getElementById('stats-accordion-icon');
-		if(i) i.classList.add('rotate-180');
-	}
-</script>
 		<div id="users-source-tabs" class="mb-4 flex gap-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-1.5 shadow-sm">
 			<button type="button" id="tab-btn-local-users" onclick="switchUsersSourceTab('local')" class="flex-1 py-2 px-3 rounded-md text-xs sm:text-sm font-black transition bg-black text-white dark:bg-white dark:text-black cursor-pointer">کاربران لوکال <span id="local-users-count" class="opacity-70 font-bold"></span></button>
 			<button type="button" id="tab-btn-xui-users" onclick="switchUsersSourceTab('xui')" class="flex-1 py-2 px-3 rounded-md text-xs sm:text-sm font-black transition bg-transparent text-gray-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 cursor-pointer">کاربران ثنایی <span id="xui-users-count" class="opacity-70 font-bold"></span></button>
@@ -12213,6 +12218,30 @@ ${COMMON_TOAST_HTML}
 			if (typeof showToast === 'function') { showToast('✅ ترکیب‌ها با موفقیت ساخته شدند (' + results.length + ' مورد)'); }
 		}
 		function toggleSettingsModal(show) { setModalState('settings-modal', show); if (show && typeof loadXuiSettings === 'function') loadXuiSettings(); }
+		function toggleTopbarMenu(btn) {
+			const c = document.getElementById('mobile-menu-collapse');
+			const i = document.getElementById('mobile-menu-icon');
+			if (!c) return;
+			const open = c.classList.contains('max-h-0');
+			c.classList.toggle('max-h-0', !open);
+			c.classList.toggle('max-h-[500px]', open);
+			c.classList.toggle('opacity-0', !open);
+			c.classList.toggle('opacity-100', open);
+			if (i) i.classList.toggle('rotate-180', open);
+			if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+		}
+		function copyPanelAddress() {
+			const done = () => showToast('آدرس پنل کپی شد');
+			if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(window.location.origin + '/panel').then(done).catch(() => showToast('کپی آدرس پنل انجام نشد', 'error'));
+			else showToast('کپی آدرس پنل انجام نشد', 'error');
+		}
+		function updateTopbarXuiStatus(state, text) {
+			const cap = document.getElementById('bw-xui-status');
+			const label = document.getElementById('bw-xui-status-text');
+			if (!cap || !label) return;
+			cap.className = 'bw-xui-capsule ' + (state === 'ok' ? 'bw-xui-ok' : state === 'bad' ? 'bw-xui-bad' : 'bw-xui-unknown');
+			label.innerText = text;
+		}
 		window.toggleAutoResetInputs = function(show) {
 			const container = document.getElementById('auto-reset-inputs-container');
 			const volInput = document.getElementById('input-auto-reset-vol');
@@ -13521,7 +13550,7 @@ async function executeRocketCreate() {
 			const isUpdate = actionType === 'update';
 			if (!isUpdate && !token && !await customConfirm('آیا از ری استارت پـنـل مطمئن هستید؟ کاربران شما لحظه ای قطع خواهند شد.')) return;
 			if (isUpdate && !token) toggleUpdateModal(false);
-			const btn = isUpdate ? document.getElementById('update-toggle') : document.querySelector('button[title="ری استارت پـنـل"]');
+			const btn = isUpdate ? document.getElementById('update-toggle') : document.getElementById('bw-restart-btn');
 			if (btn) { btn.disabled = true; if (!isUpdate) btn.classList.add('animate-pulse'); }
 			if (!token) alert(isUpdate ? 'در حال دریافت و اعمال آپدیت... لطفاً چند ثانیه صبر کنید.' : 'در حال ری‌استارت و دیپلوی مجدد پـنـل... لطفاً چند ثانیه صبر کنید.');
 			try {
@@ -13690,6 +13719,10 @@ async function executeRocketCreate() {
 				if (d1WritesEl) d1WritesEl.innerText = d1Writes >= 1000 ? (d1Writes / 1000).toFixed(1) + 'k' : d1Writes;
 				const d1ReadsEl = document.getElementById('stat-d1-reads');
 				if (d1ReadsEl) d1ReadsEl.innerText = d1Reads >= 1000000 ? (d1Reads / 1000000).toFixed(2) + 'M' : (d1Reads >= 1000 ? (d1Reads / 1000).toFixed(1) + 'k' : d1Reads);
+				const d1WritesBar = document.getElementById('stat-d1-writes-progress');
+				if (d1WritesBar) d1WritesBar.style.width = Math.min((d1Writes / 100000) * 100, 100) + '%';
+				const d1ReadsBar = document.getElementById('stat-d1-reads-progress');
+				if (d1ReadsBar) d1ReadsBar.style.width = Math.min((d1Reads / 5000000) * 100, 100) + '%';
 				const rawCfRequests = data.cfRequestsToday || 0;
 				window.maxCfRequestsToday = Math.max(window.maxCfRequestsToday || 0, rawCfRequests);
 				const cfRequests = window.maxCfRequestsToday;
@@ -13697,15 +13730,15 @@ async function executeRocketCreate() {
 				const warningBtn = document.getElementById('cf-warning-btn');
 				if (cfRequests >= 90000) {
 					if (reqCard) {
-						reqCard.className = "bg-red-50 dark:bg-red-950/20 border border-red-500 rounded-md p-2.5 shadow-[0_0_15px_rgba(239,68,68,0.4)] flex flex-col justify-center gap-1 hover:shadow-md transition duration-300 relative overflow-hidden group min-h-[64px] animate-pulse";
+						reqCard.className = "bw-stat bw-stat-danger animate-pulse";
 					}
-					if (warningBtn) { warningBtn.classList.remove('hidden'); }
+					if (warningBtn) { warningBtn.classList.remove('hidden'); warningBtn.classList.add('inline-flex'); }
 					if (!window.hasShownUsageWarning) { openUsageWarning(); window.hasShownUsageWarning = true; }
 				} else {
 					if (reqCard) {
-						reqCard.className = "bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-2.5 shadow-sm flex flex-col justify-center gap-1 hover:shadow-md hover:border-zinc-400 dark:hover:border-zinc-500/50 transition duration-300 relative overflow-hidden group min-h-[64px]";
+						reqCard.className = "bw-stat";
 					}
-					if (warningBtn) { warningBtn.classList.add('hidden'); }
+					if (warningBtn) { warningBtn.classList.add('hidden'); warningBtn.classList.remove('inline-flex'); }
 				}
 				const rawCfTotal = data.cfRequestsTotal || 0;
 				window.maxCfTotal = Math.max(window.maxCfTotal || 0, rawCfTotal);
@@ -15654,6 +15687,7 @@ window.fillPatternihaValues = function() {
 				const cip = document.getElementById('xui-clean-ips'); if (cip) cip.value = data.clean_ips || data.clean_ip || '';
 				const capsule = document.getElementById('xui-conn-capsule');
 				if (capsule) { const okc = !!data.configured; capsule.innerText = okc ? 'تنظیم شده' : 'تنظیم نشده'; capsule.className = 'text-[10px] font-black px-2 py-0.5 rounded-full ' + (okc ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'); }
+				if (typeof updateTopbarXuiStatus === 'function') updateTopbarXuiStatus(data.configured ? 'ok' : 'bad', data.configured ? 'ثنایی: تنظیم شده' : 'ثنایی: تنظیم نشده');
 				const mc = document.getElementById('xui-mirror-count'); if (mc) mc.innerText = data.mirror_count ?? 0;
 				const pc = document.getElementById('xui-pending-count'); if (pc) pc.innerText = data.pending_count ?? 0;
 				const st = document.getElementById('xui-sync-status');
@@ -15712,6 +15746,7 @@ window.fillPatternihaValues = function() {
 				status.innerText = okc ? ('اتصال برقرار است. تعداد کلاینت‌ها: ' + data.count) : (data.error || 'اتصال ناموفق');
 				const capsule = document.getElementById('xui-conn-capsule');
 				if (capsule) { capsule.innerText = okc ? 'متصل' : 'قطع'; capsule.className = 'text-[10px] font-black px-2 py-0.5 rounded-full ' + (okc ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'); }
+				if (typeof updateTopbarXuiStatus === 'function') updateTopbarXuiStatus(okc ? 'ok' : 'bad', okc ? 'ثنایی: متصل' : 'ثنایی: قطع');
 			} catch (e) { status.innerText = '❌ خطا در ارتباط با سرور'; }
 			finally { btn.disabled = false; }
 		}
@@ -16620,8 +16655,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.12.2';
+		const CURRENT_VERSION = '1.13.0';
 		const CHANGELOG = {
+			'1.13.0': 'بازطراحی کامل نوار بالای پنل: هدر شیشه‌ای سیاه‌وسفید هم‌سبک صفحه ورود با لوگوی جدید، چیپ‌های آمار فشرده با نوار پیشرفت، کپسول وضعیت ثنایی و دکمه‌های یکدست با اندازه لمسی مناسب',
 			'1.12.2': 'رفع گیر کردن اکسترنال ساب ثنایی: خواندن فقط از clients/get طبق payload رسمی، صف ماندگار با بودجه subrequest و حداکثر چند کلاینت در هر اجرا، حذف rev اجباری و توقف چرخه تلاش با backoff واقعی',
 			'1.12.1': 'لینک ساب شبیه ثنایی: /sub با بدنه base64 استاندارد و /clash برای YAML، هدرهای درست حجم و انقضا، لود سریع بدون گیر کردن روی کندی ثنایی و حفظ لینک قدیمی /feed',
 			'1.11.1': 'لغو همگام‌سازی تکی و کلی فوری درخواست‌های ثنایی را قطع می‌کند و در چند ثانیه قطعی متوقف می‌شود؛ کار قطع‌شده هم اجباری بسته می‌شود و ادامه از همان مرحله ممکن است',
@@ -17208,6 +17244,7 @@ if (selectedItems.length === 0) { alert('موردی در مخزن انتخاب �
 			updatePlacementCapsuleUI();
 						loadUsers();
 			if (typeof checkActiveSyncJob === 'function') checkActiveSyncJob();
+			if (typeof loadXuiSettings === 'function') loadXuiSettings();
 			window.usersRefreshIntervalId = null;
 			window.startRefreshInterval = function(intervalMs) {
 				if (window.usersRefreshIntervalId) { clearInterval(window.usersRefreshIntervalId); }
