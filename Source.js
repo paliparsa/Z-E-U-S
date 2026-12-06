@@ -626,7 +626,7 @@ function obfuscateSourceForUpdate(sourceCode) {
 	const fixRegex = new RegExp("(?:const|let|var)\\s+UPDATE_" + "FIX\\s*=\\s*(['\"])([^'\"]+)\\1");
 	const verMatch = code.match(verRegex);
 	const fixMatch = code.match(fixRegex);
-	const versionStr = verMatch ? verMatch[2] : "1.4.0";
+	const versionStr = verMatch ? verMatch[2] : "1.4.1";
 	const updateFixStr = fixMatch ? fixMatch[2] : "constsCURRENT_VERSION='d.d.d'";
 	const xorKey1 = 198;
 	const xorKey2 = 124;
@@ -3205,11 +3205,11 @@ const DbService = {
 		schemaPromise = (async () => {
 			try { await db.prepare(`CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, uuid TEXT, limit_gb REAL, expiry_days INTEGER, ips TEXT, connection_type TEXT, tls TEXT, port INTEGER, used_gb REAL DEFAULT 0, is_active INTEGER DEFAULT 1, last_active INTEGER, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`).run(); } catch (e) { }
 			try { await db.prepare("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)").run(); } catch (e) { }
-			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_links (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, client_email TEXT NOT NULL UNIQUE, sub_id TEXT DEFAULT '', inbound_ids TEXT DEFAULT '[]', last_up INTEGER DEFAULT 0, last_down INTEGER DEFAULT 0, last_sync_at TEXT)").run(); } catch (e) { }
+			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_links (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, client_email TEXT NOT NULL UNIQUE, sub_id TEXT DEFAULT '', inbound_ids TEXT DEFAULT '[]', last_up INTEGER DEFAULT 0, last_down INTEGER DEFAULT 0, last_sync_at TEXT, local_baseline_gb REAL DEFAULT NULL, client_total_bytes INTEGER DEFAULT 0, client_used_bytes INTEGER DEFAULT 0)").run(); } catch (e) { }
 			try {
 				const { results } = await db.prepare("PRAGMA table_info(users)").all();
 				const existingCols = new Set((results || []).map((r) => r.name));
-				const colsToAdd = [{ name: "advanced_frag", def: "TEXT DEFAULT NULL" }, { name: "cipher_suites", def: "TEXT DEFAULT NULL" }, { name: "tls_mask", def: "TEXT DEFAULT NULL" }, { name: "ech", def: "TEXT DEFAULT NULL" }, { name: "is_active", def: "INTEGER DEFAULT 1" }, { name: "last_active", def: "INTEGER" }, { name: "fingerprint", def: "TEXT DEFAULT 'chrome'" }, { name: "max_connections", def: "INTEGER" }, { name: "limit_req", def: "INTEGER" }, { name: "used_req", def: "INTEGER DEFAULT 0" }, { name: "ip_limit", def: "INTEGER DEFAULT NULL" }, { name: "active_ips", def: "TEXT DEFAULT NULL" }, { name: "block_porn", def: "INTEGER DEFAULT 0" }, { name: "block_ads", def: "INTEGER DEFAULT 0" }, { name: "frag_len", def: "TEXT DEFAULT '200-3000'" }, { name: "frag_int", def: "TEXT DEFAULT '1-2'" }, { name: "lifetime_used_gb", def: "REAL DEFAULT 0" }, { name: "user_proxy_ip", def: "TEXT DEFAULT NULL" }, { name: "user_proxy_iata", def: "TEXT DEFAULT NULL" }, { name: "user_socks5", def: "TEXT DEFAULT NULL" }, { name: "auto_reset_vol_days", def: "INTEGER DEFAULT 0" }, { name: "auto_reset_req_days", def: "INTEGER DEFAULT 0" }, { name: "last_reset_vol_time", def: "INTEGER DEFAULT 0" }, { name: "last_reset_req_time", def: "INTEGER DEFAULT 0" }, { name: "auto_rotate_ip", def: "INTEGER DEFAULT 1" }, { name: "rotate_time", def: "INTEGER DEFAULT 0" }, { name: "ip_operator", def: "TEXT DEFAULT 'all'" }, { name: "ip_count", def: "INTEGER DEFAULT 15" }, { name: "last_rotate_time", def: "INTEGER DEFAULT 0" }, { name: "auto_rotate_user_proxy", def: "INTEGER DEFAULT 0" }, { name: "start_on_first_connect", def: "INTEGER DEFAULT 0" }, { name: "first_connection_time", def: "INTEGER DEFAULT NULL" }, { name: "trojan_hash", def: "TEXT DEFAULT NULL" }, { name: "enable_direct", def: "INTEGER DEFAULT 1" }];
+				const colsToAdd = [{ name: "advanced_frag", def: "TEXT DEFAULT NULL" }, { name: "cipher_suites", def: "TEXT DEFAULT NULL" }, { name: "tls_mask", def: "TEXT DEFAULT NULL" }, { name: "ech", def: "TEXT DEFAULT NULL" }, { name: "is_active", def: "INTEGER DEFAULT 1" }, { name: "last_active", def: "INTEGER" }, { name: "fingerprint", def: "TEXT DEFAULT 'chrome'" }, { name: "max_connections", def: "INTEGER" }, { name: "limit_req", def: "INTEGER" }, { name: "used_req", def: "INTEGER DEFAULT 0" }, { name: "ip_limit", def: "INTEGER DEFAULT NULL" }, { name: "active_ips", def: "TEXT DEFAULT NULL" }, { name: "block_porn", def: "INTEGER DEFAULT 0" }, { name: "block_ads", def: "INTEGER DEFAULT 0" }, { name: "frag_len", def: "TEXT DEFAULT '200-3000'" }, { name: "frag_int", def: "TEXT DEFAULT '1-2'" }, { name: "lifetime_used_gb", def: "REAL DEFAULT 0" }, { name: "user_proxy_ip", def: "TEXT DEFAULT NULL" }, { name: "user_proxy_iata", def: "TEXT DEFAULT NULL" }, { name: "user_socks5", def: "TEXT DEFAULT NULL" }, { name: "auto_reset_vol_days", def: "INTEGER DEFAULT 0" }, { name: "auto_reset_req_days", def: "INTEGER DEFAULT 0" }, { name: "last_reset_vol_time", def: "INTEGER DEFAULT 0" }, { name: "last_reset_req_time", def: "INTEGER DEFAULT 0" }, { name: "auto_rotate_ip", def: "INTEGER DEFAULT 1" }, { name: "rotate_time", def: "INTEGER DEFAULT 0" }, { name: "ip_operator", def: "TEXT DEFAULT 'all'" }, { name: "ip_count", def: "INTEGER DEFAULT 15" }, { name: "last_rotate_time", def: "INTEGER DEFAULT 0" }, { name: "auto_rotate_user_proxy", def: "INTEGER DEFAULT 0" }, { name: "start_on_first_connect", def: "INTEGER DEFAULT 0" }, { name: "first_connection_time", def: "INTEGER DEFAULT NULL" }, { name: "trojan_hash", def: "TEXT DEFAULT NULL" }, { name: "enable_direct", def: "INTEGER DEFAULT 1" }, { name: "xui_quota_disabled", def: "INTEGER DEFAULT 0" }];
 				const stmts = [];
 				for (const col of colsToAdd) {
 					if (!existingCols.has(col.name)) {
@@ -3222,6 +3222,13 @@ const DbService = {
 							await stmt.run();
 						} catch (colErr) { }
 					}
+				}
+			} catch (e) { }
+			try {
+				const { results } = await db.prepare("PRAGMA table_info(xui_links)").all();
+				const existingLinkCols = new Set((results || []).map((r) => r.name));
+				for (const col of [{ name: "local_baseline_gb", def: "REAL DEFAULT NULL" }, { name: "client_total_bytes", def: "INTEGER DEFAULT 0" }, { name: "client_used_bytes", def: "INTEGER DEFAULT 0" }]) {
+					if (!existingLinkCols.has(col.name)) { try { await db.prepare(`ALTER TABLE xui_links ADD COLUMN ${col.name} ${col.def}`).run(); } catch (colErr) { } }
 				}
 			} catch (e) { }
 			try { await db.prepare("UPDATE users SET ip_limit = max_connections WHERE ip_limit IS NULL AND max_connections IS NOT NULL").run(); } catch (e) { }
@@ -3285,7 +3292,7 @@ function getActiveIpCount(activeIpsJson) {
 // Attach existing 3x-ui clients to Blue Worker users: their configs are
 // merged into the user's subscription and their traffic is synced into
 // the user's shared quota (users.used_gb).
-const XUI_CACHE = { clients: null, clientsAt: 0, cookie: null, cookieAt: 0, cookieKey: "", links: new Map(), syncAt: new Map(), syncAllAt: 0 };
+const XUI_CACHE = { clients: null, clientsAt: 0, cookie: null, cookieAt: 0, cookieKey: "", links: new Map(), syncAt: new Map(), syncAllAt: 0, syncing: new Set() };
 const XUI_SETTING_KEYS = ["xui_panel_url", "xui_api_token", "xui_username", "xui_password", "xui_sub_url"];
 const xuiNum = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
 const xuiParseMaybe = (v) => { if (typeof v === "string") { try { return JSON.parse(v); } catch (_) { return null; } } return v && typeof v === "object" ? v : null; };
@@ -3462,6 +3469,52 @@ const XuiService = {
         const rows = await env.DB.prepare("SELECT * FROM xui_links WHERE username = ?").bind(username).all();
         return rows.results || [];
     },
+    // Local consumption since attach that is not yet reflected in the
+    // client's own counters. local_baseline_gb starts at users.used_gb on
+    // attach and advances by xui-sourced delta and by successful write-backs,
+    // so this is purely local usage (never double-counted).
+    localDeltaBytes(link, usedGb) {
+        if (!link || link.local_baseline_gb === null || link.local_baseline_gb === undefined) return 0;
+        return Math.floor(Math.max(0, (Number(usedGb) || 0) - Number(link.local_baseline_gb)) * 1073741824);
+    },
+    effectiveClientUsage(client, link, usedGb) {
+        return xuiNum(client.up) + xuiNum(client.down) + this.localDeltaBytes(link, usedGb);
+    },
+    clientExpired(client) {
+        return !!(client && client.expiryTime && client.expiryTime > 0 && client.expiryTime < Date.now());
+    },
+    // Hot-path relay check: stored totals only, no 3x-ui API call.
+    async linkedQuotaExceeded(env, username, liveGb) {
+        try {
+            const links = await this.getLinks(env, username);
+            for (const link of links) {
+                const total = xuiNum(link.client_total_bytes);
+                if (total > 0 && xuiNum(link.client_used_bytes) + this.localDeltaBytes(link, liveGb) >= total) return true;
+            }
+        } catch (_) {}
+        return false;
+    },
+    async effectiveTotalBytes(env, user, localTotalBytes) {
+        const candidates = [];
+        if (localTotalBytes > 0) candidates.push(localTotalBytes);
+        const links = await this.getLinks(env, user.username);
+        for (const link of links) { const t = xuiNum(link.client_total_bytes); if (t > 0) candidates.push(t); }
+        return candidates.length ? Math.min(...candidates) : 0;
+    },
+    async writeClientTraffic(env, client, up, down) {
+        try { await this.request(env, "/clients/updateTraffic/" + encodeURIComponent(client.email), { method: "POST", body: { up, down } }); return true; } catch (_) {}
+        try { await this.request(env, "/inbounds/updateClientTraffic/" + encodeURIComponent(client.email), { method: "POST", body: { up, down } }); return true; } catch (_) {}
+        return false;
+    },
+    async resetClientTrafficApi(env, client) {
+        try { await this.request(env, "/clients/resetTraffic/" + encodeURIComponent(client.email), { method: "POST", body: {} }); return true; } catch (_) {}
+        let done = false;
+        for (const id of (client.inboundIds || [])) {
+            await this.request(env, "/inbounds/" + id + "/resetClientTraffic/" + encodeURIComponent(client.email), { method: "POST", body: {} });
+            done = true;
+        }
+        return done;
+    },
     userShouldBeEnabled(user) {
         if (!user || user.is_active === 0) return false;
         if (user.limit_gb && user.used_gb >= user.limit_gb) return false;
@@ -3479,42 +3532,99 @@ const XuiService = {
     },
     async syncUser(env, user, force = false) {
         if (!user || !user.username) return user;
+        if (XUI_CACHE.syncing.has(user.username)) return user;
         try {
             const links = await this.getLinks(env, user.username);
             if (!links.length) return user;
             if (!force && Date.now() - (XUI_CACHE.syncAt.get(user.username) || 0) < 30000) return user;
             const cfg = await this.getConfig(env);
             if (!this.isConfigured(cfg)) return user;
+            XUI_CACHE.syncing.add(user.username);
             XUI_CACHE.syncAt.set(user.username, Date.now());
+            const fresh0 = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(user.username).first();
+            const baseUsedGb = Number((fresh0 || user).used_gb) || 0;
             const clients = await this.listClients(env, force, 5000);
-            let deltaBytes = 0;
-            const stmts = [];
             const matched = [];
+            let deltaBytes = 0;
             for (const link of links) {
                 const client = clients.find((c) => c.email === link.client_email) || (link.sub_id ? clients.find((c) => c.subId && c.subId === link.sub_id) : null);
                 if (!client) continue;
-                matched.push({ link, client });
+                // Local volume was reset (used_gb dropped below baseline):
+                // reset the shared pool on the xui side too so both re-activate.
+                if (link.local_baseline_gb !== null && link.local_baseline_gb !== undefined && baseUsedGb < Number(link.local_baseline_gb) - 1e-9) {
+                    let resetOk = false;
+                    try { resetOk = await this.resetClientTrafficApi(env, client); } catch (_) {}
+                    if (resetOk) {
+                        client.up = 0; client.down = 0;
+                        link.last_up = 0; link.last_down = 0;
+                        link.local_baseline_gb = baseUsedGb;
+                        XUI_CACHE.clients = null;
+                    }
+                }
                 const dUp = client.up >= xuiNum(link.last_up) ? client.up - xuiNum(link.last_up) : client.up;
                 const dDown = client.down >= xuiNum(link.last_down) ? client.down - xuiNum(link.last_down) : client.down;
                 deltaBytes += dUp + dDown;
-                stmts.push(env.DB.prepare("UPDATE xui_links SET last_up = ?, last_down = ?, sub_id = ?, inbound_ids = ?, last_sync_at = CURRENT_TIMESTAMP WHERE id = ?")
-                    .bind(client.up, client.down, client.subId || link.sub_id || "", JSON.stringify(client.inboundIds || []), link.id));
+                matched.push({ link, client, effective: 0 });
+            }
+            const deltaGb = deltaBytes / 1073741824;
+            const newUsedGb = baseUsedGb + deltaGb;
+            const stmts = [];
+            for (const m of matched) {
+                const { link, client } = m;
+                // Existing links (pre-upgrade): baseline starts now, no retroactive penalty.
+                let baseline = (link.local_baseline_gb === null || link.local_baseline_gb === undefined) ? baseUsedGb : Number(link.local_baseline_gb);
+                baseline += deltaGb; // xui-sourced usage is not local consumption
+                const localDelta = Math.floor(Math.max(0, newUsedGb - baseline) * 1073741824);
+                if (localDelta > 0) {
+                    // Write local consumption back so the xui panel shows it and
+                    // its own enforcement can act. Only on success advance the
+                    // baselines, so the written bytes are never counted twice.
+                    const targetDown = client.down + localDelta;
+                    if (await this.writeClientTraffic(env, client, client.up, targetDown)) {
+                        client.down = targetDown;
+                        baseline += localDelta / 1073741824;
+                        XUI_CACHE.clients = null;
+                    }
+                }
+                link.local_baseline_gb = baseline;
+                m.effective = this.effectiveClientUsage(client, link, newUsedGb);
+                stmts.push(env.DB.prepare("UPDATE xui_links SET last_up = ?, last_down = ?, sub_id = ?, inbound_ids = ?, local_baseline_gb = ?, client_total_bytes = ?, client_used_bytes = ?, last_sync_at = CURRENT_TIMESTAMP WHERE id = ?")
+                    .bind(client.up, client.down, client.subId || link.sub_id || "", JSON.stringify(client.inboundIds || []), baseline, xuiNum(client.total), xuiNum(client.up) + xuiNum(client.down), link.id));
             }
             if (deltaBytes > 0) {
-                const deltaGb = deltaBytes / (1024 * 1024 * 1024);
                 stmts.push(env.DB.prepare("UPDATE users SET used_gb = used_gb + ?, lifetime_used_gb = lifetime_used_gb + ? WHERE username = ?").bind(deltaGb, deltaGb, user.username));
             }
             if (stmts.length) await env.DB.batch(stmts);
             const fresh = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(user.username).first();
             const current = fresh || user;
-            const shouldEnable = this.userShouldBeEnabled(current);
-            for (const { client } of matched) {
+            // Shared quota exhausted (local limit OR any linked client total):
+            // deactivate BOTH the local user and the xui client(s).
+            const quotaExhausted = !!((current.limit_gb && (Number(current.used_gb) || 0) >= current.limit_gb)
+                || matched.some(({ client, effective }) => client.total > 0 && effective >= client.total));
+            if (quotaExhausted) {
+                if (current.is_active !== 0 || current.xui_quota_disabled !== 1) {
+                    try { await env.DB.prepare("UPDATE users SET is_active = 0, xui_quota_disabled = 1 WHERE username = ?").bind(user.username).run(); } catch (_) {}
+                    current.is_active = 0; current.xui_quota_disabled = 1;
+                }
+            } else if (current.xui_quota_disabled === 1) {
+                // Quota raised/reset: re-activate only users WE deactivated for
+                // quota (manual admin disables have the flag clear and stay off).
+                const probe = { ...current, is_active: 1 };
+                if (this.userShouldBeEnabled(probe)) {
+                    try { await env.DB.prepare("UPDATE users SET is_active = 1, xui_quota_disabled = 0 WHERE username = ?").bind(user.username).run(); } catch (_) {}
+                    current.is_active = 1; current.xui_quota_disabled = 0;
+                }
+            }
+            const localEnabled = this.userShouldBeEnabled(current) && !quotaExhausted;
+            for (const { client, effective } of matched) {
+                const shouldEnable = localEnabled && (client.total <= 0 || effective < client.total) && !this.clientExpired(client);
                 if (client.enable !== shouldEnable) {
                     try { await this.setClientEnable(env, client, shouldEnable); client.enable = shouldEnable; } catch (_) {}
                 }
             }
             return current;
         } catch (_) { return user; }
+        finally { XUI_CACHE.syncing.delete(user.username); }
     },
     async syncAll(env, force = false) {
         try {
@@ -3818,6 +3928,13 @@ const XuiService = {
             await env.DB.prepare("UPDATE xui_links SET client_email = ? WHERE client_email = ?").bind(fields.email, originalEmail).run();
             XUI_CACHE.links.delete(originalEmail);
         }
+        try {
+            const link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(fields.email || originalEmail).first();
+            if (link) {
+                const linkedUser = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(link.username).first();
+                if (linkedUser) await this.syncUser(env, linkedUser, true);
+            }
+        } catch (_) {}
         return this.findClient(env, fields.email || originalEmail, true);
     },
     async deleteClient(env, email) {
@@ -3848,18 +3965,21 @@ const XuiService = {
     async resetClientTraffic(env, email) {
         const current = await this.findClient(env, email, true);
         if (!current) throw new Error("کلاینت در پنل ثنایی پیدا نشد");
-        let done = false;
-        try { await this.request(env, "/clients/resetTraffic/" + encodeURIComponent(email), { method: "POST", body: {} }); done = true; } catch (_) {}
-        if (!done) {
-            for (const id of (current.inboundIds || [])) {
-                await this.request(env, "/inbounds/" + id + "/resetClientTraffic/" + encodeURIComponent(email), { method: "POST", body: {} });
-                done = true;
-            }
-        }
+        const done = await this.resetClientTrafficApi(env, current);
         if (!done) throw new Error("ریست ترافیک کلاینت ناموفق بود");
-        // Reset shared-quota baselines so post-reset traffic is not double counted.
-        await env.DB.prepare("UPDATE xui_links SET last_up = 0, last_down = 0 WHERE client_email = ?").bind(email).run();
+        // Rebase shared-quota accounting: prior local delta no longer counts
+        // against this client and is not written back again.
+        const link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(email).first();
+        let linkedUser = null;
+        if (link) {
+            linkedUser = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(link.username).first();
+            await env.DB.prepare("UPDATE xui_links SET last_up = 0, last_down = 0, client_used_bytes = 0, client_total_bytes = ?, local_baseline_gb = ? WHERE client_email = ?")
+                .bind(xuiNum(current.total), linkedUser ? (Number(linkedUser.used_gb) || 0) : (link.local_baseline_gb ?? null), email).run();
+        } else {
+            await env.DB.prepare("UPDATE xui_links SET last_up = 0, last_down = 0, client_used_bytes = 0 WHERE client_email = ?").bind(email).run();
+        }
         XUI_CACHE.clients = null;
+        if (linkedUser) await this.syncUser(env, linkedUser, true);
         return this.findClient(env, email, true);
     },
     async handleApi(request, url, env) {
@@ -3964,18 +4084,28 @@ const XuiService = {
                 const body = await request.json().catch(() => ({}));
                 const username = String(body.username || ""), email = String(body.client_email || "");
                 if (!username || !email) return json({ success: false, error: "نام کاربری و ایمیل کلاینت لازم است" }, 400);
-                const user = await env.DB.prepare("SELECT username FROM users WHERE username = ?").bind(username).first();
+                const user = await env.DB.prepare("SELECT username, used_gb FROM users WHERE username = ?").bind(username).first();
                 if (!user) return json({ success: false, error: "کاربر پیدا نشد" }, 404);
                 const existing = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(email).first();
                 if (existing) {
-                    if (existing.username === username) return json({ success: true, already: true });
+                    if (existing.username === username) {
+                        if (existing.local_baseline_gb === null || existing.local_baseline_gb === undefined) {
+                            try {
+                                const cs = await this.listClients(env, true);
+                                const cl = cs.find((c) => c.email === email);
+                                if (cl) await env.DB.prepare("UPDATE xui_links SET local_baseline_gb = ?, client_total_bytes = ?, client_used_bytes = ? WHERE client_email = ?")
+                                    .bind(Number(user.used_gb) || 0, xuiNum(cl.total), xuiNum(cl.up) + xuiNum(cl.down), email).run();
+                            } catch (_) {}
+                        }
+                        return json({ success: true, already: true });
+                    }
                     return json({ success: false, error: "این کلاینت قبلاً به کاربر دیگری وصل شده است" }, 409);
                 }
                 const clients = await this.listClients(env, true);
                 const client = clients.find((c) => c.email === email);
                 if (!client) return json({ success: false, error: "کلاینت در پنل ثنایی پیدا نشد" }, 404);
-                await env.DB.prepare("INSERT INTO xui_links (username, client_email, sub_id, inbound_ids, last_up, last_down, last_sync_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
-                    .bind(username, email, client.subId || "", JSON.stringify(client.inboundIds || []), client.up, client.down).run();
+                await env.DB.prepare("INSERT INTO xui_links (username, client_email, sub_id, inbound_ids, last_up, last_down, local_baseline_gb, client_total_bytes, client_used_bytes, last_sync_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
+                    .bind(username, email, client.subId || "", JSON.stringify(client.inboundIds || []), client.up, client.down, Number(user.used_gb) || 0, xuiNum(client.total), xuiNum(client.up) + xuiNum(client.down)).run();
                 XUI_CACHE.clients = null;
                 return json({ success: true });
             }
@@ -4196,7 +4326,8 @@ const SubscriptionService = {
 		const subContent = btoa(unescape(encodeURIComponent(plainContent)));
 		const liveUsedGbForHeader = (user.used_gb || 0) + ((GLOBAL_TRAFFIC_CACHE.get(user.username) || 0) / (1024 * 1024 * 1024));
 		const downloadBytes = Math.floor(liveUsedGbForHeader * 1073741824);
-		const totalBytes = user.limit_gb ? Math.floor(user.limit_gb * 1073741824) : 0;
+		let totalBytes = user.limit_gb ? Math.floor(user.limit_gb * 1073741824) : 0;
+		if (env) { try { totalBytes = await XuiService.effectiveTotalBytes(env, user, totalBytes); } catch (_) {} }
 		let expireTimestamp = 0;
 		if (user.expiry_days) {
 			if (user.start_on_first_connect === 1) {
@@ -4475,7 +4606,8 @@ const SubscriptionService = {
 			"      ports: [443]\n";
 		const liveUsedGbForHeader = (user.used_gb || 0) + ((GLOBAL_TRAFFIC_CACHE.get(user.username) || 0) / (1024 * 1024 * 1024));
 		const downloadBytes = Math.floor(liveUsedGbForHeader * 1073741824);
-		const totalBytes = user.limit_gb ? Math.floor(user.limit_gb * 1073741824) : 0;
+		let totalBytes = user.limit_gb ? Math.floor(user.limit_gb * 1073741824) : 0;
+		if (env) { try { totalBytes = await XuiService.effectiveTotalBytes(env, user, totalBytes); } catch (_) {} }
 		let expireTimestamp = 0;
 		if (user.expiry_days) {
 			if (user.start_on_first_connect === 1) {
@@ -4736,6 +4868,7 @@ async function handlevIees(env, storedData = null, ctx = null, request = null) {
 					} else {
 						const liveGb = (user.used_gb || 0) + ((GLOBAL_TRAFFIC_CACHE.get(username) || 0) / (1024 * 1024 * 1024));
 						if (user.limit_gb && liveGb >= user.limit_gb) isExpired = true;
+						if (!isExpired && await XuiService.linkedQuotaExceeded(env, username, liveGb)) isExpired = true;
 						if (user.limit_req && user.used_req + (USER_REQ_CACHE.get(username) || 0) >= user.limit_req) isExpired = true;
 						if (user.expiry_days) {
 							if (user.start_on_first_connect === 1) {
@@ -5167,6 +5300,10 @@ async function handlevIees(env, storedData = null, ctx = null, request = null) {
 		}
 		const liveGb = (user.used_gb || 0) + ((GLOBAL_TRAFFIC_CACHE.get(username) || 0) / (1024 * 1024 * 1024));
 		if (user.limit_gb && liveGb >= user.limit_gb) {
+			serverSock.close();
+			return;
+		}
+		if (await XuiService.linkedQuotaExceeded(env, username, liveGb)) {
 			serverSock.close();
 			return;
 		}
@@ -7235,7 +7372,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-8 text-center flex flex-col items-center gap-4 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.4.0</span>
+			<span>v1.4.1</span>
 		</div>
 		<div class="p-4 bg-zinc-50 dark:bg-zinc-900/20 text-zinc-500 rounded-full mb-2">
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -7296,7 +7433,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.4.0</span>
+			<span>v1.4.1</span>
 		</div>
 		<h2 class="text-xl font-bold mb-2 text-center text-zinc-600 dark:text-zinc-400">تنظیم رمز عبور جدید</h2>
 		<p class="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">این اولین ورود شما به پـنـل مدیریت است. لطفاً رمز عبور خود را تعیین کنید.</p>
@@ -7385,7 +7522,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.4.0</span>
+			<span>v1.4.1</span>
 		</div>
 		<div id="login-section">
 			<h2 class="text-xl font-bold mb-6 text-center text-zinc-600 dark:text-zinc-400">ورود به پـنـل مدیریت</h2>
@@ -7711,7 +7848,7 @@ const HTML_TEMPLATES = {
 			<div class="flex flex-row justify-between items-center w-full md:w-auto gap-2">
 				<h1 class="text-lg font-bold flex items-center gap-2 flex-shrink-0" dir="ltr">
 					⚡️ BLUE WORKER
-					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.4.0</span>
+					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.4.1</span>
 				</h1>
 				<div class="flex items-center gap-2">
 					<div class="flex items-center gap-2 sm:gap-3 bg-gray-100 dark:bg-zinc-800/60 px-3 py-1.5 rounded-full border border-gray-200 dark:border-amoled-border/80 shadow-sm flex-shrink-0" dir="ltr">
@@ -13999,8 +14136,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.4.0';
+		const CURRENT_VERSION = '1.4.1';
 		const CHANGELOG = {
+			'1.4.1': 'حجم مشترک دوطرفه: مصرف لوکال هم از حجم کلاینت ثنایی کم می‌شود و هر دو طرف با اتمام حجم غیرفعال می‌شوند',
 			'1.4.0': 'تب‌های کاربران لوکال و ثنایی + مدیریت کامل کلاینت‌های ثنایی',
 			'1.3.0': 'دیپلوی خودکار از گیت‌هاب',
 			'1.2.0': 'رفع خرابی داشبورد و حذف اطلاعیه‌های اضافی پنل',

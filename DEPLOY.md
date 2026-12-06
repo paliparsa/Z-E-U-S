@@ -81,8 +81,8 @@ Do not paste tokens into chat or commit them; GitHub secrets only.
 
 ## Versioning
 
-Versions were renumbered from 1 (current: **v1.4.0** = generation 1, fourth
-update, fix counter 0). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
+Versions were renumbered from 1 (current: **v1.4.1** = generation 1, fourth
+update, fix counter 1). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
 fix = patch+1 (`1.4.0 -> 1.4.1`), big rewrite = major+1 (`1.x -> 2.0.0`).
 `CURRENT_VERSION` in `Source.js` is the single source of truth; keep
 `package.json` version in sync. Update checks are manual only (update button);
@@ -90,4 +90,6 @@ the panel never auto-popups an update announcement.
 
 Changelog: 1.1.0 3x-ui integration + subscription merge + shared quota;
 1.2.0 dashboard hotfix + free-notice removal; 1.3.0 auto-deploy setup;
-1.4.0 local/3x-ui user tabs + full 3x-ui client management.
+1.4.0 local/3x-ui user tabs + full 3x-ui client management;
+1.4.1 two-way shared quota (local usage counts against linked client
+total, write-back to 3x-ui, both sides deactivate/reactivate together).
