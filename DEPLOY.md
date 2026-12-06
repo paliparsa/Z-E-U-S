@@ -346,6 +346,31 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.33.0 redesign step 8: header + stats strip.
+Flat black/white header with no blur/shadow/amber; only the main
+header row is sticky on desktop/tablet, the stats strip below it
+scrolls away, and mobile header+stats are both non-sticky. The
+sync indicator has a reserved slot so it never shifts the layout,
+and an unseen error/warning sync result stays in the header until
+opened. The version pill opens Settings on the system tab (update
+check stays manual), and the tools popover holds copy panel
+address, install app, black/white mode with its state, current
+region from the existing cache plus change, open Sanaei panel when
+a saved URL exists, manual update check and GitHub; restart and
+the dead Telegram/bot links left the header, and the closed menu
+is out of the Tab order (Escape/outside click close, focus
+returns). The Sanaei capsule is a button to the Sanaei settings
+tab with honest states (checking/configured/not configured/stale,
+connected/disconnected only after a real test) and the last usage
+check in its title. Four equal stats cards (users, traffic,
+Cloudflare requests, D1) show an em dash before data arrives,
+last-update time with an explicit stale label, manual refresh
+through the existing /api/users force-stats path (no new Sanaei
+request), readable percents with progressbar values, red only
+near the cap, and 44px quota/connection warning buttons with no
+bounce/pulse. Deferred loading and heavy stats at most every 60s
+are preserved; Sanaei read-only rules unchanged.
+
 1.32.0 redesign step 7: sync popups.
 Single, overall and sub-links sync keep ONE shared focused progress
 popup (no tabs/dashboard): flat black/white frame with no amber,

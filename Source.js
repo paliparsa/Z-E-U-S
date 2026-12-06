@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.32.0";
+const BLUE_WORKER_VERSION = "1.33.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -11152,22 +11152,30 @@ const HTML_TEMPLATES = {
 			animation: symBounce 2s ease-in-out infinite;
 		}
 
-		/* v1.13.0 top bar: glass black/white, login-design language */
-		.bw-topbar{position:sticky;top:0;z-index:40;background:rgba(255,255,255,.82);border-bottom:1px solid rgba(0,0,0,.08);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 10px 30px rgba(0,0,0,.06)}
-		html.dark .bw-topbar{background:rgba(10,10,10,.82);border-bottom-color:rgba(255,255,255,.10);box-shadow:0 10px 30px rgba(0,0,0,.45)}
-		.bw-topbar-inner{max-width:72rem;margin:0 auto;padding:.65rem 1rem .7rem;box-sizing:border-box}
-		.bw-topbar-main{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;min-width:0}
-		.bw-brand{display:flex;align-items:center;gap:.65rem;min-width:0;flex:0 1 auto}
-		.bw-logo{width:44px;height:44px;flex:0 0 44px;border-radius:14px;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 20px rgba(0,0,0,.22)}
+		/* v1.33.0 redesign step 8: header + stats. Flat black/white,
+		   no blur/shadow/amber; only the main header row is sticky
+		   (desktop/tablet), the stats strip below scrolls away and
+		   mobile header+stats are both non-sticky. */
+		.bw-topbar{position:sticky;top:0;z-index:40;background:#fff;border-bottom:1px solid #e4e4e7}
+		html.dark .bw-topbar{background:#000;border-bottom-color:#27272a}
+		.bw-topbar-inner{max-width:72rem;margin:0 auto;padding:.55rem 1rem;box-sizing:border-box}
+		.bw-topbar-main{display:flex;align-items:center;gap:.55rem;flex-wrap:nowrap;min-width:0}
+		.bw-brand{display:flex;align-items:center;gap:.6rem;min-width:0;flex:0 1 auto}
+		.bw-logo{width:44px;height:44px;flex:0 0 44px;border-radius:13px;background:#000;color:#fff;display:flex;align-items:center;justify-content:center}
 		html.dark .bw-logo{background:#fff;color:#000}
 		.bw-logo svg{width:24px;height:24px}
 		.bw-brand-text{display:flex;flex-direction:column;line-height:1.15;min-width:0}
 		.bw-brand-name{font-size:1rem;font-weight:900;letter-spacing:-.01em;color:#09090b;white-space:nowrap}
 		html.dark .bw-brand-name{color:#fff}
 		.bw-brand-sub{font-size:.68rem;font-weight:700;color:#71717a;white-space:nowrap}
-		.bw-version{font-size:.68rem;font-weight:800;padding:.18rem .5rem;border-radius:9999px;background:#f4f4f5;color:#3f3f46;border:1px solid #e4e4e7;white-space:nowrap}
+		.bw-version{position:relative;display:inline-flex;align-items:center;min-height:44px;font-size:.68rem;font-weight:800;padding:.18rem .6rem;border-radius:9999px;background:#f4f4f5;color:#3f3f46;border:1px solid #e4e4e7;white-space:nowrap;cursor:pointer;font-family:inherit}
+		.bw-version:hover{background:#e4e4e7}
 		html.dark .bw-version{background:#18181b;color:#d4d4d8;border-color:#27272a}
-		.bw-xui-capsule{display:inline-flex;align-items:center;gap:.4rem;min-height:32px;padding:.25rem .65rem;border-radius:9999px;font-size:.7rem;font-weight:900;white-space:nowrap;border:1px solid transparent}
+		html.dark .bw-version:hover{background:#27272a}
+		.bw-version #update-badge{position:absolute;top:2px;inset-inline-end:2px;width:10px;height:10px;border-radius:9999px;background:#dc2626;border:2px solid #fff}
+		html.dark .bw-version #update-badge{border-color:#000}
+		.bw-header-status{display:flex;align-items:center;gap:.45rem;min-width:0}
+		.bw-xui-capsule{display:inline-flex;align-items:center;gap:.4rem;min-height:44px;padding:.25rem .7rem;border-radius:9999px;font-size:.72rem;font-weight:900;white-space:nowrap;border:1px solid transparent;cursor:pointer;font-family:inherit}
 		.bw-xui-capsule .bw-dot{width:8px;height:8px;border-radius:9999px;background:currentColor;flex:0 0 8px}
 		.bw-xui-ok{background:#dcfce7;color:#166534;border-color:#bbf7d0}
 		.bw-xui-bad{background:#fee2e2;color:#991b1b;border-color:#fecaca}
@@ -11175,30 +11183,52 @@ const HTML_TEMPLATES = {
 		html.dark .bw-xui-ok{background:rgba(22,101,52,.28);color:#4ade80;border-color:rgba(74,222,128,.35)}
 		html.dark .bw-xui-bad{background:rgba(153,27,27,.30);color:#f87171;border-color:rgba(248,113,113,.35)}
 		html.dark .bw-xui-unknown{background:#18181b;color:#a1a1aa;border-color:#27272a}
-		.bw-actions{display:flex;align-items:center;gap:.45rem;margin-inline-start:auto;flex-wrap:wrap;justify-content:flex-end}
-		.bw-icon-btn{width:44px;height:44px;min-width:44px;min-height:44px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;background:#fff;color:#27272a;border:1px solid #e4e4e7;box-shadow:0 2px 8px rgba(0,0,0,.05);cursor:pointer;transition:transform .15s ease,background .15s ease,color .15s ease;text-decoration:none;box-sizing:border-box}
-		.bw-icon-btn:hover{background:#f4f4f5;transform:translateY(-1px)}
-		.bw-icon-btn:active{transform:scale(.96)}
+		/* reserved slot: the sync indicator appearing/disappearing
+		   never shifts the header layout */
+		.bw-sync-slot{flex:0 0 auto;min-width:10.5rem;min-height:44px;display:flex;align-items:stretch}
+		.bw-sync-slot .bw-sync-indicator{flex:1 1 auto;justify-content:center}
+		.bw-actions{display:flex;align-items:center;gap:.45rem;margin-inline-start:auto;flex-wrap:nowrap;justify-content:flex-end}
+		.bw-icon-btn{width:44px;height:44px;min-width:44px;min-height:44px;border-radius:13px;display:inline-flex;align-items:center;justify-content:center;background:#fff;color:#27272a;border:1px solid #e4e4e7;cursor:pointer;text-decoration:none;box-sizing:border-box;font-family:inherit}
+		.bw-icon-btn:hover{background:#f4f4f5}
 		.bw-icon-btn svg{width:20px;height:20px;flex:0 0 20px}
 		html.dark .bw-icon-btn{background:#141414;color:#f4f4f5;border-color:#2a2a2a}
 		html.dark .bw-icon-btn:hover{background:#1f1f1f}
 		.bw-icon-btn.bw-danger{color:#dc2626}
 		html.dark .bw-icon-btn.bw-danger{color:#f87171}
-		.bw-new-user{min-height:44px;padding:0 1rem;border-radius:14px;display:inline-flex;align-items:center;gap:.45rem;background:#000;color:#fff;border:1px solid #000;font-size:.82rem;font-weight:900;cursor:pointer;box-shadow:0 10px 22px rgba(0,0,0,.20);transition:opacity .15s ease,transform .15s ease;white-space:nowrap;box-sizing:border-box}
-		.bw-new-user:hover{opacity:.86;transform:translateY(-1px)}
+		.bw-new-user{min-height:44px;padding:0 1rem;border-radius:13px;display:inline-flex;align-items:center;gap:.45rem;background:#000;color:#fff;border:1px solid #000;font-size:.82rem;font-weight:900;cursor:pointer;white-space:nowrap;box-sizing:border-box;font-family:inherit}
+		.bw-new-user:hover{opacity:.86}
 		.bw-new-user svg{width:18px;height:18px}
 		html.dark .bw-new-user{background:#fff;color:#000;border-color:#fff}
-		.bw-secondary{overflow:hidden;transition:max-height .35s ease,opacity .35s ease}
-		.bw-secondary-row{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;padding-top:.6rem}
-		.bw-link-chip{min-height:44px;padding:0 .8rem;border-radius:14px;display:inline-flex;align-items:center;gap:.45rem;background:#fff;color:#27272a;border:1px solid #e4e4e7;font-size:.75rem;font-weight:800;text-decoration:none;cursor:pointer;box-sizing:border-box}
-		.bw-link-chip svg{width:18px;height:18px}
-		html.dark .bw-link-chip{background:#141414;color:#f4f4f5;border-color:#2a2a2a}
-		.bw-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem;margin-top:.65rem}
-		.bw-stat{min-width:0;background:rgba(255,255,255,.72);border:1px solid rgba(0,0,0,.07);border-radius:16px;padding:.5rem .65rem;box-sizing:border-box}
-		html.dark .bw-stat{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.09)}
+		.bw-tools-wrap{position:relative;display:inline-flex}
+		.bw-tools-menu{position:absolute;top:calc(100% + .45rem);inset-inline-end:0;z-index:60;width:min(20rem,calc(100vw - 1.4rem));background:#fff;border:1px solid #e4e4e7;border-radius:16px;padding:.4rem;box-sizing:border-box}
+		html.dark .bw-tools-menu{background:#000;border-color:#27272a}
+		.bw-tools-menu[hidden]{display:none}
+		.bw-tools-item{width:100%;min-height:44px;padding:.45rem .65rem;border-radius:11px;display:flex;align-items:center;gap:.55rem;background:transparent;color:#27272a;border:1px solid transparent;font-size:.8rem;font-weight:800;text-decoration:none;cursor:pointer;box-sizing:border-box;font-family:inherit;text-align:start}
+		.bw-tools-item:hover{background:#f4f4f5}
+		.bw-tools-item svg{width:18px;height:18px;flex:0 0 18px}
+		.bw-tools-item .bw-tools-state{margin-inline-start:auto;font-size:.72rem;font-weight:900;color:#71717a;white-space:nowrap}
+		html.dark .bw-tools-item{color:#f4f4f5}
+		html.dark .bw-tools-item:hover{background:#1f1f1f}
+		.bw-stats-section{background:transparent}
+		.bw-stats-wrap{max-width:72rem;margin:0 auto;padding:.6rem 1rem 0;box-sizing:border-box}
+		.bw-stats-meta{display:flex;align-items:center;gap:.5rem;min-height:44px}
+		.bw-stats-updated{font-size:.72rem;font-weight:800;color:#71717a}
+		.bw-stats-refresh{margin-inline-start:auto;min-height:44px;padding:0 .8rem;border-radius:13px;display:inline-flex;align-items:center;gap:.4rem;background:#fff;color:#27272a;border:1px solid #e4e4e7;font-size:.75rem;font-weight:900;cursor:pointer;font-family:inherit}
+		.bw-stats-refresh:hover{background:#f4f4f5}
+		.bw-stats-refresh svg{width:16px;height:16px}
+		.bw-stats-refresh[disabled]{opacity:.55;cursor:wait}
+		html.dark .bw-stats-refresh{background:#141414;color:#f4f4f5;border-color:#2a2a2a}
+		html.dark .bw-stats-refresh:hover{background:#1f1f1f}
+		.bw-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem}
+		.bw-stat{min-width:0;height:100%;background:#fff;border:1px solid #e4e4e7;border-radius:16px;padding:.5rem .65rem;box-sizing:border-box}
+		html.dark .bw-stat{background:#000;border-color:#27272a}
 		.bw-stat.bw-stat-danger{background:#fef2f2;border-color:#fca5a5}
 		html.dark .bw-stat.bw-stat-danger{background:rgba(153,27,27,.25);border-color:rgba(248,113,113,.45)}
-		.bw-stat-label{display:flex;align-items:center;justify-content:space-between;gap:.4rem;font-size:.66rem;font-weight:800;color:#71717a;white-space:nowrap;overflow:hidden}
+		.bw-stat-label{display:flex;align-items:center;justify-content:space-between;gap:.4rem;min-height:44px;font-size:.66rem;font-weight:800;color:#71717a;white-space:nowrap;overflow:hidden}
+		.bw-stat-warn{width:44px;height:44px;min-width:44px;min-height:44px;flex:0 0 44px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:#dc2626;border:1px solid #fecaca;cursor:pointer;font-weight:900;font-family:inherit}
+		.bw-stat-warn svg{width:18px;height:18px}
+		.bw-stat-warn.is-hidden{visibility:hidden}
+		html.dark .bw-stat-warn{color:#f87171;border-color:rgba(248,113,113,.45)}
 		.bw-stat-value{font-size:.95rem;font-weight:900;color:#09090b;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 		html.dark .bw-stat-value{color:#fff}
 		.bw-stat-sub{font-size:.64rem;font-weight:700;color:#a1a1aa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -11206,20 +11236,28 @@ const HTML_TEMPLATES = {
 		html.dark .bw-progress{background:#27272a}
 		.bw-progress>div{height:100%;border-radius:9999px;background:#000;transition:width .5s ease}
 		html.dark .bw-progress>div{background:#fff}
+		.bw-progress>div.is-danger{background:#dc2626}
+		html.dark .bw-progress>div.is-danger{background:#f87171}
 		.bw-d1-grid{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;min-width:0}
-		@media (max-width:768px){
-			/* v1.15.0 mobile: header + stats chips are NOT sticky on
-			   phone; they scroll away so content gets the full view. */
-			.bw-topbar{position:static;top:auto}
-			.bw-stats{position:static}
-			.bw-topbar-inner{padding:.55rem .7rem .6rem}
+		#bw-topbar :focus-visible,.bw-stats-section :focus-visible{outline:2px solid #000;outline-offset:2px}
+		html.dark #bw-topbar :focus-visible,html.dark .bw-stats-section :focus-visible{outline-color:#fff}
+		@media (max-width:1024px){
+			.bw-sync-slot{min-width:8.5rem}
 			.bw-brand-sub{display:none}
-			.bw-xui-capsule{order:3}
+		}
+		@media (max-width:768px){
+			/* mobile: header + stats scroll away, predictable two rows */
+			.bw-topbar{position:static;top:auto}
+			.bw-topbar-inner{padding:.55rem .7rem}
+			.bw-stats-wrap{padding:.5rem .7rem 0}
+			.bw-topbar-main{flex-wrap:wrap}
+			.bw-header-status{order:3;flex:1 1 100%}
+			.bw-sync-slot{flex:1 1 auto;min-width:0}
 			.bw-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
 			.bw-new-user{padding:0 .75rem}
 			.bw-new-user .bw-new-user-text{display:none}
 		}
-		@media (prefers-reduced-motion:reduce){.bw-icon-btn,.bw-new-user,.bw-secondary,.bw-progress>div{transition:none!important}}
+		@media (prefers-reduced-motion:reduce){.bw-topbar *,.bw-stats-section *{transition:none!important;animation:none!important}}
 
 		/* v1.14.0 user lists: unified glass cards, login/topbar language */
 		.bw-list-scope{box-sizing:border-box;max-width:100%}
@@ -12135,6 +12173,11 @@ const HTML_TEMPLATES = {
 		.bw-sync-indicator{display:inline-flex;align-items:center;gap:.4rem;min-height:44px;padding:.35rem .75rem;border:1px solid #000;background:#000;color:#fff;border-radius:9999px;font-size:.75rem;font-weight:900;cursor:pointer;white-space:nowrap}
 		html.dark .bw-sync-indicator{background:#fff;color:#000;border-color:#fff}
 		.bw-sync-indicator .bw-ss-spin-dot{width:8px;height:8px;border-radius:9999px;background:#16a34a;flex:0 0 auto}
+		.bw-sync-indicator.is-error .bw-ss-spin-dot{background:#dc2626}
+		.bw-sync-indicator.is-warning{background:#fff;color:#000;border-color:#000}
+		html.dark .bw-sync-indicator.is-warning{background:#000;color:#fff;border-color:#fff}
+		.bw-sync-indicator.is-warning .bw-ss-spin-dot{background:#000}
+		html.dark .bw-sync-indicator.is-warning .bw-ss-spin-dot{background:#fff}
 		@media (max-width:639px){
 			#single-sync-modal{align-items:flex-end!important}
 			#single-sync-card{border-radius:18px 18px 0 0;width:100%}
@@ -12160,10 +12203,12 @@ const HTML_TEMPLATES = {
 						<h1 class="bw-brand-name" dir="ltr">Blue Worker</h1>
 						<span class="bw-brand-sub">پنل مدیریت</span>
 					</div>
-					<span id="panel-version" class="bw-version" dir="ltr">v${BLUE_WORKER_VERSION}</span>
+					<button type="button" id="panel-version" class="bw-version" dir="ltr" onclick="bwOpenSettingsTab('system')" title="نسخه پنل؛ تنظیمات سیستم و بررسی دستی آپدیت" aria-label="نسخه پنل؛ بازکردن تنظیمات سیستم"><span id="panel-version-text">v${BLUE_WORKER_VERSION}</span><span id="update-badge" class="hidden" aria-hidden="true"></span></button>
 				</div>
-				<span id="bw-xui-status" class="bw-xui-capsule bw-xui-unknown" title="وضعیت اتصال ثنایی"><span class="bw-dot"></span><span id="bw-xui-status-text">ثنایی: در حال بررسی</span></span>
-				<button type="button" id="bw-sync-indicator" onclick="reopenSyncJob()" class="bw-sync-indicator hidden" title="بازکردن همگام‌سازی در حال انجام"><span class="bw-ss-spin-dot" aria-hidden="true"></span><span id="bw-sync-indicator-text">همگام‌سازی</span></button>
+				<div class="bw-header-status">
+					<button type="button" id="bw-xui-status" class="bw-xui-capsule bw-xui-unknown" onclick="bwOpenSettingsTab('xui')" title="وضعیت ثنایی؛ برای تنظیمات ثنایی کلیک کنید"><span class="bw-dot" aria-hidden="true"></span><span id="bw-xui-status-text" aria-live="polite">ثنایی: در حال بررسی</span></button>
+					<span class="bw-sync-slot"><button type="button" id="bw-sync-indicator" onclick="reopenSyncJob()" class="bw-sync-indicator hidden" title="بازکردن همگام‌سازی"><span class="bw-ss-spin-dot" aria-hidden="true"></span><span id="bw-sync-indicator-text" aria-live="polite">همگام‌سازی</span></button></span>
+				</div>
 				<div class="bw-actions">
 					<button type="button" id="bw-new-user-btn" onclick="openCreateModal()" class="bw-new-user" title="افزودن کاربر">
 						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
@@ -12172,86 +12217,95 @@ const HTML_TEMPLATES = {
 					<button type="button" id="bw-settings-btn" onclick="toggleSettingsModal(true)" class="bw-icon-btn" title="تنظیمات" aria-label="تنظیمات">
 						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
 					</button>
-					<button type="button" id="theme-toggle" class="bw-icon-btn" title="تغییر تم" aria-label="تغییر تم">
+					<button type="button" id="theme-toggle" class="bw-icon-btn" title="تغییر تم" aria-label="تغییر تم" aria-pressed="false">
 						<svg id="sun-icon" class="hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m12.728 0l-.707-.707M6.343 6.343l-.707-.707M14 12a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
 						<svg id="moon-icon" class="block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg>
 					</button>
+					<span class="bw-tools-wrap">
+						<button type="button" id="bw-tools-toggle" onclick="toggleTopbarMenu(this)" class="bw-icon-btn" title="ابزارهای بیشتر" aria-label="ابزارهای بیشتر" aria-haspopup="true" aria-expanded="false" aria-controls="bw-tools-menu">
+							<svg id="bw-tools-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
+						</button>
+						<span id="bw-tools-menu" class="bw-tools-menu" role="menu" aria-label="ابزارهای پنل" hidden>
+							<button type="button" id="bw-copy-panel-btn" onclick="copyPanelAddress()" class="bw-tools-item" role="menuitem">
+								<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+								<span>کپی آدرس پنل</span>
+							</button>
+							<button type="button" id="pwa-install-btn" onclick="triggerPwaInstall()" class="bw-tools-item" role="menuitem">
+								<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg>
+								<span>نصب اپلیکیشن پنل</span>
+							</button>
+							<button type="button" id="grayscale-toggle" class="bw-tools-item" role="menuitemcheckbox" aria-checked="false" aria-pressed="false" title="حالت سیاه‌سفید">
+								<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20" /><path d="M12 2a10 10 0 0 1 0 20Z" fill="currentColor" opacity="0.3" /><path d="M12 2a10 10 0 0 0 0 20Z" /></svg>
+								<span>حالت سیاه‌سفید</span><span id="bw-grayscale-state" class="bw-tools-state">خاموش</span>
+							</button>
+							<button type="button" id="bw-header-region-btn" onclick="openPlacementModal()" class="bw-tools-item" role="menuitem" title="مشاهده و تغییر ریجن پنل">
+								<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"></path></svg>
+								<span>ریجن فعلی پنل</span><span id="bw-header-region" class="bw-tools-state" dir="ltr">—</span>
+							</button>
+							<button type="button" id="bw-open-xui-btn" onclick="bwHeaderOpenXui()" class="bw-tools-item hidden" role="menuitem">
+								<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+								<span>بازکردن پنل ثنایی</span>
+							</button>
+							<button type="button" id="update-toggle" onclick="checkForUpdates(true)" class="bw-tools-item" role="menuitem" title="بررسی دستی آپدیت">
+								<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 11l3-3m0 0l3 3m-3-3v8m0-13a9 9 0 110 18 9 9 0 010-18z"></path></svg>
+								<span>بررسی دستی آپدیت و تغییرات</span>
+							</button>
+							<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" rel="noopener noreferrer" class="bw-tools-item" role="menuitem">
+								<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+								<span>گیت‌هاب</span>
+							</a>
+						</span>
+					</span>
 					<button type="button" id="bw-logout-btn" onclick="logoutAdmin()" class="bw-icon-btn bw-danger" title="خروج" aria-label="خروج">
 						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
 					</button>
-					<button type="button" id="mobile-menu-toggle" onclick="toggleTopbarMenu(this)" class="bw-icon-btn" title="ابزارهای بیشتر" aria-label="ابزارهای بیشتر" aria-expanded="false">
-						<svg id="mobile-menu-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
-					</button>
 				</div>
 			</div>
-			<div id="mobile-menu-collapse" class="bw-secondary max-h-0 opacity-0">
-				<div class="bw-secondary-row">
-					<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" rel="noopener noreferrer" class="bw-link-chip" title="GitHub">
-						<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
-						<span>گیت‌هاب</span>
-					</a>
-					<a href="#" target="_blank" rel="noopener noreferrer" class="bw-link-chip" title="Telegram">
-						<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.94-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.37.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .24z"/></svg>
-						<span>تلگرام</span>
-					</a>
-					<a href="#" target="_blank" rel="noopener noreferrer" class="bw-link-chip" title="Bot">
-						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>
-						<span>ربات</span>
-					</a>
-					<button type="button" id="bw-copy-panel-btn" onclick="copyPanelAddress()" class="bw-link-chip" title="کپی آدرس پنل">
-						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-						<span>کپی آدرس پنل</span>
-					</button>
-					<button type="button" id="pwa-install-btn" onclick="triggerPwaInstall()" class="bw-icon-btn" title="دانلود و نصب اپلیکیشن پنل" aria-label="دانلود و نصب اپلیکیشن پنل">
-						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg>
-					</button>
-					<button type="button" id="bw-restart-btn" onclick="restartCore()" class="bw-icon-btn" title="ری‌استارت پنل" aria-label="ری‌استارت پنل">
-						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-					</button>
-					<button type="button" id="grayscale-toggle" class="bw-icon-btn" title="حالت سیاه‌سفید" aria-label="حالت سیاه‌سفید">
-						<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20" /><path d="M12 2a10 10 0 0 1 0 20Z" fill="currentColor" opacity="0.3" /><path d="M12 2a10 10 0 0 0 0 20Z" /></svg>
-					</button>
-					<button type="button" id="update-toggle" onclick="checkForUpdates(true)" class="bw-icon-btn relative" title="آپدیت" aria-label="آپدیت">
-						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 11l3-3m0 0l3 3m-3-3v8m0-13a9 9 0 110 18 9 9 0 010-18z"></path></svg>
-						<span id="update-badge" class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-red-500 border-2 border-white dark:border-black rounded-full hidden animate-pulse"></span>
-					</button>
-				</div>
+		</div>
+	</header>
+	<section class="bw-stats-section" aria-label="آمار و وضعیت سرور">
+		<div class="bw-stats-wrap">
+			<div class="bw-stats-meta">
+				<span id="bw-stats-updated" class="bw-stats-updated" aria-live="polite">آمار در حال دریافت…</span>
+				<button type="button" id="bw-stats-refresh-btn" onclick="bwRefreshStats(this)" class="bw-stats-refresh" title="رفرش آمار">
+					<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+					<span>رفرش آمار</span>
+				</button>
 			</div>
-			<div class="bw-stats" aria-label="آمار و وضعیت سرور">
+			<div class="bw-stats">
 				<div class="bw-stat">
-					<div id="stat-total-users" class="hidden">0</div>
-					<div class="bw-stat-label"><span>ترافیک مصرفی سرور</span></div>
-					<div class="bw-stat-value" id="stat-total-usage" dir="ltr">0 GB</div>
+					<div class="bw-stat-label"><span>کاربران</span><button type="button" id="bw-online-warning-btn" onclick="openOnlineCounterWarning()" class="bw-stat-warn" title="هشدار شمارنده اتصال" aria-label="هشدار شمارنده اتصال"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg></button></div>
+					<div class="bw-stat-value"><span id="stat-total-users">—</span> <span class="bw-stat-sub">کاربر لوکال</span></div>
+					<div class="bw-stat-sub"><span id="stat-active-users">—</span> اتصال در این لحظه</div>
+				</div>
+				<div class="bw-stat">
+					<div class="bw-stat-label"><span>ترافیک مصرفی</span></div>
+					<div class="bw-stat-value" id="stat-total-usage" dir="ltr">—</div>
 					<div class="bw-stat-sub">مجموع مصرف</div>
 				</div>
-				<div class="bw-stat">
-					<div class="bw-stat-label"><span>تعداد اتصال‌ها</span><button type="button" onclick="openOnlineCounterWarning();" class="text-red-500 hover:text-red-400 cursor-pointer inline-flex items-center" title="هشدار" aria-label="هشدار شمارنده اتصال"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg></button></div>
-					<div class="bw-stat-value" id="stat-active-users">0</div>
-					<div class="bw-stat-sub">متصل در این لحظه</div>
-				</div>
 				<div id="card-cf-requests" class="bw-stat">
-					<div class="bw-stat-label"><span>ریکوئست‌های روزانه</span><button type="button" id="cf-warning-btn" onclick="openUsageWarning()" class="hidden items-center justify-center w-4 h-4 bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400 rounded-full font-bold text-[10px] animate-bounce border border-red-300 dark:border-red-700 leading-none">!</button></div>
-					<div class="bw-stat-value"><span id="stat-cf-requests">0</span> <span class="bw-stat-sub">/ 100k · مجموع <span id="stat-cf-total">0</span></span></div>
-					<div class="bw-progress"><div id="stat-cf-progress" style="width: 0%"></div></div>
+					<div class="bw-stat-label"><span>ریکوئست کلودفلر</span><button type="button" id="cf-warning-btn" onclick="openUsageWarning()" class="bw-stat-warn is-hidden" title="هشدار سهمیه ریکوئست" aria-label="هشدار سهمیه ریکوئست">!</button></div>
+					<div class="bw-stat-value"><span id="stat-cf-requests">—</span> <span class="bw-stat-sub">/ 100k · مجموع <span id="stat-cf-total">—</span> · <span id="stat-cf-percent">—</span></span></div>
+					<div class="bw-progress" id="stat-cf-progress-wrap" role="progressbar" aria-label="مصرف ریکوئست روزانه کلودفلر" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="stat-cf-progress" style="width: 0%"></div></div>
 				</div>
 				<div id="card-d1-usage" class="bw-stat">
 					<div class="bw-stat-label"><span>سهمیه روزانه D1</span></div>
 					<div class="bw-d1-grid">
 						<div>
-							<div class="bw-stat-value"><span id="stat-d1-writes">0</span> <span class="bw-stat-sub">/ 100k</span></div>
-							<div class="bw-stat-sub">نوشتن</div>
-							<div class="bw-progress"><div id="stat-d1-writes-progress" style="width: 0%"></div></div>
+							<div class="bw-stat-value"><span id="stat-d1-writes">—</span> <span class="bw-stat-sub">/ 100k</span></div>
+							<div class="bw-stat-sub">نوشتن · <span id="stat-d1-writes-percent">—</span></div>
+							<div class="bw-progress" id="stat-d1-writes-progress-wrap" role="progressbar" aria-label="مصرف نوشتن روزانه D1" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="stat-d1-writes-progress" style="width: 0%"></div></div>
 						</div>
 						<div>
-							<div class="bw-stat-value"><span id="stat-d1-reads">0</span> <span class="bw-stat-sub">/ 5M</span></div>
-							<div class="bw-stat-sub">خواندن</div>
-							<div class="bw-progress"><div id="stat-d1-reads-progress" style="width: 0%"></div></div>
+							<div class="bw-stat-value"><span id="stat-d1-reads">—</span> <span class="bw-stat-sub">/ 5M</span></div>
+							<div class="bw-stat-sub">خواندن · <span id="stat-d1-reads-percent">—</span></div>
+							<div class="bw-progress" id="stat-d1-reads-progress-wrap" role="progressbar" aria-label="مصرف خواندن روزانه D1" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="stat-d1-reads-progress" style="width: 0%"></div></div>
 						</div>
 					</div>
 				</div>
 			</div>
 		</div>
-	</header>
+	</section>
 	<div id="panel-ads-banner" class="hidden w-[95%] sm:w-[92%] md:w-[90%] mx-auto -mt-[1px] relative z-20 transition-all duration-300">
 		<div id="panel-ads-content" class="w-full flex items-center justify-center"></div>
 	</div>
@@ -14703,7 +14757,7 @@ ${COMMON_TOAST_HTML}
 		function bwSettingsSetGrayscale(on) {
 			document.documentElement.classList.toggle('grayscale-active', !!on);
 			try { localStorage.setItem('grayscale-theme', on ? 'true' : 'false'); } catch (e) {}
-			bwSettingsSyncGeneral(); bwSettingsSetText('settings-general-status', on ? 'حالت سیاه‌وسفید فوری در این مرورگر روشن شد.' : 'حالت سیاه‌وسفید فوری در این مرورگر خاموش شد.', 'ok');
+			bwSettingsSyncGeneral(); if (typeof bwHeaderSyncTools === 'function') bwHeaderSyncTools(); bwSettingsSetText('settings-general-status', on ? 'حالت سیاه‌وسفید فوری در این مرورگر روشن شد.' : 'حالت سیاه‌وسفید فوری در این مرورگر خاموش شد.', 'ok');
 		}
 		function bwSettingsResetBrowserPrefs() {
 			try { ['blue_worker_list_ui_v1','blue_worker_users_source_tab','blue_worker_refresh_rate','grayscale-theme'].forEach(function(k) { localStorage.removeItem(k); }); } catch (e) {}
@@ -14929,29 +14983,79 @@ ${COMMON_TOAST_HTML}
 			} else bwSettingsUpdateDirty();
 			return true;
 		}
+		// ---- v1.33.0 header helpers: tools popover, status routes ----
+		function bwOpenSettingsTab(tab) {
+			if (typeof toggleSettingsModal === 'function') toggleSettingsModal(true);
+			if (typeof bwSettingsTab === 'function') bwSettingsTab(tab);
+		}
+		function bwHeaderSyncTools() {
+			const dark = !!(document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('dark'));
+			const theme = document.getElementById('theme-toggle');
+			if (theme && theme.setAttribute) theme.setAttribute('aria-pressed', dark ? 'true' : 'false');
+			const grayOn = !!(document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('grayscale-active'));
+			const gray = document.getElementById('grayscale-toggle');
+			if (gray && gray.setAttribute) { gray.setAttribute('aria-pressed', grayOn ? 'true' : 'false'); gray.setAttribute('aria-checked', grayOn ? 'true' : 'false'); }
+			const grayState = document.getElementById('bw-grayscale-state');
+			if (grayState) grayState.textContent = grayOn ? 'روشن' : 'خاموش';
+			// Region from the existing cache only: opening the menu
+			// never makes a new request (deferred load fills the cache).
+			let region = '';
+			try { region = String(localStorage.getItem('blue_worker_cached_placement') || '').trim(); } catch (e) {}
+			const regionEl = document.getElementById('bw-header-region');
+			if (regionEl) regionEl.textContent = region || '—';
+			const saved = String((window.bwSettingsState && window.bwSettingsState.savedPanelUrl) || '').trim();
+			const openXui = document.getElementById('bw-open-xui-btn');
+			if (openXui && openXui.classList) openXui.classList.toggle('hidden', !saved);
+		}
+		function bwHeaderOpenXui() {
+			const saved = String((window.bwSettingsState && window.bwSettingsState.savedPanelUrl) || '').trim();
+			if (!saved) return false;
+			window.open(saved, '_blank', 'noopener');
+			return true;
+		}
+		function bwCloseTopbarMenu(returnFocus) {
+			const menu = document.getElementById('bw-tools-menu');
+			const btn = document.getElementById('bw-tools-toggle');
+			if (menu) menu.hidden = true;
+			if (btn && btn.setAttribute) btn.setAttribute('aria-expanded', 'false');
+			if (returnFocus && btn && btn.focus) btn.focus();
+		}
 		function toggleTopbarMenu(btn) {
-			const c = document.getElementById('mobile-menu-collapse');
-			const i = document.getElementById('mobile-menu-icon');
-			if (!c) return;
-			const open = c.classList.contains('max-h-0');
-			c.classList.toggle('max-h-0', !open);
-			c.classList.toggle('max-h-[500px]', open);
-			c.classList.toggle('opacity-0', !open);
-			c.classList.toggle('opacity-100', open);
-			if (i) i.classList.toggle('rotate-180', open);
-			if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+			const menu = document.getElementById('bw-tools-menu');
+			if (!menu) return;
+			const open = !!menu.hidden;
+			if (open) bwHeaderSyncTools();
+			menu.hidden = !open;
+			const toggle = btn || document.getElementById('bw-tools-toggle');
+			if (toggle && toggle.setAttribute) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+		}
+		if (typeof document !== 'undefined' && document.addEventListener && !window.bwToolsMenuBound) {
+			window.bwToolsMenuBound = true;
+			document.addEventListener('click', function(event) {
+				const menu = document.getElementById('bw-tools-menu');
+				if (!menu || menu.hidden) return;
+				const t = event && event.target;
+				const wrap = t && t.closest ? t.closest('.bw-tools-wrap') : null;
+				if (!wrap) bwCloseTopbarMenu(false);
+			});
+			document.addEventListener('keydown', function(event) {
+				if (!event || event.key !== 'Escape') return;
+				const menu = document.getElementById('bw-tools-menu');
+				if (menu && !menu.hidden) bwCloseTopbarMenu(true);
+			});
 		}
 		function copyPanelAddress() {
 			const done = () => showToast('آدرس پنل کپی شد');
 			if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(window.location.origin + '/panel').then(done).catch(() => showToast('کپی آدرس پنل انجام نشد', 'error'));
 			else showToast('کپی آدرس پنل انجام نشد', 'error');
 		}
-		function updateTopbarXuiStatus(state, text) {
+		function updateTopbarXuiStatus(state, text, title) {
 			const cap = document.getElementById('bw-xui-status');
 			const label = document.getElementById('bw-xui-status-text');
 			if (!cap || !label) return;
 			cap.className = 'bw-xui-capsule ' + (state === 'ok' ? 'bw-xui-ok' : state === 'bad' ? 'bw-xui-bad' : 'bw-xui-unknown');
 			label.innerText = text;
+			cap.title = title || 'وضعیت ثنایی؛ برای تنظیمات ثنایی کلیک کنید';
 		}
 		window.toggleAutoResetInputs = function(show) {
 			const container = document.getElementById('auto-reset-inputs-container');
@@ -16445,7 +16549,7 @@ async function executeRocketCreate() {
 				document.documentElement.classList.add('dark');
 				document.documentElement.style.colorScheme = 'dark';
 			}
-			localStorage.setItem('color-theme', newTheme); if (typeof bwSettingsSyncGeneral === 'function') bwSettingsSyncGeneral();
+			localStorage.setItem('color-theme', newTheme); if (typeof bwSettingsSyncGeneral === 'function') bwSettingsSyncGeneral(); if (typeof bwHeaderSyncTools === 'function') bwHeaderSyncTools();
 			try {
 				await fetch('/api/settings/bulk', {
 					method: 'POST',
@@ -16459,8 +16563,8 @@ async function executeRocketCreate() {
 			grayscaleToggleBtn.addEventListener('click', () => {
 				if (document.documentElement.classList.contains('grayscale-active')) {
 					document.documentElement.classList.remove('grayscale-active');
-					localStorage.setItem('grayscale-theme', 'false'); if (typeof bwSettingsSyncGeneral === 'function') bwSettingsSyncGeneral();
-				} else { document.documentElement.classList.add('grayscale-active'); localStorage.setItem('grayscale-theme', 'true'); if (typeof bwSettingsSyncGeneral === 'function') bwSettingsSyncGeneral(); }
+					localStorage.setItem('grayscale-theme', 'false'); if (typeof bwSettingsSyncGeneral === 'function') bwSettingsSyncGeneral(); if (typeof bwHeaderSyncTools === 'function') bwHeaderSyncTools();
+				} else { document.documentElement.classList.add('grayscale-active'); localStorage.setItem('grayscale-theme', 'true'); if (typeof bwSettingsSyncGeneral === 'function') bwSettingsSyncGeneral(); if (typeof bwHeaderSyncTools === 'function') bwHeaderSyncTools(); }
 			});
 		}
 		async function handleCoreAction(actionType, token = null) {
@@ -16468,7 +16572,7 @@ async function executeRocketCreate() {
 			const isUpdate = actionType === 'update';
 			if (!isUpdate && !token && !await customConfirm('آیا از ری استارت پـنـل مطمئن هستید؟ کاربران شما لحظه ای قطع خواهند شد.')) return;
 			if (isUpdate && !token) toggleUpdateModal(false);
-			const btn = isUpdate ? document.getElementById('update-toggle') : document.getElementById('bw-restart-btn');
+			const btn = isUpdate ? document.getElementById('update-toggle') : document.getElementById('settings-restart-btn');
 			if (btn) { btn.disabled = true; if (!isUpdate) btn.classList.add('animate-pulse'); }
 			if (!token) alert(isUpdate ? 'در حال دریافت و اعمال آپدیت... لطفاً چند ثانیه صبر کنید.' : 'در حال ری‌استارت و دیپلوی مجدد پـنـل... لطفاً چند ثانیه صبر کنید.');
 			try {
@@ -16557,6 +16661,22 @@ async function executeRocketCreate() {
 		window.usersTotal = 0;
 		window.usersTotalPages = 1;
 		window.loadUsersSeq = 0;
+		// v1.33.0 stats strip: honest last-update/stale label and a
+		// manual refresh through the existing /api/users path only
+		// (forceStats); it never makes a new Sanaei request.
+		function bwStatsMarkUpdated(statsIncluded) {
+			if (statsIncluded !== false) window.bwStatsUpdatedAt = Date.now();
+			const el = document.getElementById('bw-stats-updated');
+			if (!el) return;
+			if (!window.bwStatsUpdatedAt) { el.textContent = 'آمار در حال دریافت…'; return; }
+			const age = Date.now() - window.bwStatsUpdatedAt;
+			el.textContent = 'آخرین به‌روزرسانی آمار: ' + new Date(window.bwStatsUpdatedAt).toLocaleTimeString('fa-IR') + (age > 90000 ? ' · داده قدیمی' : '');
+		}
+		async function bwRefreshStats(btn) {
+			if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+			try { await loadUsers(true, true); }
+			finally { if (btn) { btn.disabled = false; if (btn.removeAttribute) btn.removeAttribute('aria-busy'); } bwStatsMarkUpdated(false); }
+		}
 		window.loadUsersAbortController = null;
 		window.loadUsersExplicitInFlight = false;
 		window.loadUsersInFlight = false;
@@ -16718,38 +16838,40 @@ async function executeRocketCreate() {
 				const d1Reads = data.statsIncluded === false ? (window.lastD1Reads || 0) : (data.d1Reads || 0);
 				const d1Writes = data.statsIncluded === false ? (window.lastD1Writes || 0) : (data.d1Writes || 0);
 				if (data.statsIncluded !== false) { window.lastD1Reads = d1Reads; window.lastD1Writes = d1Writes; }
+				const bwStatBar = function(barId, wrapId, percentId, pct) {
+					const bar = document.getElementById(barId);
+					if (bar) { bar.style.width = Math.min(pct, 100) + '%'; bar.className = pct >= 90 ? 'is-danger' : ''; }
+					const wrap = document.getElementById(wrapId);
+					if (wrap && wrap.setAttribute) wrap.setAttribute('aria-valuenow', String(Math.round(Math.min(pct, 100))));
+					const pctEl = document.getElementById(percentId);
+					if (pctEl) pctEl.innerText = pct.toFixed(pct < 10 ? 1 : 0) + '%';
+				};
 				const d1WritesEl = document.getElementById('stat-d1-writes');
 				if (d1WritesEl) d1WritesEl.innerText = d1Writes >= 1000 ? (d1Writes / 1000).toFixed(1) + 'k' : d1Writes;
 				const d1ReadsEl = document.getElementById('stat-d1-reads');
 				if (d1ReadsEl) d1ReadsEl.innerText = d1Reads >= 1000000 ? (d1Reads / 1000000).toFixed(2) + 'M' : (d1Reads >= 1000 ? (d1Reads / 1000).toFixed(1) + 'k' : d1Reads);
-				const d1WritesBar = document.getElementById('stat-d1-writes-progress');
-				if (d1WritesBar) d1WritesBar.style.width = Math.min((d1Writes / 100000) * 100, 100) + '%';
-				const d1ReadsBar = document.getElementById('stat-d1-reads-progress');
-				if (d1ReadsBar) d1ReadsBar.style.width = Math.min((d1Reads / 5000000) * 100, 100) + '%';
+				bwStatBar('stat-d1-writes-progress', 'stat-d1-writes-progress-wrap', 'stat-d1-writes-percent', (d1Writes / 100000) * 100);
+				bwStatBar('stat-d1-reads-progress', 'stat-d1-reads-progress-wrap', 'stat-d1-reads-percent', (d1Reads / 5000000) * 100);
 				const rawCfRequests = data.statsIncluded === false ? (window.maxCfRequestsToday || 0) : (data.cfRequestsToday || 0);
 				window.maxCfRequestsToday = Math.max(window.maxCfRequestsToday || 0, rawCfRequests);
 				const cfRequests = window.maxCfRequestsToday;
 				const reqCard = document.getElementById('card-cf-requests');
 				const warningBtn = document.getElementById('cf-warning-btn');
 				if (cfRequests >= 90000) {
-					if (reqCard) {
-						reqCard.className = "bw-stat bw-stat-danger animate-pulse";
-					}
-					if (warningBtn) { warningBtn.classList.remove('hidden'); warningBtn.classList.add('inline-flex'); }
+					if (reqCard) reqCard.className = "bw-stat bw-stat-danger";
+					if (warningBtn) warningBtn.classList.remove('is-hidden');
 					if (!window.hasShownUsageWarning) { openUsageWarning(); window.hasShownUsageWarning = true; }
 				} else {
-					if (reqCard) {
-						reqCard.className = "bw-stat";
-					}
-					if (warningBtn) { warningBtn.classList.add('hidden'); warningBtn.classList.remove('inline-flex'); }
+					if (reqCard) reqCard.className = "bw-stat";
+					if (warningBtn) warningBtn.classList.add('is-hidden');
 				}
 				const rawCfTotal = data.statsIncluded === false ? (window.maxCfTotal || 0) : (data.cfRequestsTotal || 0);
 				window.maxCfTotal = Math.max(window.maxCfTotal || 0, rawCfTotal);
 				const cfTotal = window.maxCfTotal;
 				document.getElementById('stat-cf-requests').innerText = cfRequests >= 1000 ? (cfRequests / 1000).toFixed(1) + 'k' : cfRequests;
 				document.getElementById('stat-cf-total').innerText = cfTotal >= 1000000 ? (cfTotal / 1000000).toFixed(2) + 'M' : (cfTotal >= 1000 ? (cfTotal / 1000).toFixed(1) + 'k' : cfTotal);
-				const progressPercent = Math.min((cfRequests / 100000) * 100, 100);
-				document.getElementById('stat-cf-progress').style.width = progressPercent + '%';
+				bwStatBar('stat-cf-progress', 'stat-cf-progress-wrap', 'stat-cf-percent', (cfRequests / 100000) * 100);
+				if (typeof bwStatsMarkUpdated === 'function') bwStatsMarkUpdated(data.statsIncluded);
 				const ls = document.getElementById('loading-state');
 				if (ls) ls.innerHTML = DEFAULT_USERS_LOADING_HTML;
 				renderFilteredUsers(users, serverTime);
@@ -18880,11 +19002,11 @@ window.fillPatternihaValues = function() {
 				} else {
 					bwSettingsSetText('xui-settings-status', 'وضعیت تازه رسید؛ چون فرم را ویرایش کرده‌اید، مقادیر فرم بازنویسی نشدند.');
 				}
+				const fmt = function(v) { return v ? new Date(v).toLocaleString('fa-IR') : 'هنوز انجام نشده'; };
 				const capsule = document.getElementById('xui-conn-capsule');
 				if (capsule) { capsule.innerText = data.configured ? 'تنظیم شده' : 'تنظیم نشده'; capsule.className = 'bw-settings-badge ' + (data.configured ? 'is-ok' : 'is-bad'); }
 				bwSettingsBadge('settings-header-xui', data.cron_stale ? 'ثنایی: داده قدیمی' : (data.configured ? 'ثنایی: تنظیم شده' : 'ثنایی: تنظیم نشده'), data.configured && !data.cron_stale ? 'ok' : 'bad');
-				if (typeof updateTopbarXuiStatus === 'function') updateTopbarXuiStatus(data.cron_stale ? 'bad' : (data.configured ? 'ok' : 'bad'), data.cron_stale ? 'ثنایی: داده قدیمی' : (data.configured ? 'ثنایی: تنظیم شده' : 'ثنایی: تنظیم نشده'));
-				const fmt = function(v) { return v ? new Date(v).toLocaleString('fa-IR') : 'هنوز انجام نشده'; };
+				if (typeof updateTopbarXuiStatus === 'function') updateTopbarXuiStatus(data.cron_stale ? 'bad' : (data.configured ? 'ok' : 'bad'), data.cron_stale ? 'ثنایی: داده قدیمی' : (data.configured ? 'ثنایی: تنظیم شده' : 'ثنایی: تنظیم نشده'), 'آخرین چک مصرف ثنایی: ' + fmt(data.last_usage_check_at) + ' · برای تنظیمات ثنایی کلیک کنید');
 				const mc = document.getElementById('xui-mirror-count'); if (mc) mc.innerText = data.mirror_count ?? 0;
 				const pc = document.getElementById('xui-pending-count'); if (pc) pc.innerText = data.pending_count ?? 0;
 				const setMetric = function(id, value) { const el = document.getElementById(id); if (el) el.innerText = value; };
@@ -19238,16 +19360,33 @@ window.fillPatternihaValues = function() {
 			const closeBtn = document.getElementById('ss-close-footer');
 			if (closeBtn) closeBtn.textContent = running ? 'بستن و ادامه در پس‌زمینه' : 'بستن';
 		}
+		function ssSyncPopupOpen() {
+			const modal = document.getElementById('single-sync-modal');
+			return !!(modal && modal.classList && (modal.classList.contains('bw-modal-open') || modal.classList.contains('pointer-events-auto')));
+		}
 		function ssUpdateIndicator(job) {
 			const el = document.getElementById('bw-sync-indicator');
 			if (!el) return;
 			const running = !!(job && (job.status === 'running' || job.status === 'stopping'));
-			el.classList.toggle('hidden', !running);
+			const label = job && job.type === 'all' ? 'همگام‌سازی کلی' : job && job.type === 'external_links' ? 'همگام‌سازی لینک‌های ساب' : 'همگام‌سازی کلاینت';
+			const text = document.getElementById('bw-sync-indicator-text');
 			if (running) {
-				const label = job.type === 'all' ? 'همگام‌سازی کلی' : job.type === 'external_links' ? 'همگام‌سازی لینک‌های ساب' : 'همگام‌سازی کلاینت';
-				const text = document.getElementById('bw-sync-indicator-text');
+				window.ssUnseenResultJobId = '';
+				el.className = 'bw-sync-indicator'; if (el.classList) el.classList.remove('hidden');
+				el.title = 'بازکردن همگام‌سازی در حال انجام';
 				if (text) text.textContent = label + ' ' + (Number(job.percent) || 0) + '%';
+				return;
 			}
+			const failed = !!(job && job.status === 'error');
+			const warned = !!(job && (job.status === 'completed_with_warnings' || job.status === 'inactive'));
+			if ((failed || warned) && !ssSyncPopupOpen() && window.ssSeenResultJobId !== job.id) window.ssUnseenResultJobId = job.id;
+			if ((failed || warned) && window.ssUnseenResultJobId === job.id) {
+				el.className = 'bw-sync-indicator ' + (failed ? 'is-error' : 'is-warning'); if (el.classList) el.classList.remove('hidden');
+				el.title = 'بازکردن نتیجه همگام‌سازی';
+				if (text) text.textContent = label + (failed ? ': خطا' : ': با هشدار');
+				return;
+			}
+			el.className = 'bw-sync-indicator hidden'; if (el.classList) el.classList.add('hidden');
 		}
 		function ssMetric(label, value) {
 			return '<div class="bw-ss-metric"><span>' + ssEsc(label) + '</span><strong dir="ltr">' + ssEsc(value) + '</strong></div>';
@@ -19356,6 +19495,7 @@ window.fillPatternihaValues = function() {
 			return checkActiveSyncJob();
 		}
 		function reopenSyncJob() {
+			if (window.syncJobId) { window.ssSeenResultJobId = window.syncJobId; window.ssUnseenResultJobId = ''; }
 			if (!window.syncJobId) return checkActiveSyncJob();
 			setSingleSyncModalState(true);
 			if (window.syncJob) renderSyncJob(window.syncJob);
@@ -19396,6 +19536,8 @@ window.fillPatternihaValues = function() {
 		function closeSingleSync() {
 			// Closing never stops the job. While it runs, polling keeps
 			// the header indicator honest; reopening shows the same job.
+			// Closing a finished job marks its result as seen.
+			if (window.syncJob && !['running', 'stopping'].includes(window.syncJob.status)) { window.ssSeenResultJobId = window.syncJob.id; window.ssUnseenResultJobId = ''; }
 			setSingleSyncModalState(false);
 			ssStopTick();
 			const job = window.syncJob;
@@ -20778,8 +20920,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.32.0';
+		const CURRENT_VERSION = '1.33.0';
 		const CHANGELOG = {
+			'1.33.0': 'مرحله هشتم بازطراحی پنل، هدر و نوار آمار: قاب تخت سیاه‌وسفید بدون بلور و سایه و کهربایی، فقط ردیف اصلی هدر در دسکتاپ و تبلت چسبان و آمار و موبایل اسکرول‌شونده، جای ثابت نشان سینک بدون جابه‌جایی چیدمان و نشان نتیجه خطا یا هشدار دیده‌نشده، نسخه کلیک‌پذیر به تب سیستم تنظیمات با بررسی دستی آپدیت، منوی ابزار واقعی با کپی آدرس و نصب اپ و سیاه‌وسفید با وضعیت و ریجن فعلی از کش و بازکردن پنل ثنایی و آپدیت دستی و گیت‌هاب و حذف ری‌استارت و لینک‌های مرده از هدر، کپسول ثنایی کلیک‌پذیر به تب ثنایی تنظیمات با وضعیت صادقانه و زمان آخرین چک مصرف، چهار کارت آمار برابر کاربران و ترافیک و ریکوئست کلودفلر و D1 با خط تیره قبل از داده و زمان آخرین به‌روزرسانی و داده قدیمی و رفرش دستی از همان مسیر موجود و درصد و نوار پیشرفت خوانا و هشدار سهمیه و اتصال با هدف لمسی کامل؛ لود معوق و آمار سنگین حداکثر هر دقیقه و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.32.0': 'مرحله هفتم بازطراحی پنل، پاپ‌آپ‌های همگام‌سازی: هر سه سینک تکی و کلی و لینک‌های ساب در همان یک پاپ‌آپ مشترک متمرکز بر پیشرفت، قاب تخت سیاه‌وسفید بدون کهربایی، سربرگ نوع و هدف و کپسول وضعیت، یک نوار پیشرفت با درصد و زمان گذشته و باقی‌مانده تقریبی، مراحل و فازهای فشرده، شمارنده‌های برابر خوانا و کول‌داون ریت‌لیمیت جدا، فیلتر و جستجو و پرش به کلاینت جاری یا اولین ناموفق، تلاش دوباره همان ردیف ناموفق، کپی گزارش کامل همیشه، لینک کاربر لوکال و کلاینت ثنایی بعد از سینک تکی، رفتن مستقیم به تنظیمات ثنایی هنگام خطای پیکربندی، نشان کار در حال انجام در سربرگ پنل برای بازکردن دوباره بعد از بستن و ادامه در پس‌زمینه، تیک فقط برای زمان و ETA بدون رندر کل فهرست و نپریدن اسکرول و فیلتر، سن آخرین فعالیت هنگام stale؛ job ماندگار و توقف و ادامه و کول‌داون و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.31.0': 'مرحله ششم بازطراحی پنل، تنظیمات سریع سبک و تک‌صفحه‌ای: بدون تب و بدون باکس و چیپ تکراری، سربرگ یک‌خطی با وضعیت کاربر، ردیف سوییچ فرگمنت و ECH و مستقیم و آیفون، پریست و فینگرپرینت کامل، آی‌پی تمیز و پورت و پروتکل چیپی و عملیات کوچک در یک صفحه بدون اسکرول دسکتاپ، بازشدن فوری با داده کارت و اصلاح بی‌صدای رکورد کامل فقط روی کنترل دست‌نخورده، حفظ تایپ آی‌پی و پورت و اعمال با Enter یا خروج از فیلد با خطای داخل فرم، حفظ مقدار سفارشی فرگمنت و ECH، نتیجه واقعی رفرش پروکسی، صف جدا برای هر کاربر و بازخورد فوری و برگشت هنگام خطا؛ ریست و فعال و غیرفعال فقط لوکال و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.30.0': 'مرحله پنجم بازطراحی پنل، پاپ‌آپ تنظیمات: قاب تخت سیاه‌وسفید چهارتبی عمومی و ظاهر و ثنایی و همگام‌سازی و امنیت و پشتیبان و سیستم و ابزارها، سربرگ وضعیت نسخه و ثنایی و توکن کلودفلر و ریجن و تغییرات ذخیره‌نشده، فوتر ثابت ذخیره تنظیمات ثنایی، برچسب فوری و محل ذخیره هر کنترل، شانزده قابلیت افزوده شامل تم و سیاه‌سفید و آپدیت دستی و توکن و ریجن و ری‌استارت و نصب اپ و کپی آدرس و خروج و پروکسی تلگرام و سینک لینک ساب و بازکردن ثنایی و حذف راز ذخیره‌شده و آی‌پی پیشنهادی و نمایش رمز و مصرف کلودفلر و D1، حذف برگشت‌پذیر راز ثنایی و تست دقیق مقادیر ذخیره‌نشده، وضعیت و لاگ ساخت‌یافته سینک، تغییر رمز با تکرار و خطای داخل فرم، پشتیبان و بازیابی با پیش‌نمایش و گزارش، لود مستقل بخش‌ها و محافظ ترتیب درخواست؛ قانون فقط‌خواندنی ثنایی بدون تغییر',
@@ -21383,7 +21526,8 @@ if (selectedItems.length === 0) { alert('موردی در مخزن انتخاب �
 					gfxToggle.checked = window.GLOBAL_GFX === 'true';
 				} else { gfxToggle.checked = localStorage.getItem('gfx-enabled') === 'true'; }
 			}
-			const versionBadge = document.getElementById('panel-version');
+			const versionBadge = document.getElementById('panel-version-text');
+			if (typeof bwHeaderSyncTools === 'function') bwHeaderSyncTools();
 			if (versionBadge) versionBadge.innerText = 'v' + CURRENT_VERSION;
 			renderPortCheckboxes();
 			// v1.22.0: local list renders first; secondary loads (VIP cache,
