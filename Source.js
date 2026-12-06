@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.10.1";
+const BLUE_WORKER_VERSION = "1.10.2";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -3565,8 +3565,11 @@ const XuiService = {
     async fetchTimeout(url, opts, ms = 15000) {
         const ctrl = new AbortController();
         const t = setTimeout(() => ctrl.abort(), ms);
+        const ext = opts && opts.signal;
+        const onAbort = () => { try { ctrl.abort(); } catch (_) {} };
+        if (ext) { if (ext.aborted) onAbort(); else if (typeof ext.addEventListener === "function") ext.addEventListener("abort", onAbort, { once: true }); }
         try { return await fetch(url, { ...opts, signal: ctrl.signal, redirect: "manual" }); }
-        finally { clearTimeout(t); }
+        finally { clearTimeout(t); if (ext && typeof ext.removeEventListener === "function") ext.removeEventListener("abort", onAbort); }
     },
     async login(cfg) {
         const r = await this.fetchTimeout(cfg.base + "/login", {
@@ -3599,7 +3602,7 @@ const XuiService = {
     },
     async request(env, path, opts = {}) {
         this.assertRequestAllowed(path, opts);
-        const cfg = await this.getConfig(env);
+        const cfg = opts.cfg || await this.getConfig(env);
         if (!this.isConfigured(cfg)) throw new Error("پنل ثنایی تنظیم نشده است");
         const doFetch = async () => {
             const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
@@ -3609,16 +3612,17 @@ const XuiService = {
                 headers.Cookie = XUI_CACHE.cookie;
             }
             return this.fetchTimeout(cfg.base + "/panel/api" + path, {
-                method: opts.method || "GET", headers,
+                method: opts.method || "GET", headers, signal: opts.signal,
                 body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
             }, opts.timeout || (String(opts.method || "GET").toUpperCase() === "GET" ? 25000 : 15000));
         };
         const method = String(opts.method || "GET").toUpperCase();
+        const maxRetries = Number.isFinite(opts.retries) ? Math.max(0, opts.retries) : (method === "GET" ? 1 : 0);
         let r;
         for (let attempt = 0; ; attempt++) {
             try { r = await doFetch(); break; }
             catch (e) {
-                if (method !== "GET" || attempt >= 1 || !/abort|timed? ?out|fetch failed|network|socket/i.test(String((e && e.message) || e))) throw new Error(opts.exactError ? String((e && e.message) || e) : this.friendlyError(e));
+                if (attempt >= maxRetries || !/abort|timed? ?out|fetch failed|network|socket/i.test(String((e && e.message) || e))) throw new Error(opts.exactError ? String((e && e.message) || e) : this.friendlyError(e));
             }
         }
         if ((r.status === 401 || r.status === 403) && !cfg.token && cfg.username) {
@@ -3658,16 +3662,16 @@ const XuiService = {
             _raw: c
         };
     },
-    async listInbounds(env) {
-        const obj = await this.request(env, "/inbounds/list");
+    async listInbounds(env, reqOpts = {}) {
+        const obj = await this.request(env, "/inbounds/list", reqOpts);
         return Array.isArray(obj) ? obj : [];
     },
-    async listClients(env, force = false, maxAgeMs = 30000) {
+    async listClients(env, force = false, maxAgeMs = 30000, reqOpts = {}) {
         if (!force && XUI_CACHE.clients && Date.now() - XUI_CACHE.clientsAt < maxAgeMs) return XUI_CACHE.clients;
         let clients = null;
-        const inboundsPromise = this.listInbounds(env).catch(() => null);
+        const inboundsPromise = this.listInbounds(env, reqOpts).catch(() => null);
         try {
-            const obj = await this.request(env, "/clients/list");
+            const obj = await this.request(env, "/clients/list", reqOpts);
             if (Array.isArray(obj)) {
                 const inboundList = await inboundsPromise;
                 const inboundMap = inboundList ? new Map(inboundList.map((ib) => [Number(ib.id), ib])) : null;
@@ -3683,7 +3687,7 @@ const XuiService = {
         }
         if (!clients) {
             // Legacy panels: derive clients from inbounds/list
-            const inbounds = (await inboundsPromise) || await this.listInbounds(env);
+            const inbounds = (await inboundsPromise) || await this.listInbounds(env, reqOpts);
             const byEmail = new Map();
             for (const ib of inbounds) {
                 const settings = xuiParseMaybe(ib.settings) || {};
@@ -3769,18 +3773,23 @@ const XuiService = {
         }
         return true;
     },
-    async syncUser(env, user, force = false, prefetchedClients = null, prefetchedLinks = null) {
+    async syncUser(env, user, force = false, prefetchedClients = null, prefetchedLinks = null, opts = null) {
         if (!user || !user.username) return user;
         if (XUI_CACHE.syncing.has(user.username)) return user;
         try {
             const links = (Array.isArray(prefetchedLinks) && prefetchedLinks.length) ? prefetchedLinks : await this.getLinks(env, user.username);
             if (!links.length) return user;
             if (!force && Date.now() - (XUI_CACHE.syncAt.get(user.username) || 0) < 30000) return user;
-            const cfg = await this.getConfig(env);
+            const cfg = (opts && opts.cfg) || await this.getConfig(env);
             if (!this.isConfigured(cfg)) return user;
             XUI_CACHE.syncing.add(user.username);
             XUI_CACHE.syncAt.set(user.username, Date.now());
-            const fresh0 = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(user.username).first();
+            // v1.10.2 fast path: caller already fetched client+link+user
+            // once for this job; usage split then needs no extra SELECT
+            // (only the atomic delta claim UPDATE, plus the user UPDATE
+            // when there is new Sanaei usage).
+            const prefetchedUser = !!(opts && opts.prefetchedUser);
+            const fresh0 = prefetchedUser ? user : await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(user.username).first();
             const baseUsedGb = Number((fresh0 || user).used_gb) || 0;
             const clients = prefetchedClients || await this.listClients(env, force, 5000);
             const matched = [];
@@ -3815,8 +3824,8 @@ const XuiService = {
             if (wonDeltaBytes > 0) {
                 await env.DB.prepare("UPDATE users SET used_gb = used_gb + ?, lifetime_used_gb = lifetime_used_gb + ?, xui_used_gb = COALESCE(xui_used_gb, 0) + ? WHERE username = ?").bind(deltaGb, deltaGb, deltaGb, user.username).run();
             }
-            const fresh = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(user.username).first();
-            const current = fresh || user;
+            const fresh = prefetchedUser ? null : await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(user.username).first();
+            const current = fresh || { ...user, used_gb: newUsedGb, lifetime_used_gb: (Number(user.lifetime_used_gb) || 0) + deltaGb, xui_used_gb: (Number(user.xui_used_gb) || 0) + deltaGb };
             // Shared quota exhausted (local limit OR any linked client total):
             // deactivate the LOCAL user only. Sanaei enable/traffic/expiry
             // are never modified by Blue Worker.
@@ -4042,7 +4051,7 @@ const XuiService = {
         return null;
     },
     // Read a client's current externalLinks from every read-only Sanaei
-    // path (clients/get, clients/list, inbounds/list), because some
+    // path (clients/get, clients/list, inbounds/list) in parallel, because some
     // panels omit the field on one path but expose it on another (the
     // Mio case: get returned the client without externalLinks, so sync
     // stopped forever). First source that actually exposes the list
@@ -4053,10 +4062,15 @@ const XuiService = {
     // must not POST a replacement set. Diagnostics are shape-only
     // (path, field presence, entry count) — never link values.
     async readExternalLinks(env, email, reqOpts = {}) {
-        const diagnostics = [];
-        let provenEmpty = false;
-        let sawClient = false;
-        let lastError = null;
+        // v1.10.2: all read paths run IN PARALLEL and the first source
+        // that actually exposes the list wins (losers are aborted).
+        // Sequential reads with a slow Sanaei made the external step
+        // look stuck for minutes. provenEmpty still requires every
+        // path to settle without exposing this client's list while an
+        // explicit [] is seen for other clients. Diagnostics are
+        // shape-only (path, field presence, entry count).
+        const deadlineAt = Number(reqOpts.deadlineAt) || 0;
+        const remainingMs = () => deadlineAt ? deadlineAt - Date.now() : Infinity;
         const scanOthers = (items, emailOf) => {
             for (const it of items) {
                 if (!it || typeof it !== "object") continue;
@@ -4067,85 +4081,82 @@ const XuiService = {
             }
             return false;
         };
-        // 1) clients/get
-        const getPath = "GET /panel/api/clients/get/" + encodeURIComponent(email);
-        try {
-            const obj = await this.request(env, "/clients/get/" + encodeURIComponent(email), reqOpts);
-            const raw = (obj && obj.client && typeof obj.client === "object") ? obj.client : obj;
-            if (raw && raw.email) {
-                sawClient = true;
-                const found = this.extractExternalLinks(raw) || this.extractExternalLinks(obj);
-                if (found) {
-                    diagnostics.push(getPath + " -> " + found.field + ": " + found.links.length + " entries");
-                    return { links: found.links, source: getPath, diagnostics, provenEmpty: false };
+        const ctrl = new AbortController();
+        if (reqOpts.signal) { if (reqOpts.signal.aborted) ctrl.abort(); else if (typeof reqOpts.signal.addEventListener === "function") reqOpts.signal.addEventListener("abort", () => { try { ctrl.abort(); } catch (_) {} }, { once: true }); }
+        const pathOpts = () => {
+            const remain = remainingMs();
+            if (remain <= 0) throw new Error("The operation was aborted (external stage deadline)");
+            return { ...reqOpts, timeout: Math.max(250, Math.min(Number(reqOpts.timeout) || 20000, remain)), retries: 0, signal: ctrl.signal };
+        };
+        const tasks = [];
+        if (!reqOpts.skipGet) tasks.push((async () => {
+            const path = "GET /panel/api/clients/get/" + encodeURIComponent(email);
+            try {
+                const obj = await this.request(env, "/clients/get/" + encodeURIComponent(email), pathOpts());
+                const raw = (obj && obj.client && typeof obj.client === "object") ? obj.client : obj;
+                if (raw && raw.email) {
+                    const found = this.extractExternalLinks(raw) || this.extractExternalLinks(obj);
+                    if (found) return { path, links: found.links, diag: path + " -> " + found.field + ": " + found.links.length + " entries", sawClient: true };
+                    return { path, links: null, diag: path + " -> client found, externalLinks field absent", sawClient: true };
                 }
-                diagnostics.push(getPath + " -> client found, externalLinks field absent");
-            } else {
-                diagnostics.push(getPath + " -> response without client");
-            }
-        } catch (e) {
-            lastError = e;
-            diagnostics.push(getPath + " -> error: " + String((e && e.message) || e).slice(0, 200));
-        }
-        // 2) clients/list
-        const listPath = "GET /panel/api/clients/list";
-        try {
-            const obj = await this.request(env, "/clients/list", reqOpts);
-            if (Array.isArray(obj)) {
+                return { path, links: null, diag: path + " -> response without client", sawClient: false };
+            } catch (e) { return { path, links: null, diag: path + " -> error: " + String((e && e.message) || e).slice(0, 200), sawClient: false, error: e }; }
+        })());
+        if (!reqOpts.skipList) tasks.push((async () => {
+            const path = "GET /panel/api/clients/list";
+            try {
+                const obj = await this.request(env, "/clients/list", pathOpts());
+                if (!Array.isArray(obj)) return { path, links: null, diag: path + " -> unexpected payload shape", sawClient: false };
                 const emailOf = (it) => String(((it && it.client && it.client.email) || (it && it.email) || ""));
+                const provenEmpty = scanOthers(obj, emailOf);
                 const item = obj.find((it) => emailOf(it) === email);
                 if (item) {
-                    sawClient = true;
                     const inner = (item.client && typeof item.client === "object") ? item.client : item;
                     const found = this.extractExternalLinks(inner) || this.extractExternalLinks(item);
-                    if (found) {
-                        diagnostics.push(listPath + " -> " + found.field + ": " + found.links.length + " entries");
-                        return { links: found.links, source: listPath, diagnostics, provenEmpty: false };
-                    }
-                    diagnostics.push(listPath + " -> client found, externalLinks field absent");
-                } else {
-                    diagnostics.push(listPath + " -> client not in list (" + obj.length + " clients)");
+                    if (found) return { path, links: found.links, diag: path + " -> " + found.field + ": " + found.links.length + " entries", sawClient: true, provenEmpty };
+                    return { path, links: null, diag: path + " -> client found, externalLinks field absent", sawClient: true, provenEmpty };
                 }
-                if (scanOthers(obj, emailOf)) provenEmpty = true;
-            } else {
-                diagnostics.push(listPath + " -> unexpected payload shape");
-            }
-        } catch (e) {
-            lastError = e;
-            diagnostics.push(listPath + " -> error: " + String((e && e.message) || e).slice(0, 200));
-        }
-        // 3) inbounds/list (settings.clients)
-        const ibPath = "GET /panel/api/inbounds/list";
-        try {
-            const obj = await this.request(env, "/inbounds/list", reqOpts);
-            if (Array.isArray(obj)) {
+                return { path, links: null, diag: path + " -> client not in list (" + obj.length + " clients)", sawClient: false, provenEmpty };
+            } catch (e) { return { path, links: null, diag: path + " -> error: " + String((e && e.message) || e).slice(0, 200), sawClient: false, error: e }; }
+        })());
+        if (!reqOpts.skipInbounds) tasks.push((async () => {
+            const path = "GET /panel/api/inbounds/list";
+            try {
+                const obj = await this.request(env, "/inbounds/list", pathOpts());
+                if (!Array.isArray(obj)) return { path, links: null, diag: path + " -> unexpected payload shape", sawClient: false };
                 const allClients = [];
                 for (const ib of obj) {
                     const settings = xuiParseMaybe(ib && ib.settings) || {};
                     for (const c of (Array.isArray(settings.clients) ? settings.clients : [])) allClients.push(c);
                 }
+                const provenEmpty = scanOthers(allClients, (c) => String((c && c.email) || ""));
                 const item = allClients.find((c) => c && String(c.email || "") === email);
                 if (item) {
-                    sawClient = true;
                     const found = this.extractExternalLinks(item);
-                    if (found) {
-                        diagnostics.push(ibPath + " -> " + found.field + ": " + found.links.length + " entries");
-                        return { links: found.links, source: ibPath, diagnostics, provenEmpty: false };
-                    }
-                    diagnostics.push(ibPath + " -> client found, externalLinks field absent");
-                } else {
-                    diagnostics.push(ibPath + " -> client not in inbounds (" + allClients.length + " clients)");
+                    if (found) return { path, links: found.links, diag: path + " -> " + found.field + ": " + found.links.length + " entries", sawClient: true, provenEmpty };
+                    return { path, links: null, diag: path + " -> client found, externalLinks field absent", sawClient: true, provenEmpty };
                 }
-                if (scanOthers(allClients, (c) => String((c && c.email) || ""))) provenEmpty = true;
-            } else {
-                diagnostics.push(ibPath + " -> unexpected payload shape");
-            }
-        } catch (e) {
-            lastError = e;
-            diagnostics.push(ibPath + " -> error: " + String((e && e.message) || e).slice(0, 200));
-        }
-        if (provenEmpty) diagnostics.push("explicit externalLinks: [] seen for other clients -> absent for this client means empty");
-        return { links: null, source: "", diagnostics, provenEmpty, sawClient, error: sawClient ? null : lastError };
+                return { path, links: null, diag: path + " -> client not in inbounds (" + allClients.length + " clients)", sawClient: false, provenEmpty };
+            } catch (e) { return { path, links: null, diag: path + " -> error: " + String((e && e.message) || e).slice(0, 200), sawClient: false, error: e }; }
+        })());
+        const diagnostics = [];
+        let provenEmpty = false, sawClient = false, lastError = null, pending = tasks.length;
+        return await new Promise((resolve) => {
+            let settled = false;
+            const finish = (out) => { if (!settled) { settled = true; try { ctrl.abort(); } catch (_) {} resolve(out); } };
+            if (!tasks.length) { finish({ links: null, source: "", diagnostics, provenEmpty, sawClient, error: null }); return; }
+            for (const t of tasks) t.then((r) => {
+                diagnostics.push(r.diag);
+                if (r.provenEmpty) provenEmpty = true;
+                if (r.sawClient) sawClient = true;
+                if (r.error) lastError = r.error;
+                if (Array.isArray(r.links)) { finish({ links: r.links, source: r.path, diagnostics, provenEmpty: false, sawClient: true }); return; }
+                if (--pending === 0) {
+                    if (provenEmpty) diagnostics.push("explicit externalLinks: [] seen for other clients -> absent for this client means empty");
+                    finish({ links: null, source: "", diagnostics, provenEmpty, sawClient, error: sawClient ? null : lastError });
+                }
+            });
+        });
     },
     async findClient(env, email, force = true) {
         const clients = await this.listClients(env, force, 5000);
@@ -4440,7 +4451,9 @@ const XuiService = {
                 seenCountries.add(p.country); additions.push(p);
             }
             if (additions.length) {
-                await env.DB.prepare("UPDATE users SET user_socks5 = ? WHERE username = ?").bind(JSON.stringify(existing.concat(additions)), link.username).run();
+                const mergedProxies = existing.concat(additions);
+                await env.DB.prepare("UPDATE users SET user_socks5 = ? WHERE username = ?").bind(JSON.stringify(mergedProxies), link.username).run();
+                user.user_socks5 = JSON.stringify(mergedProxies);
                 added = additions.length;
                 counts.proxiesAdded = (counts.proxiesAdded || 0) + added;
                 counts.topups = (counts.topups || 0) + 1;
@@ -4491,15 +4504,35 @@ const XuiService = {
         // Per-client lock: concurrent reconcile/propagation for the same
         // Sanaei client must not interleave read-modify-write of the
         // full-replacement externalLinks set.
+        // v1.10.2: the WHOLE external stage (lock wait + read + POST +
+        // verify, incl. retries) has a hard deadline so it can never
+        // sit in 'running' forever on a slow Sanaei.
+        const stageStartedAt = Date.now();
+        const deadlineMs = Math.max(250, Number(opts && opts.deadlineMs) || Number(env && env.XUI_EXTERNAL_DEADLINE_MS) || 45000);
+        const deadlineAt = stageStartedAt + deadlineMs;
+        const progress = { phase: "شروع", attempt: 0, attempts: Math.max(1, Math.min(4, Number(opts && opts.attempts) || 3)) };
+        const emitProgress = () => {
+            if (!(opts && typeof opts.onProgress === "function")) return;
+            const elapsed = ((Date.now() - stageStartedAt) / 1000).toFixed(1);
+            try {
+                const r = opts.onProgress("تلاش " + Math.max(1, progress.attempt) + " از " + progress.attempts + " · " + elapsed + " ثانیه گذشته · منتظر پاسخ ثنایی (" + progress.phase + ")…");
+                if (r && typeof r.catch === "function") r.catch(() => {});
+            } catch (_) {}
+        };
+        emitProgress();
+        const progressTimer = (opts && typeof opts.onProgress === "function") ? setInterval(emitProgress, 2000) : null;
+        if (progressTimer && typeof progressTimer.unref === "function") progressTimer.unref();
         const lockKey = "xui_ext_lock_" + String(client && client.email || "").slice(0, 120);
-        const lock = await this.acquireDbLock(env, lockKey, 60000, 30000);
+        progress.phase = "آزاد شدن قفل کلاینت";
+        const lock = await this.acquireDbLock(env, lockKey, 60000, Math.max(0, Math.min(10000, deadlineAt - Date.now())));
         if (!lock) {
+            if (progressTimer) clearInterval(progressTimer);
             const detail = "externalLinks: قفل هم‌زمانی کلاینت آزاد نشد؛ POST انجام نشد";
             await this.logSync(env, "warn", "external_sub_failed", client && client.email, username, detail);
             return (opts && opts.status) ? { ok: false, status: "locked", error: detail } : false;
         }
-        try { return await this._ensureExternalSubLocked(env, client, username, host, sync, link, counts, opts); }
-        finally { await this.releaseDbLock(env, lock); }
+        try { return await this._ensureExternalSubLocked(env, client, username, host, sync, link, counts, { ...(opts || {}), deadlineAt, deadlineMs, stageStartedAt, progress, emitProgress }); }
+        finally { if (progressTimer) clearInterval(progressTimer); await this.releaseDbLock(env, lock); }
     },
     async _ensureExternalSubLocked(env, client, username, host, sync, link = null, counts = null, opts = null) {
         const wantStatus = !!(opts && opts.status);
@@ -4518,28 +4551,39 @@ const XuiService = {
         if (counts && (counts.externalAttempts || 0) >= 10) { counts.pending = (counts.pending || 0) + 1; counts.pendingExternal = (counts.pendingExternal || 0) + 1; if (!counts.currentClient) counts.currentClient = client.email; return done(false, { status: "pending" }); }
         if (counts) { counts.externalAttempts = (counts.externalAttempts || 0) + 1; counts.phase = "اکسترنال ساب"; counts.currentClient = client.email; }
         const extEndpoint = "POST /panel/api/clients/" + encodeURIComponent(client.email) + "/externalLinks";
-        // Slow-Sanaei handling (v1.10.0): longer timeout + retries with
-        // backoff for THIS stage only; exact error (endpoint, time,
-        // timeout/HTTP, Sanaei message) is preserved for the popup's
-        // copy-error report. Nothing is wiped on failure.
-        const extTimeoutMs = Math.max(5000, Number(opts && opts.timeoutMs) || 45000);
+        // Slow-Sanaei handling: retries with backoff for THIS stage
+        // only, all inside the hard stage deadline (v1.10.2); exact
+        // error (endpoint, time, timeout/HTTP, Sanaei message) is
+        // preserved for the popup's copy-error report. Nothing is
+        // wiped on failure.
+        const deadlineMs = Math.max(250, Number(opts && opts.deadlineMs) || 45000);
+        const deadlineAt = Number(opts && opts.deadlineAt) || (Date.now() + deadlineMs);
+        const remainingMs = () => deadlineAt - Date.now();
+        const extTimeoutMs = Math.max(250, Number(opts && opts.timeoutMs) || 20000);
         const extAttempts = Math.max(1, Math.min(4, Number(opts && opts.attempts) || 3));
+        const attemptTimeout = () => Math.max(250, Math.min(extTimeoutMs, remainingMs()));
+        const setPhase = (phase, attempt) => {
+            if (opts && opts.progress) { opts.progress.phase = phase; if (attempt) opts.progress.attempt = attempt; }
+            if (opts && typeof opts.emitProgress === "function") opts.emitProgress();
+        };
         const isTimeoutErr = (m) => /abort|timed? ?out|operation aborted/i.test(String(m || ""));
         const exactDetail = (stage, e) => {
             const msg = String((e && e.message) || e || "");
             const http = (msg.match(/HTTP\s+(\d{3})/) || [])[1];
             return "مرحله: اکسترنال ساب ثنایی و تأیید آن (" + stage + ") | زمان: " + new Date().toISOString()
-                + " | " + (isTimeoutErr(msg) ? "تایم‌اوت پس از " + extTimeoutMs + "ms" : http ? "HTTP " + http : "خطای ارتباط")
+                + " | " + (isTimeoutErr(msg) ? "تایم‌اوت پس از " + extTimeoutMs + "ms (سقف کل مرحله " + deadlineMs + "ms)" : http ? "HTTP " + http : "خطای ارتباط")
                 + " | " + extEndpoint + " | پیام ثنایی: " + msg;
         };
-        const withExtRetry = async (fn) => {
+        const withExtRetry = async (fn, phase) => {
             let lastErr = null;
             for (let attempt = 1; attempt <= extAttempts; attempt++) {
-                try { return await fn(attempt); } catch (e) {
+                if (remainingMs() <= 0) throw new Error("The operation was aborted (external stage deadline " + deadlineMs + "ms)");
+                setPhase(phase || "ارسال اکسترنال ساب", attempt);
+                try { return await fn(attempt, attemptTimeout()); } catch (e) {
                     lastErr = e;
                     const msg = String((e && e.message) || e || "");
-                    if (attempt >= extAttempts || !/abort|timed? ?out|fetch failed|network|socket|HTTP 5\d\d/i.test(msg)) throw e;
-                    await new Promise((r) => setTimeout(r, attempt * 1000));
+                    if (attempt >= extAttempts || remainingMs() <= 250 || !/abort|timed? ?out|fetch failed|network|socket|HTTP 5\d\d/i.test(msg)) throw e;
+                    await new Promise((r) => setTimeout(r, Math.min(attempt * 1000, Math.max(0, remainingMs() - 250))));
                 }
             }
             throw lastErr;
@@ -4568,18 +4612,29 @@ const XuiService = {
         // emptiness is not proven by explicit [] for other clients).
         let existing = null;
         let existingSource = "";
-        const read = await this.readExternalLinks(env, client.email, { timeout: extTimeoutMs, exactError: true });
-        const diagText = "مسیرهای خواندن: " + read.diagnostics.join("؛ ");
-        if (Array.isArray(read.links)) {
-            existing = read.links;
-            existingSource = read.source;
-        } else if (read.provenEmpty) {
-            existing = [];
-            existingSource = "empty (proven by explicit [] for other clients)";
-        } else if (read.error) {
-            const detail = exactDetail("خواندن لینک‌های فعلی", read.error) + " | " + diagText + " | POST انجام نشد تا لینک‌های موجود حفظ شوند";
-            if (link && link.external_sub_state === "sent_unverified") return markSentUnverified(detail);
-            return failWithRetry(detail);
+        let diagText = "";
+        if (Array.isArray(opts && opts.prefetchedExternalLinks)) {
+            // Fetched once at sync step 1 (clients/list) seconds ago:
+            // reuse it instead of refetching the full list here.
+            existing = opts.prefetchedExternalLinks;
+            existingSource = "prefetched clients/list (sync step 1)";
+            diagText = "مسیرهای خواندن: داده ازپیش‌خوانده‌شده مرحله ۱ (" + existing.length + " entries)";
+            setPhase("استفاده از لینک‌های ازپیش‌خوانده‌شده", 1);
+        } else {
+            setPhase("خواندن لینک‌های فعلی", 1);
+            const read = await this.readExternalLinks(env, client.email, { timeout: attemptTimeout(), exactError: true, deadlineAt, cfg: opts && opts.cfg });
+            diagText = "مسیرهای خواندن: " + read.diagnostics.join("؛ ");
+            if (Array.isArray(read.links)) {
+                existing = read.links;
+                existingSource = read.source;
+            } else if (read.provenEmpty) {
+                existing = [];
+                existingSource = "empty (proven by explicit [] for other clients)";
+            } else if (read.error) {
+                const detail = exactDetail("خواندن لینک‌های فعلی", read.error) + " | " + diagText + " | POST انجام نشد تا لینک‌های موجود حفظ شوند";
+                if (link && link.external_sub_state === "sent_unverified") return markSentUnverified(detail);
+                return failWithRetry(detail);
+            }
         }
         if (existing === null) {
             // Field not exposed anywhere and emptiness unproven: the
@@ -4626,7 +4681,21 @@ const XuiService = {
         // 'missing' = field exposed but our entry absent/disabled,
         // 'unverified' = panel does not expose externalLinks on read.
         const verifyReadBack = async () => {
-            const back = await this.readExternalLinks(env, client.email, { timeout: extTimeoutMs, exactError: true });
+            setPhase("تأیید خواندن برگشتی", 1);
+            // Fast path: single-client GET first (no full list refetch
+            // in the normal case). If it is slow or does not expose
+            // the field within a short grace period, race the
+            // list/inbounds paths in parallel inside the deadline.
+            const getCtrl = new AbortController();
+            const getPromise = this.readExternalLinks(env, client.email, { timeout: Math.min(attemptTimeout(), 8000), exactError: true, deadlineAt, cfg: opts && opts.cfg, skipList: true, skipInbounds: true, signal: getCtrl.signal });
+            const graceMs = Math.max(50, Math.min(300, remainingMs() / 4));
+            let back = await Promise.race([getPromise, new Promise((r) => setTimeout(() => r(null), graceMs))]);
+            if ((!back || !Array.isArray(back.links)) && remainingMs() > 250) {
+                const rest = await this.readExternalLinks(env, client.email, { timeout: attemptTimeout(), exactError: true, deadlineAt, cfg: opts && opts.cfg, skipGet: true });
+                if (Array.isArray(rest.links) || rest.provenEmpty) { try { getCtrl.abort(); } catch (_) {} back = rest; }
+                else if (!back) back = await getPromise;
+                else if (rest.error && !back.error) back = rest;
+            } else if (!back) back = await getPromise;
             if (Array.isArray(back.links)) {
                 return back.links.some((e) => String(e.value || "") === value && e.enable !== false) ? "verified" : "missing";
             }
@@ -4640,10 +4709,10 @@ const XuiService = {
         let primaryError = "";
         let postSent = false;
         try {
-            await withExtRetry(async () => {
+            await withExtRetry(async (attempt, timeoutMs) => {
                 postSent = true;
-                return this.request(env, "/clients/" + encodeURIComponent(client.email) + "/externalLinks", { method: "POST", body: { externalLinks: links }, timeout: extTimeoutMs, exactError: true });
-            });
+                return this.request(env, "/clients/" + encodeURIComponent(client.email) + "/externalLinks", { method: "POST", body: { externalLinks: links }, timeout: timeoutMs, exactError: true, retries: 0, cfg: opts && opts.cfg });
+            }, "ارسال اکسترنال ساب");
             let verdict;
             try { verdict = await verifyReadBack(); }
             catch (e) {
@@ -4695,7 +4764,7 @@ const XuiService = {
                 const results = [];
                 for (const link of links) {
                     const client = { email: link.client_email };
-                    const res = await this.ensureExternalSub(env, client, username, useHost, sync, link, null, { forceRev: rev, status: true });
+                    const res = await this.ensureExternalSub(env, client, username, useHost, sync, link, null, { forceRev: rev, status: true, deadlineMs: 20000 });
                     results.push(Object.assign({ email: link.client_email }, res || {}));
                 }
                 const okAll = results.every((r) => r.ok);
@@ -5022,7 +5091,7 @@ const XuiService = {
                         if (user) await this.syncUser(env, user, true, clients, linksByUser.get(link.username) || [link]);
                         counts.phase = "اکسترنال ساب";
                         if (opts.onProgress) { try { await opts.onProgress({ ...counts }); } catch (_) {} }
-                        if (await this.ensureExternalSub(env, client, link.username, host, sync, link, counts)) counts.externalAdded++;
+                        if (await this.ensureExternalSub(env, client, link.username, host, sync, link, counts, { prefetchedExternalLinks: Array.isArray(client.externalLinks) ? client.externalLinks : undefined, deadlineMs: Math.max(3000, deadline - Date.now()) })) counts.externalAdded++;
                         const freshClient = (XUI_CACHE.clients || []).find((c) => c.email === client.email) || client;
                         const newEnable = freshClient.enable ? 1 : 0;
                         if (Number(link.client_enable) !== newEnable) {
@@ -5079,7 +5148,18 @@ const XuiService = {
         };
         const fmtBytes = (b) => fmtGb((Number(b) || 0) / 1073741824);
         const record = (idx, status, detail, durationMs, error) => {
-            steps[idx] = { id: TITLES[idx][0], title: TITLES[idx][1], status, detail: String(detail || ""), duration_ms: Math.max(0, Math.round(durationMs || 0)), ...(error ? { error: String(error) } : {}) };
+            const prev = steps[idx] || {};
+            steps[idx] = { id: TITLES[idx][0], title: TITLES[idx][1], status, detail: String(detail || ""), duration_ms: Math.max(0, Math.round(durationMs || 0)), started_at: status === "running" ? Date.now() : (prev.started_at || 0), ...(error ? { error: String(error) } : {}) };
+        };
+        let lastLiveEmit = 0;
+        const liveDetail = async (idx, detail) => {
+            const st = steps[idx];
+            if (!st || st.status !== "running") return;
+            st.detail = String(detail || "");
+            st.duration_ms = st.started_at ? Date.now() - st.started_at : st.duration_ms;
+            if (Date.now() - lastLiveEmit < 400) return;
+            lastLiveEmit = Date.now();
+            await emitStep(idx);
         };
         const emitStep = async (idx) => { if (opts.onStep) { try { await opts.onStep(idx, { ...steps[idx] }, steps.map((st) => st ? { ...st } : st)); } catch (_) {} } };
         const runStep = async (idx, fn) => {
@@ -5113,22 +5193,28 @@ const XuiService = {
         };
         let email = String(opts.email || "").trim();
         let username = String(opts.username || "").trim();
-        let client = null, link = null, user = null, sync = null, host = "";
+        let client = null, link = null, user = null, sync = null, host = "", cfg = null, prefetchedClients = null;
         let overall = "ok", summary = "";
         try {
             await runStep(0, async () => {
-                const cfg = await this.getConfig(env);
+                // Fetch once for the whole job: config + sync settings in
+                // parallel, then clients/inbounds (parallel inside
+                // listClients) alongside clean-IP resolution. The
+                // prefetched client (incl. externalLinks when exposed)
+                // is shared by quota/usage/external steps.
+                [cfg, sync] = await Promise.all([this.getConfig(env), this.getSyncSettings(env)]);
                 if (!this.isConfigured(cfg)) throw new Error("پنل ثنایی تنظیم نشده است؛ از تنظیمات پنل، آدرس و توکن ثنایی را وارد کنید.");
-                sync = await this.getSyncSettings(env);
                 host = String(opts.host || sync.publicHost || env.PUBLIC_HOSTNAME || "");
-                sync.cleanIpResolved = await this.resolveCleanIp(env, sync, host);
-                if (opts.host && opts.host !== sync.publicHost) await this.setSetting(env, "xui_public_host", opts.host);
                 if (!email && username) {
                     const l0 = await env.DB.prepare("SELECT * FROM xui_links WHERE username = ?").bind(username).first();
                     if (l0) email = l0.client_email;
                 }
                 if (!email) throw new Error("این کاربر لوکال به کلاینت ثنایی وصل نیست.");
-                const clients = await this.listClients(env, true, 0);
+                const [clients] = await Promise.all([
+                    this.listClients(env, true, 0, { cfg, timeout: 20000, retries: 0 }),
+                    (async () => { sync.cleanIpResolved = await this.resolveCleanIp(env, sync, host); if (opts.host && opts.host !== sync.publicHost) await this.setSetting(env, "xui_public_host", opts.host); })()
+                ]);
+                prefetchedClients = clients;
                 client = clients.find((c) => c.email === email) || null;
                 if (!client) {
                     const l1 = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(email).first();
@@ -5186,16 +5272,14 @@ const XuiService = {
                 if (Number(link.client_enable) !== 1) {
                     try { await env.DB.prepare("UPDATE xui_links SET client_enable = 1 WHERE id = ?").bind(link.id).run(); link.client_enable = 1; } catch (_) {}
                 }
-                user = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first() || user;
                 const totalText = client.total > 0 ? fmtBytes(client.total) : "نامحدود";
                 const expText = client.expiryTime > 0 ? new Date(client.expiryTime).toISOString().slice(0, 10) : (client.expiryTime < 0 ? "شروع پس از اولین اتصال" : "نامحدود");
                 return { detail: "حجم ثنایی " + totalText + " · انقضا " + expText + (link.managed ? (changed ? " · روی کاربر لوکال اعمال شد" : " · با کاربر لوکال هماهنگ بود") : " · اتصال دستی؛ حجم لوکال مستقل می‌ماند") + " (ثنایی فقط خوانده شد)" };
             });
             await runStep(4, async () => {
                 const before = Number(user.used_gb) || 0;
-                const synced = await this.syncUser(env, user, true, [client], [link]);
-                user = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first() || synced || user;
-                link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(email).first() || link;
+                const synced = await this.syncUser(env, user, true, [client], [link], { cfg, prefetchedUser: true });
+                user = synced || user;
                 const delta = Math.max(0, (Number(user.used_gb) || 0) - before);
                 return { detail: "مصرف لوکال " + fmtGb(user.local_used_gb) + " · مصرف ثنایی " + fmtGb(user.xui_used_gb) + " · مجموع " + fmtGb(user.used_gb) + (delta > 0 ? " · +" + fmtGb(delta) + " جدید از ثنایی" : " · مصرف جدیدی از ثنایی نبود") };
             });
@@ -5206,8 +5290,6 @@ const XuiService = {
                     user.ips = sync.cleanIpResolved; user.auto_rotate_ip = 0; user.ip_count = 1;
                 }
                 await this.topUpMirrorProxies(env, client, link, user, sync, counts);
-                user = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first() || user;
-                link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(email).first() || link;
                 const proxies = this.parseMirrorProxies(user).filter((e) => e && typeof e === "object" && e.country && e.proxy);
                 const countries = [...new Set(proxies.map((e) => String(e.country).toUpperCase()))];
                 const cleanIp = String(user.ips || sync.cleanIpResolved || "").split("\n")[0].trim();
@@ -5216,7 +5298,7 @@ const XuiService = {
             });
             await runStep(6, async () => {
                 if (!sync.externalSub) return { status: "skipped", detail: "اکسترنال ساب در تنظیمات همگام‌سازی خاموش است." };
-                const res = await this.ensureExternalSub(env, client, username, host, sync, link, null, { forceRev: Date.now(), status: true });
+                const res = await this.ensureExternalSub(env, client, username, host, sync, link, null, { forceRev: Date.now(), status: true, cfg, prefetchedExternalLinks: Array.isArray(client.externalLinks) ? client.externalLinks : undefined, onProgress: (detail) => liveDetail(6, detail) });
                 const st = res && res.status;
                 if (st === "verified") return { detail: "ساب لوکال به اکسترنال ساب ثنایی اضافه و با خواندن برگشتی تأیید شد." };
                 if (st === "sent_unverified") return { status: "warning", detail: "ارسال شد، تأیید نامعلوم؛ ثنایی دیر پاسخ داد. دفعه بعد اول خوانده و تأیید می‌شود و دوباره الکی ارسال نمی‌شود.", error: res.error || "" };
@@ -10042,6 +10124,7 @@ const HTML_TEMPLATES = {
 			</div>
 			<div class="w-full bg-gray-200 dark:bg-zinc-800 rounded-full h-2 overflow-hidden"><div id="ss-progress-bar" class="bg-black dark:bg-white h-2 rounded-full" style="width:0%;transition:width .45s ease-out"></div></div>
 			<p id="ss-counters" class="hidden text-[11px] font-bold text-gray-500 dark:text-zinc-400"></p>
+			<p id="ss-poll-note" aria-live="polite" class="hidden text-[11px] font-bold text-amber-600 dark:text-amber-400"></p>
 			<div id="ss-steps" class="space-y-2"></div>
 			<div id="ss-summary" aria-live="polite" class="hidden px-3 py-2.5 rounded-xl border text-[11px] font-black bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-900 dark:text-zinc-200 dark:border-zinc-800"></div>
 		</div>
@@ -15354,7 +15437,7 @@ window.fillPatternihaValues = function() {
 				return '<div class="flex items-start gap-3 p-3 rounded-2xl border transition ' + ssStepClass(status) + '">'
 					+ ssStepIcon(status)
 					+ '<div class="flex-1 min-w-0"><div class="flex items-center justify-between gap-2"><span class="text-xs font-black text-gray-900 dark:text-zinc-100">' + (i + 1) + '. ' + ssEsc(st.title || SINGLE_SYNC_TITLES[i] || '') + '</span>'
-					+ '<span class="text-[10px] font-black whitespace-nowrap ' + statusCls + '">' + statusText + (st.duration_ms ? ' · <span dir="ltr">' + ssDurationText(st.duration_ms) + '</span>' : '') + '</span></div>'
+					+ '<span class="text-[10px] font-black whitespace-nowrap ' + statusCls + '">' + statusText + ((status === 'running' && st.started_at) ? ' · <span dir="ltr">' + ssDurationText(Date.now() - st.started_at) + '</span>' : (st.duration_ms ? ' · <span dir="ltr">' + ssDurationText(st.duration_ms) + '</span>' : '')) + '</span></div>'
 					+ (st.detail ? '<p class="text-[11px] font-medium text-gray-500 dark:text-zinc-400 mt-1 leading-relaxed">' + ssEsc(st.detail) + '</p>' : '')
 					+ (st.error && st.error !== st.detail ? '<p dir="ltr" class="text-[10px] font-medium text-red-500 mt-1 leading-relaxed break-all text-left">' + ssEsc(st.error) + '</p>' : '')
 					+ '</div></div>';
@@ -15378,6 +15461,16 @@ window.fillPatternihaValues = function() {
 			}
 		}
 		function ssSetStatus(text) { const el = document.getElementById('ss-status'); if (el) el.textContent = text; }
+		function ssSetPollNote(text) { const el = document.getElementById('ss-poll-note'); if (!el) return; el.textContent = text || ''; el.classList.toggle('hidden', !text); }
+		function ssStopTick() { if (window.syncJobTickTimer) { clearInterval(window.syncJobTickTimer); window.syncJobTickTimer = null; } }
+		function ssStartTick() {
+			ssStopTick();
+			window.syncJobTickTimer = setInterval(function() {
+				const job = window.syncJob;
+				if (!job || !['running', 'stopping'].includes(job.status)) { ssStopTick(); return; }
+				renderSingleSyncSteps(job.steps || [], job.percent);
+			}, 500);
+		}
 		function ssShowSummary(text, isError) {
 			const el = document.getElementById('ss-summary');
 			if (!el) return;
@@ -15419,14 +15512,23 @@ window.fillPatternihaValues = function() {
 			else if (job.status === 'error') ssSetStatus('با خطا تمام شد');
 			ssShowSummary(job.summary || '', job.status === 'error' || job.status === 'stopped');
 			ssSetButtons(job);
+			if (['running', 'stopping'].includes(job.status)) ssStartTick(); else ssStopTick();
 		}
-		function stopSyncJobPolling() { if (window.syncJobPollTimer) { clearInterval(window.syncJobPollTimer); window.syncJobPollTimer = null; } }
+		function stopSyncJobPolling() { if (window.syncJobPollTimer) { clearTimeout(window.syncJobPollTimer); window.syncJobPollTimer = null; } window.syncJobPolling = false; }
+		function scheduleSyncJobPoll() {
+			if (!window.syncJobPolling) return;
+			const fails = window.syncJobPollFails || 0;
+			const delay = fails ? Math.min(5000, 700 * Math.pow(2, fails)) : 700;
+			window.syncJobPollTimer = setTimeout(async function() { await pollSyncJobOnce(); scheduleSyncJobPoll(); }, delay);
+		}
 		async function pollSyncJobOnce() {
 			if (!window.syncJobId) return null;
 			try {
 				const res = await fetch('/api/xui/sync-jobs/' + encodeURIComponent(window.syncJobId));
 				const data = await res.json().catch(function() { return null; });
-				if (!data || !data.job) return null;
+				if (!data || !data.job) throw new Error('no job in response');
+				window.syncJobPollFails = 0;
+				ssSetPollNote('');
 				renderSyncJob(data.job);
 				if (!['running', 'stopping'].includes(data.job.status) || data.job.stale) {
 					stopSyncJobPolling();
@@ -15435,12 +15537,34 @@ window.fillPatternihaValues = function() {
 					if (window.usersSourceTab === 'xui' && typeof loadXuiUsersTab === 'function') loadXuiUsersTab(true);
 				}
 				return data.job;
-			} catch (e) { return null; }
+			} catch (e) {
+				window.syncJobPollFails = (window.syncJobPollFails || 0) + 1;
+				ssSetPollNote('خواندن وضعیت ناموفق بود؛ تلاش دوباره خودکار (' + window.syncJobPollFails + ')…');
+				return null;
+			}
 		}
 		function startSyncJobPolling() {
 			stopSyncJobPolling();
-			window.syncJobPollTimer = setInterval(pollSyncJobOnce, 700);
-			return pollSyncJobOnce();
+			window.syncJobPolling = true;
+			window.syncJobPollFails = 0;
+			const first = pollSyncJobOnce();
+			scheduleSyncJobPoll();
+			return first;
+		}
+		async function refreshSyncJobDisplay() {
+			// Tab switch / focus / visibility return: re-read the active
+			// job from the server and reopen/update the popup with the
+			// latest state instead of showing a stale frozen step.
+			if (typeof document !== 'undefined' && document.hidden) return null;
+			if (window.syncJobId) {
+				const job = await pollSyncJobOnce();
+				if (job && ['running', 'stopping'].includes(job.status)) {
+					setSingleSyncModalState(true);
+					if (!window.syncJobPolling) startSyncJobPolling();
+				}
+				return job;
+			}
+			return checkActiveSyncJob();
 		}
 		async function startSyncJobRequest(type, email, username) {
 			setSingleSyncModalState(true);
@@ -15469,7 +15593,7 @@ window.fillPatternihaValues = function() {
 			setSingleSyncModalState(true);
 			return runSingleSync();
 		}
-		function closeSingleSync() { stopSyncJobPolling(); setSingleSyncModalState(false); }
+		function closeSingleSync() { stopSyncJobPolling(); ssStopTick(); setSingleSyncModalState(false); }
 		function handleSingleSyncOverlayClick(event) { if (event && event.target && event.target.id === 'single-sync-modal') closeSingleSync(); }
 		async function stopSingleSync() {
 			if (!window.syncJobId) return;
@@ -15551,13 +15675,19 @@ window.fillPatternihaValues = function() {
 				const res = await fetch('/api/xui/sync-jobs/active');
 				const data = await res.json().catch(function() { return null; });
 				if (data && data.job) {
+					ssSetPollNote('');
 					setSingleSyncModalState(true);
 					renderSyncJob(data.job);
 					if (!data.job.stale) startSyncJobPolling();
 					return data.job;
 				}
-			} catch (e) {}
+			} catch (e) { ssSetPollNote('خواندن وضعیت ناموفق بود؛ با برگشت به تب دوباره تلاش می‌شود.'); }
 			return null;
+		}
+		if (!window.syncJobVisibilityBound) {
+			window.syncJobVisibilityBound = true;
+			document.addEventListener('visibilitychange', function() { if (!document.hidden) refreshSyncJobDisplay(); });
+			if (typeof window.addEventListener === 'function') window.addEventListener('focus', function() { refreshSyncJobDisplay(); });
 		}
 		async function syncXuiLocalNow() {
 			try { return await startSyncJobRequest('all', '', ''); }
@@ -15655,6 +15785,7 @@ window.fillPatternihaValues = function() {
 			return ds + (days > 0 ? ' (' + days + ' روز مانده)' : ' (منقضی)');
 		}
 		function switchUsersSourceTab(tab) {
+			if (typeof refreshSyncJobDisplay === 'function') refreshSyncJobDisplay();
 			const isXui = tab === 'xui';
 			window.usersSourceTab = isXui ? 'xui' : 'local';
 			try { localStorage.setItem('blue_worker_users_source_tab', isXui ? 'xui' : 'local'); } catch (e) {}
@@ -16178,8 +16309,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.10.1';
+		const CURRENT_VERSION = '1.10.2';
 		const CHANGELOG = {
+			'1.10.2': 'سرعت و نمایش همگام‌سازی: خواندن کلاینت یک بار برای همه مرحله‌ها، خواندن موازی اکسترنال با سقف زمانی کل مرحله و جزئیات زنده تلاش، تایمر زنده مرحله و برگشت خودکار پاپ‌آپ با آخرین وضعیت هنگام برگشت به تب',
 			'1.10.1': 'رفع گیر کردن اکسترنال ساب وقتی ثنایی فیلد لینک‌ها را در یک مسیر برنمی‌گرداند: خواندن از چند مسیر، تشخیص خالی از نامعلوم و گزارش دقیق مسیرهای خواندن',
 			'1.10.0': 'همگام‌سازی واقعی مرحله‌به‌مرحله با کار ماندگار سمت سرور: پاپ‌آپ تکی و کلی یکسان، ادامه بعد از رفرش، توقف و ادامه از همان مرحله، ارور دقیق قابل کپی و هندل کندی ثنایی در اکسترنال ساب',
 			'1.9.1': 'پکیج ۱ فیکس‌های حیاتی: کلیک کارت ثنایی، ویرایش امن با داده کامل، بکاپ و بازیابی اتمیک با چک‌سام، هم‌زمانی امن سینک و حفاظت از لینک‌های اکسترنال مشتری',

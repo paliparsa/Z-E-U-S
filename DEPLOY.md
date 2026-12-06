@@ -325,6 +325,17 @@ copy-error report button. Note: Workers waitUntil is
 best-effort for very long background work; persisted state +
 resume covers a cut runner. Sanaei read-only rules unchanged.
 
+1.10.2 sync speed + display: single client fetch per sync job
+shared across quota/usage/external steps (usage split needs no
+extra SELECT), external read paths race in parallel with the
+first exposing source winning, the whole external stage (lock +
+read + POST + verify incl. retries) has a hard 45s deadline and
+persists live attempt/elapsed detail, step timer ticks live in
+the popup, and tab switch/focus/visibility return re-reads the
+active job and reopens the popup with the latest state; poll
+failures retry with backoff and show a note. Sanaei read-only
+rules and externalLinks protections unchanged.
+
 1.10.1 externalLinks multi-path read: current links are read from
 clients/get, clients/list and inbounds/list (aliases
 externalLinks/external_links/links), first source exposing the
