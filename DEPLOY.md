@@ -346,6 +346,18 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.25.3 recovery takeover fix: custom-domain recovery now
+requires a Cloudflare zone whose status is exactly "active"
+(pending/initializing/moved same-name zones no longer prove
+ownership). The recovery form collects the new password and
+its confirmation up front; after ownership proof the server
+replaces the stored password hash directly (never deletes it,
+so there is no passwordless window a visitor could claim),
+revokes all sessions and clears the stale cookie; the owner
+then logs in with the new password. workers.dev and pages.dev
+recovery paths, the 5-per-15-min rate limit, and all quota,
+sync and Sanaei logic are unchanged.
+
 1.25.2 desktop readability scale: desktop root font steps
 up by viewport width only (16.5px at 1025-1279px, 18px at
 1280-1439px, 18.5px and 76rem content width at 1440px+), so

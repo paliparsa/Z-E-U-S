@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.25.2";
+const BLUE_WORKER_VERSION = "1.25.3";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -2235,9 +2235,21 @@ const Router = {
 			if (bwRateLimited(RECOVER_ATTEMPTS, request.headers.get("CF-Connecting-IP") || "unknown", 5, 900000)) {
 				return new Response(JSON.stringify({ error: "تلاش‌های بازیابی زیاد است؛ ۱۵ دقیقه دیگر تلاش کنید" }), { status: 429, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 			}
-			const { api_token } = await readJsonBody(request);
+			const { api_token, new_password, confirm_password } = await readJsonBody(request);
 			if (!api_token) {
 				return new Response(JSON.stringify({ error: "Token is required" }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" }, });
+			}
+			// v1.25.3: the new password is collected up front and its
+			// hash replaces the old one directly after ownership proof,
+			// so the panel is never left passwordless for a visitor to
+			// claim. Validate before any Cloudflare call; on every
+			// failure path the stored password stays untouched.
+			const cleanNewPassword = (new_password || "").trim();
+			if (!cleanNewPassword || cleanNewPassword.length < 8) {
+				return new Response(JSON.stringify({ error: "رمز عبور جدید باید حداقل ۸ کاراکتر باشد" }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" }, });
+			}
+			if (cleanNewPassword !== (confirm_password || "").trim()) {
+				return new Response(JSON.stringify({ error: "رمز عبور جدید و تکرار آن مطابقت ندارند" }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" }, });
 			}
 			try {
 				const cfRes = await bwFetchTimeout("https://api.cloudflare.com/client/v4/user/tokens/verify", {
@@ -2288,18 +2300,20 @@ const Router = {
 					const zonesData = await zonesRes.json();
 					if (zonesData.success && zonesData.result) {
 						for (const zone of zonesData.result) {
-							if (host === zone.name || host.endsWith("." + zone.name)) { isAuthorized = true; break; }
+							// Only an ACTIVE zone proves ownership: a pending /
+							// initializing / moved zone with the same name in
+							// another account must not authorize recovery.
+							if (zone && zone.status === "active" && typeof zone.name === "string" && (host === zone.name || host.endsWith("." + zone.name))) { isAuthorized = true; break; }
 						}
 					}
 				}
 				if (!isAuthorized) {
 					return new Response(JSON.stringify({ error: "این توکن متعلق به صاحب پنل نیست" }), { status: 403, headers: { "Content-Type": "application/json; charset=utf-8" }, });
 				}
-				await env.DB.prepare("DELETE FROM settings WHERE key = 'panel_password'").run();
+				await DbService.setPanelPassword(env.DB, await DbService.hashPassword(cleanNewPassword));
 				await DbService.revokeAllSessions(env.DB);
-				cachedPanelPassword = null; cachedPanelPasswordAt = Date.now();
 				LOGIN_ATTEMPTS.clear();
-				return new Response(JSON.stringify({ success: true }), { headers: { "Content-Type": "application/json; charset=utf-8" }, });
+				return new Response(JSON.stringify({ success: true }), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Set-Cookie": DbService.clearSessionCookie() } });
 			} catch (err) {
 				return new Response(JSON.stringify({ error: "Cloudflare API connection error" }), { status: 500, headers: { "Content-Type": "application/json; charset=utf-8" }, });
 			}
@@ -10594,7 +10608,7 @@ const HTML_TEMPLATES = {
 		<div id="recovery-section" class="hidden">
 			<h2 class="text-xl font-black mt-4 mb-4 text-center text-gray-900 dark:text-white">بازیابی رمز پنل</h2>
 			<div class="mb-5 p-3 bg-zinc-50 dark:bg-zinc-900/20 border border-zinc-200 dark:border-zinc-800/50 rounded-2xl text-xs leading-relaxed text-zinc-800 dark:text-zinc-300">
-				برای احراز هویت و اثبات مالکیت پنل، از طریق دکمه زیر وارد کلودفلر شوید و توکن دریافتی را کپی کرده و در کادر زیر وارد کنید.
+				برای احراز هویت و اثبات مالکیت پنل، از طریق دکمه زیر وارد کلودفلر شوید و توکن دریافتی را کپی کرده و در کادر زیر وارد کنید. رمز جدید را هم همین‌جا تعیین کنید؛ بعد از تأیید مالکیت، رمز جدید مستقیم جایگزین رمز قبلی می‌شود.
 				<a href="https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22page%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22workers_kv_storage%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22d1%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%2C%7B%22key%22%3A%22workers_subdomain%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_analytics%22%2C%22type%22%3A%22read%22%7D%5D&accountId=*&zoneId=all&name=Blue-Worker-Deployer-Token" target="_blank" class="mt-3 w-full min-h-[44px] flex items-center justify-center gap-2 py-2 bg-black text-white dark:bg-white dark:text-black hover:opacity-85 rounded-2xl font-bold transition shadow-md">
 					<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
 					دریافت توکن
@@ -10603,7 +10617,22 @@ const HTML_TEMPLATES = {
 			<div id="recovery-error" role="alert" class="hidden mb-4 p-3 rounded-2xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-400 text-xs font-bold text-center"></div>
 			<form onsubmit="handleRecovery(event)" class="space-y-4">
 				<div>
+					<label class="block text-sm font-bold mb-1.5" for="api-token">توکن کلودفلر</label>
 					<input type="password" id="api-token" placeholder="توکن را وارد کنید" class="w-full px-3 py-3 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-zinc-500 text-xs text-center font-mono" required>
+				</div>
+				<div>
+					<label class="block text-sm font-bold mb-1.5" for="recovery-new-password">رمز عبور جدید</label>
+					<div class="relative">
+						<input type="password" id="recovery-new-password" autocomplete="new-password" class="w-full px-3 py-3 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-zinc-500 text-sm text-center font-mono" required minlength="8">
+						<button type="button" aria-label="نمایش رمز" onclick="togglePasswordVisibility('recovery-new-password', this)" class="absolute inset-y-0 left-2 my-auto w-9 h-9 flex items-center justify-center text-zinc-500 hover:text-black dark:hover:text-white transition"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg></button>
+					</div>
+				</div>
+				<div>
+					<label class="block text-sm font-bold mb-1.5" for="recovery-confirm-password">تکرار رمز عبور جدید</label>
+					<div class="relative">
+						<input type="password" id="recovery-confirm-password" autocomplete="new-password" class="w-full px-3 py-3 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-zinc-500 text-sm text-center font-mono" required minlength="8">
+						<button type="button" aria-label="نمایش رمز" onclick="togglePasswordVisibility('recovery-confirm-password', this)" class="absolute inset-y-0 left-2 my-auto w-9 h-9 flex items-center justify-center text-zinc-500 hover:text-black dark:hover:text-white transition"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg></button>
+					</div>
 				</div>
 				<div class="flex gap-2 pt-2">
 					<button type="button" onclick="toggleRecovery(false)" class="w-1/3 min-h-[48px] py-3 bg-transparent border-2 border-red-700 text-red-700 hover:bg-red-900/20 dark:border-red-700 dark:text-red-500 font-bold rounded-2xl text-sm transition">انصراف</button>
@@ -10661,17 +10690,21 @@ const HTML_TEMPLATES = {
 			event.preventDefault();
 			authHideError('recovery-error');
 			const apiToken = document.getElementById('api-token').value;
+			const newPassword = document.getElementById('recovery-new-password').value.trim();
+			const confirmPassword = document.getElementById('recovery-confirm-password').value.trim();
+			if (newPassword.length < 8) { authShowError('recovery-error', 'auth-card', 'رمز عبور جدید باید حداقل ۸ کاراکتر باشد.'); return; }
+			if (newPassword !== confirmPassword) { authShowError('recovery-error', 'auth-card', 'رمز عبور جدید و تکرار آن مطابقت ندارند.'); return; }
 			const btn = document.getElementById('recover-btn');
 			authSetLoading(btn, true, 'بازیابی رمز پنل');
 			try {
 				const res = await fetch('/api/recover', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ api_token: apiToken })
+					body: JSON.stringify({ api_token: apiToken, new_password: newPassword, confirm_password: confirmPassword })
 				});
 				const data = await res.json();
 				if (res.ok && data.success) {
-					btn.innerHTML = 'رمز حذف شد؛ در حال انتقال…';
+					btn.innerHTML = 'رمز جدید ثبت شد؛ با رمز جدید وارد شوید…';
 					setTimeout(() => { window.location.reload(); }, 1200);
 				} else {
 					authShowError('recovery-error', 'auth-card', data.error || 'خطا در تایید اطلاعات.');
@@ -18537,9 +18570,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.25.2';
+		const CURRENT_VERSION = '1.25.3';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.25.3': 'بستن مسیر تصاحب پنل از بازیابی رمز: دامنه سفارشی فقط با zone فعال کلودفلر پذیرفته می‌شود، رمز جدید و تکرار آن همان‌جا در فرم بازیابی گرفته و هش آن مستقیم جایگزین رمز قبلی می‌شود تا هیچ لحظه‌ای پنل بدون رمز نماند و همه سشن‌های قبلی باطل می‌شوند؛ مسیرهای workers.dev و pages.dev و منطق حجم و سینک و ثنایی بدون تغییر',
 			'1.25.2': 'خوانایی دسکتاپ ویندوز: مقیاس پنل فقط بر اساس عرض صفحه در دسکتاپ پلکانی بزرگ‌تر شد و کارت‌ها، دکمه‌های آیکنی، فضای همگام‌سازی و مودال‌ها متناسب شدند؛ موبایل و تبلت بدون تغییر ماندند و منطق ذخیره و سینک و حجم و ثنایی دست نخورد',
 			'1.25.1': 'یکی‌شدن فیلتر و مرتب‌سازی کاربران لوکال با وضعیت واقعی کارت‌ها: فعال یعنی روشن دستی و منقضی‌نشده، منقضی یعنی اتمام حجم یا درخواست یا زمان، غیرفعال یعنی خاموش دستی؛ شمارش و صفحه‌بندی با همان تعریف و مرتب‌سازی انقضا بر اساس زمان انقضای واقعی با نامحدود و شروع‌نشده در آخر لیست',
 			'1.25.0': 'یکدست‌سازی همه مودال‌های پنل: سیستم مشترک باز و بسته شدن، Escape و کلیک پس‌زمینه با هشدار تغییرات ذخیره‌نشده، قفل اسکرول پشت مودال، فوکوس و گردش Tab داخل مودال و برگشت فوکوس، دسترس‌پذیری و ظاهر سیاه‌وسفید و bottom-sheet موبایل هماهنگ، بدون تغییر منطق ذخیره و سینک و حجم و ثنایی',
