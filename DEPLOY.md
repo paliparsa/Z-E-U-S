@@ -81,8 +81,8 @@ Do not paste tokens into chat or commit them; GitHub secrets only.
 
 ## Versioning
 
-Versions were renumbered from 1 (current: **v1.5.3** = generation 1, fifth
-update, fix counter 3). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
+Versions were renumbered from 1 (current: **v1.5.4** = generation 1, fifth
+update, fix counter 4). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
 fix = patch+1 (`1.4.0 -> 1.4.1`), big rewrite = major+1 (`1.x -> 2.0.0`).
 `CURRENT_VERSION` in `Source.js` is the single source of truth; keep
 `package.json` version in sync. Update checks are manual only (update button);
@@ -133,3 +133,20 @@ paginate 10 per page with counts; local/Sanaei tabs stay separated
 during periodic refresh; prominent «همگام‌سازی ثنایی و لوکال» button in
 the tab header loops reconcile (max 30 rounds, progress toast) until
 pending work drains, then refreshes both lists.
+
+1.5.4 sync fix: no module-level promise is cached across requests
+(reconcile/schema in-flight guards are data flags + the DB lock only),
+fixing the cross-request promise error on the sync button. Reconcile
+is active-only: disabled/expired 3x-ui clients get no
+provision/proxy/external/update work and their managed mirror stays
+inactive; reactivation/renewal in Sanaei is picked up automatically
+on the next reconcile. Manual sync loop gained a «توقف همگام‌سازی»
+stop button (checked between rounds; cron unaffected). Existing
+managed mirrors get a cheap change-aware quota/expiry/enable
+propagation pass every run plus a persisted reconcile cursor, so
+routine updates are no longer starved by the deadline. External
+subscription falls back to sending externalLinks inside the client
+update payload when the dedicated endpoint is unsupported, is only
+marked legacy when both paths fail as unsupported (exact errors in
+the sync log), and the old legacy negative cache is cleared once on
+upgrade so the fallback is retried.
