@@ -346,6 +346,24 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.18.0 audit package 2 (critical security): fail-closed auth (no
+password / DB error is never admin; atomic setup), PBKDF2 salted
+password hash with legacy SHA-256 login migration, random revocable
+30-day sessions (cookie is no longer the password hash; logout and
+password change revoke), per-user rotatable sub/status token
+(schema v5; legacy /sub/<username> links keep working until that
+user's token is rotated from quick settings, which sets strict mode
+and queues the Sanaei external-sub update), XSS escaping + CSP and
+security headers, settings/bulk allowlist (panel_theme/gfx_enabled
+only), CSRF Origin/Sec-Fetch-Site checks on mutations, rate-limited
+recovery, SSRF guards (public test-proxy rate limit + private-host
+reject + no unauthenticated replace; public-proxies country
+validation; private Sanaei URL rejected on save, existing stored
+URL untouched until re-saved), DevTools trap/right-click block and
+Zeus status branding removed. Existing password keeps working;
+everyone must log in once again. New/changed passwords need 8+
+characters. Sanaei read-only rules unchanged.
+
 1.17.1 volume-calc + fast-save fix: manual attach (and existing-user
 link) now seeds the client's existing Sanaei usage into
 used_gb/xui_used_gb (was baseline-only, so card Sanaei stayed 0 while
