@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.29.0";
+const BLUE_WORKER_VERSION = "1.30.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -2509,6 +2509,17 @@ const Router = {
 				} catch (e) {
 					return new Response(JSON.stringify({ error: "خطا در بررسی توکن با کلودفلر" }), { status: 500, headers: { "Content-Type": "application/json" } });
 				}
+			}
+			if (body.action === "save_token") {
+				const token = String(body.token || "").trim();
+				if (!token) return new Response(JSON.stringify({ error: "TOKEN_MISSING" }), { status: 400, headers: { "Content-Type": "application/json" } });
+				try {
+					const cfRes = await bwFetchTimeout("https://api.cloudflare.com/client/v4/user/tokens/verify", { headers: { Authorization: "Bearer " + token } });
+					const cfData = await cfRes.json().catch(() => ({}));
+					if (!cfRes.ok || !cfData.success) return new Response(JSON.stringify({ error: "INVALID_TOKEN" }), { status: 400, headers: { "Content-Type": "application/json" } });
+					await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('cf_token', ?)").bind(token).run();
+					return new Response(JSON.stringify({ success: true, has_token: true }), { headers: { "Content-Type": "application/json" } });
+				} catch (e) { return new Response(JSON.stringify({ error: "خطا در بررسی توکن با کلودفلر" }), { status: 500, headers: { "Content-Type": "application/json" } }); }
 			}
 			if (body.action === "disable") {
 				await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('auto_update', '0')").run();
@@ -7155,15 +7166,15 @@ const XuiService = {
                 // is saved and caches are not polluted by the test config.
                 const body = await request.json().catch(() => ({}));
                 const stored = await this.getConfig(env, true);
-                const hasForm = body && ["panel_url", "sub_url", "username", "api_token", "password"].some((k) => body[k] !== undefined);
+                const hasForm = body && ["panel_url", "sub_url", "username", "api_token", "password", "clear_token", "clear_password"].some((k) => body[k] !== undefined);
                 let cfg = stored;
                 if (hasForm) {
                     cfg = {
                         base: body.panel_url !== undefined ? xuiNormalizeHttpsUrl(body.panel_url, "آدرس پنل ثنایی") : stored.base,
                         subBase: body.sub_url !== undefined ? xuiNormalizeHttpsUrl(body.sub_url, "آدرس سابسکریپشن ثنایی") : stored.subBase,
                         username: body.username !== undefined ? String(body.username || "").trim() : stored.username,
-                        token: body.api_token ? String(body.api_token).trim() : stored.token,
-                        password: body.password ? String(body.password) : stored.password,
+                        token: body.clear_token ? "" : (String(body.api_token || "").trim() || stored.token),
+                        password: body.clear_password ? "" : (String(body.password || "") || stored.password),
                         _ephemeral: true
                     };
                     if (!cfg.base) return json({ success: false, error: "آدرس پنل ثنایی را وارد کنید." }, 400);
@@ -11850,6 +11861,128 @@ const HTML_TEMPLATES = {
 			.bw-xpop-link-text{flex-basis:100%}
 		}
 		@media (prefers-reduced-motion:reduce){#xui-client-modal *{transition:none!important;animation:none!important}}
+
+		/* v1.30.0 redesign step 5: settings popup. Flat black/white,
+		   four tabs, red/green only for status/error/danger. */
+		#settings-modal,.bw-settings-child{--bw-surface:#fff;--bw-surface-2:#fafafa;--bw-border:#e4e4e7;--bw-text:#09090b;--bw-muted:#71717a;--bw-invert:#000;--bw-invert-text:#fff}
+		html.dark #settings-modal,html.dark .bw-settings-child{--bw-surface:#000;--bw-surface-2:#0a0a0a;--bw-border:#262626;--bw-text:#fff;--bw-muted:#a1a1aa;--bw-invert:#fff;--bw-invert-text:#000}
+		#settings-modal-card{background:var(--bw-surface)!important;color:var(--bw-text);border:1px solid var(--bw-border)!important;box-shadow:none!important;border-radius:var(--bw-radius);width:min(64rem,100%);max-height:94dvh}
+		.bw-settings-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;padding:1rem 1.25rem;border-bottom:1px solid var(--bw-border);background:var(--bw-surface)}
+		.bw-settings-title{font-size:1rem;font-weight:900;color:var(--bw-text);margin:0}
+		.bw-settings-note{font-size:.75rem;font-weight:700;color:var(--bw-muted);line-height:1.9;margin:.25rem 0 0}
+		.bw-settings-badges{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin-top:.55rem}
+		.bw-settings-badge{display:inline-flex;align-items:center;min-height:32px;padding:.15rem .65rem;border:1px solid var(--bw-border);border-radius:9999px;background:var(--bw-surface-2);color:var(--bw-muted);font-size:.72rem;font-weight:900;max-width:100%}
+		.bw-settings-badge.is-ok{color:#15803d;border-color:#bbf7d0;background:#f0fdf4}
+		html.dark .bw-settings-badge.is-ok{color:#4ade80;border-color:rgba(74,222,128,.4);background:rgba(20,83,45,.25)}
+		.bw-settings-badge.is-bad{color:#dc2626;border-color:#fecaca;background:#fef2f2}
+		html.dark .bw-settings-badge.is-bad{color:#f87171;border-color:rgba(248,113,113,.4);background:rgba(153,27,27,.25)}
+		.bw-settings-badge.is-dirty{color:var(--bw-invert-text);background:var(--bw-invert);border-color:var(--bw-invert)}
+		.bw-settings-close{min-width:44px;min-height:44px;background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
+		.bw-settings-close:hover{background:var(--bw-surface-2)}
+		.bw-settings-layout{display:flex;flex-direction:column;min-height:0;flex:1}
+		.bw-settings-nav{display:flex;gap:.4rem;padding:.65rem 1.25rem;border-bottom:1px solid var(--bw-border);background:var(--bw-surface-2);overflow-x:auto}
+		.bw-settings-tab{position:relative;min-height:44px;padding:0 .9rem;background:transparent;color:var(--bw-muted);border:1px solid transparent;border-radius:var(--bw-control-radius);font-size:.8rem;font-weight:900;cursor:pointer;white-space:nowrap;flex:1 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:.4rem}
+		.bw-settings-tab:hover{background:var(--bw-surface);color:var(--bw-text)}
+		.bw-settings-tab.active{background:var(--bw-invert);color:var(--bw-invert-text);border-color:var(--bw-invert)}
+		.bw-settings-tab-badge{display:none;min-width:20px;height:20px;padding:0 .3rem;border-radius:9999px;background:#dc2626;color:#fff;font-size:.65rem;font-weight:900;align-items:center;justify-content:center}
+		.bw-settings-tab-badge.show{display:inline-flex}
+		.bw-settings-body{padding:1rem 1.25rem;overflow-y:auto;flex:1;overscroll-behavior:contain;background:var(--bw-surface);min-height:0}
+		.bw-settings-panel{display:none;flex-direction:column;gap:.85rem}
+		.bw-settings-panel.active{display:flex}
+		.bw-settings-section{border:1px solid var(--bw-border);border-radius:16px;padding:.85rem;background:var(--bw-surface-2);display:flex;flex-direction:column;gap:.65rem;min-width:0}
+		.bw-settings-section-title{font-size:.85rem;font-weight:900;color:var(--bw-text);margin:0}
+		.bw-settings-row{display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-width:0;padding:.55rem 0;border-bottom:1px solid var(--bw-border)}
+		.bw-settings-row:last-child{border-bottom:0}
+		.bw-settings-row-main{min-width:0}
+		.bw-settings-row-label{font-size:.82rem;font-weight:900;color:var(--bw-text)}
+		.bw-settings-row-meta{font-size:.72rem;font-weight:700;color:var(--bw-muted);line-height:1.8;margin-top:.15rem}
+		.bw-settings-immediate{display:inline-flex;align-items:center;min-height:24px;padding:0 .5rem;border:1px solid var(--bw-border);border-radius:9999px;background:var(--bw-surface);color:var(--bw-text);font-size:.65rem;font-weight:900;vertical-align:middle}
+		.bw-settings-field{display:flex;flex-direction:column;gap:.35rem;min-width:0}
+		.bw-settings-field label{font-size:.75rem;font-weight:900;color:var(--bw-muted)}
+		.bw-settings-field input,.bw-settings-field select,.bw-settings-field textarea{width:100%;min-height:44px;background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);padding:.55rem .8rem;font-size:.85rem;box-sizing:border-box}
+		.bw-settings-field textarea{min-height:7rem;resize:vertical;line-height:1.8}
+		.bw-settings-field input[aria-invalid="true"],.bw-settings-field textarea[aria-invalid="true"],.bw-settings-field select[aria-invalid="true"]{border-color:#dc2626}
+		.bw-settings-error{display:none;font-size:.72rem;font-weight:900;color:#dc2626;line-height:1.8}
+		html.dark .bw-settings-error{color:#f87171}
+		.bw-settings-error.show{display:block}
+		.bw-settings-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem}
+		.bw-settings-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+		.bw-settings-metric{border:1px solid var(--bw-border);border-radius:14px;background:var(--bw-surface);padding:.65rem;min-width:0}
+		.bw-settings-metric-value{font-size:.9rem;font-weight:900;color:var(--bw-text);overflow-wrap:anywhere;line-height:1.7}
+		.bw-settings-metric-label{font-size:.68rem;font-weight:900;color:var(--bw-muted);margin-top:.15rem}
+		.bw-settings-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+		.bw-settings-btn{min-height:44px;padding:.55rem .8rem;background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);font-size:.8rem;font-weight:900;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;text-align:center;text-decoration:none;box-sizing:border-box}
+		.bw-settings-btn:hover{background:var(--bw-surface-2)}
+		.bw-settings-btn:disabled{opacity:.5;cursor:default}
+		.bw-settings-btn-primary{background:var(--bw-invert);color:var(--bw-invert-text);border-color:var(--bw-invert)}
+		.bw-settings-btn-primary:hover{background:var(--bw-invert)}
+		.bw-settings-btn-danger{color:#dc2626;border-color:#fecaca;background:#fef2f2}
+		html.dark .bw-settings-btn-danger{color:#f87171;border-color:rgba(248,113,113,.4);background:rgba(153,27,27,.25)}
+		.bw-settings-segment{display:inline-flex;border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);overflow:hidden;background:var(--bw-surface)}
+		.bw-settings-segment button{min-height:44px;padding:0 1rem;background:transparent;color:var(--bw-muted);border:0;font-size:.8rem;font-weight:900;cursor:pointer}
+		.bw-settings-segment button.active{background:var(--bw-invert);color:var(--bw-invert-text)}
+		.bw-settings-switch{position:relative;display:inline-flex;align-items:center;cursor:pointer;min-height:44px;flex:0 0 auto}
+		.bw-settings-switch input{position:absolute;opacity:0;width:44px;height:44px;margin:0;cursor:pointer}
+		.bw-settings-switch-track{width:48px;height:28px;border-radius:9999px;background:var(--bw-surface);border:1px solid var(--bw-border);position:relative;transition:background .15s}
+		.bw-settings-switch-track:after{content:'';position:absolute;top:3px;inset-inline-start:3px;width:20px;height:20px;border-radius:9999px;background:var(--bw-muted);transition:transform .15s,background .15s}
+		.bw-settings-switch input:checked + .bw-settings-switch-track{background:var(--bw-invert);border-color:var(--bw-invert)}
+		.bw-settings-switch input:checked + .bw-settings-switch-track:after{transform:translateX(-20px);background:var(--bw-invert-text)}
+		.bw-settings-switch input:focus-visible + .bw-settings-switch-track{outline:2px solid var(--bw-invert);outline-offset:2px}
+		.bw-settings-secret-row{display:flex;gap:.45rem;min-width:0}
+		.bw-settings-secret-row input{flex:1 1 auto;min-width:0}
+		.bw-settings-secret-row .bw-settings-btn{flex:0 0 auto}
+		.bw-settings-status{font-size:.78rem;font-weight:800;color:var(--bw-muted);line-height:1.9;min-height:1.2rem;overflow-wrap:anywhere}
+		.bw-settings-status.is-ok{color:#15803d}html.dark .bw-settings-status.is-ok{color:#4ade80}
+		.bw-settings-status.is-error{color:#dc2626}html.dark .bw-settings-status.is-error{color:#f87171}
+		.bw-settings-banner{display:none;border:1px solid #fecaca;background:#fef2f2;color:#dc2626;border-radius:14px;padding:.7rem .85rem;font-size:.78rem;font-weight:900;line-height:1.9}
+		html.dark .bw-settings-banner{border-color:rgba(248,113,113,.4);background:rgba(153,27,27,.25);color:#f87171}
+		.bw-settings-banner.show{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
+		.bw-settings-loading{display:none;align-items:center;gap:.5rem;font-size:.78rem;font-weight:900;color:var(--bw-muted)}
+		.bw-settings-loading.show{display:flex}
+		.bw-settings-spinner{width:18px;height:18px;border-radius:9999px;border:2px solid var(--bw-border);border-top-color:var(--bw-invert);animation:bwSettingsSpin .8s linear infinite;flex:0 0 auto}
+		@keyframes bwSettingsSpin{to{transform:rotate(360deg)}}
+		.bw-settings-chips{display:flex;gap:.45rem;flex-wrap:wrap}
+		.bw-settings-chip{min-height:44px;padding:.35rem .75rem;border:1px solid var(--bw-border);border-radius:9999px;background:var(--bw-surface);color:var(--bw-text);font-size:.72rem;font-weight:900;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+		.bw-settings-chip:hover{background:var(--bw-surface-2)}
+		.bw-settings-log{display:flex;flex-direction:column;gap:.45rem;max-height:18rem;overflow-y:auto}
+		.bw-settings-log-row{border:1px solid var(--bw-border);border-radius:12px;background:var(--bw-surface);padding:.55rem .75rem;font-size:.72rem;font-weight:700;color:var(--bw-muted);line-height:1.8;overflow-wrap:anywhere}
+		.bw-settings-log-row.is-error{color:#dc2626;border-color:#fecaca}html.dark .bw-settings-log-row.is-error{color:#f87171}
+		.bw-settings-log-row.is-warn{color:var(--bw-text)}
+		.bw-settings-drop{border:1px dashed var(--bw-border);border-radius:14px;background:var(--bw-surface);padding:1rem;text-align:center;color:var(--bw-muted);font-size:.8rem;font-weight:900;line-height:1.9}
+		.bw-settings-drop.dragging{border-color:var(--bw-invert);color:var(--bw-text)}
+		.bw-settings-check{display:flex;align-items:flex-start;gap:.55rem;min-height:44px;padding:.45rem 0;cursor:pointer;font-size:.8rem;font-weight:800;color:var(--bw-text);line-height:1.8}
+		.bw-settings-check input{width:20px;height:20px;margin-top:.2rem;accent-color:#000;flex:0 0 auto}
+		html.dark .bw-settings-check input{accent-color:#fff}
+		.bw-settings-summary{display:none;border-top:1px solid var(--bw-border);padding:.6rem 1.25rem;font-size:.78rem;font-weight:900;color:#dc2626;background:var(--bw-surface);line-height:1.9}
+		html.dark .bw-settings-summary{color:#f87171}
+		.bw-settings-summary.show{display:block}
+		.bw-settings-footer{display:flex;gap:.5rem;padding:.75rem 1.25rem calc(.75rem + env(safe-area-inset-bottom));border-top:1px solid var(--bw-border);background:var(--bw-surface)}
+		.bw-settings-footer .bw-settings-btn{flex:1 1 0}
+		#settings-modal :focus-visible,.bw-settings-child :focus-visible{outline:2px solid var(--bw-invert);outline-offset:2px}
+		.bw-settings-child>div{background:var(--bw-surface)!important;color:var(--bw-text);border:1px solid var(--bw-border)!important;box-shadow:none!important;border-radius:var(--bw-radius)}
+		.bw-settings-child button,.bw-settings-child a{min-height:44px}
+		#token-modal a{background:var(--bw-invert)!important;color:var(--bw-invert-text)!important;box-shadow:none!important}
+		#placement-modal svg{filter:grayscale(1)}
+		@media (min-width:768px){
+			.bw-settings-layout{flex-direction:row}
+			.bw-settings-nav{flex-direction:column;overflow-x:visible;border-bottom:0;border-inline-end:1px solid var(--bw-border);min-width:12rem;padding:1rem .75rem}
+			.bw-settings-tab{flex:none;text-align:start;justify-content:flex-start}
+			.bw-settings-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+			.bw-settings-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+			.bw-settings-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
+		}
+		@media (max-width:639px){
+			#settings-modal{align-items:flex-end!important;padding:0!important}
+			#settings-modal-card{width:100%;max-height:96dvh;border-radius:20px 20px 0 0}
+			.bw-settings-head,.bw-settings-body{padding-inline:1rem}
+			.bw-settings-nav{padding-inline:.65rem}
+			.bw-settings-actions{grid-template-columns:minmax(0,1fr)}
+			.bw-settings-row{align-items:flex-start;flex-direction:column}
+			.bw-settings-secret-row{flex-wrap:wrap}
+			.bw-settings-secret-row input{flex-basis:100%}
+			.bw-settings-field input,.bw-settings-field select,.bw-settings-field textarea{font-size:16px}
+		}
+		@media (prefers-reduced-motion:reduce){#settings-modal *,.bw-settings-child *{transition:none!important;animation:none!important}}
 	</style>
 </head>
 <body class="bg-gray-100 dark:bg-amoled-bg text-gray-900 dark:text-zinc-100 min-h-screen transition-colors duration-200">
@@ -12221,7 +12354,7 @@ const HTML_TEMPLATES = {
 		</div>
 	</div>
 </div>
-<div id="pwa-install-modal" class="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/70 opacity-0 pointer-events-none transition-opacity duration-200 ease-out">
+<div id="pwa-install-modal" class="bw-settings-child fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/70 opacity-0 pointer-events-none transition-opacity duration-200 ease-out">
 	<div class="w-full max-w-sm bg-white dark:bg-amoled-card border border-green-500/40 rounded-2xl shadow-2xl p-6 transform transition-all scale-95 opacity-0 duration-200 text-center relative overflow-hidden">
 		<div class="absolute -right-12 -top-12 w-32 h-32 bg-green-500/10 rounded-full blur-2xl pointer-events-none"></div>
 		<div class="flex justify-between items-center mb-4 relative z-10">
@@ -13418,148 +13551,220 @@ const HTML_TEMPLATES = {
 	</div>
 </div>
 
-	<div id="settings-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60  opacity-0 pointer-events-none transition-all duration-300 ease-out">
-		<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl overflow-hidden transition-all transform duration-300 opacity-0 scale-95 ease-out flex flex-col max-h-[90vh]">
-			<div class="px-6 py-4 border-b border-gray-150 dark:border-amoled-border flex justify-between items-center bg-gray-50 dark:bg-zinc-900/50">
-				<h3 class="font-bold text-gray-900 dark:text-zinc-100">تنظیمات پـنـل</h3>
-				<button onclick="toggleSettingsModal(false)" class="p-1.5 rounded-md bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-500 hover:bg-red-100 dark:hover:bg-red-900/50 transition-all duration-200 shadow-sm">
-					<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-				</button>
+	<div id="settings-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 opacity-0 pointer-events-none transition-all duration-300 ease-out" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+		<div id="settings-modal-card" class="w-full bg-white dark:bg-black border rounded-md overflow-hidden transition-all transform duration-300 opacity-0 scale-95 ease-out flex flex-col">
+			<div class="bw-settings-head">
+				<div style="min-width:0">
+					<h3 id="settings-modal-title" class="bw-settings-title">تنظیمات پنل</h3>
+					<p class="bw-settings-note">کنترل‌های «فوری» همان لحظه اعمال می‌شوند؛ فرم ثنایی فقط با دکمه ذخیره پایین پنجره ذخیره می‌شود.</p>
+					<div class="bw-settings-badges">
+						<span class="bw-settings-badge" dir="ltr">v${BLUE_WORKER_VERSION}</span>
+						<span id="settings-header-xui" class="bw-settings-badge">ثنایی: در حال بررسی</span>
+						<span id="settings-header-token" class="bw-settings-badge">توکن کلودفلر: در حال بررسی</span>
+						<span id="settings-header-region" class="bw-settings-badge">ریجن: در حال بررسی</span>
+						<span id="settings-dirty-badge" class="bw-settings-badge is-dirty" hidden>تغییرات ذخیره‌نشده</span>
+					</div>
+				</div>
+				<button type="button" onclick="toggleSettingsModal(false)" class="bw-settings-close" aria-label="بستن تنظیمات"><svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
 			</div>
-			<div class="p-6 space-y-4 overflow-y-auto flex-1 overscroll-contain">
-				<div class="pt-2">
-					<label class="block text-sm font-medium mb-1.5 text-gray-700 dark:text-zinc-300">نرخ رفرش خودکار پـنـل</label>
-					<div class="relative">
-						<select id="refresh-rate-select" onchange="changeRefreshRate(this.value)" class="w-full pl-8 pr-3 py-2.5 bg-white dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-zinc-500 text-gray-700 dark:text-zinc-200 cursor-pointer appearance-none">
-							<option value="1000">۱ ثانیه</option>
-							<option value="2000">۲ ثانیه</option>
-							<option value="5000">۵ ثانیه</option>
-							<option value="10000">۱۰ ثانیه</option>
-							<option value="30000" selected>۳۰ ثانیه (پیش‌فرض)</option>
-							<option value="60000">۱ دقیقه</option>
-							<option value="300000">۵ دقیقه</option>
-							<option value="600000">۱۰ دقیقه</option>
-						</select>
-						<div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-500 dark:text-zinc-400">
-							<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-						</div>
-					</div>
+			<div class="bw-settings-layout">
+				<div class="bw-settings-nav" role="tablist" aria-label="بخش‌های تنظیمات" onkeydown="bwSettingsTabKey(event)">
+					<button type="button" id="settings-tab-general" class="bw-settings-tab active" role="tab" aria-selected="true" aria-controls="settings-panel-general" data-settings-tab="general" onclick="bwSettingsTab('general')">عمومی و ظاهر</button>
+					<button type="button" id="settings-tab-xui" class="bw-settings-tab" role="tab" aria-selected="false" aria-controls="settings-panel-xui" data-settings-tab="xui" tabindex="-1" onclick="bwSettingsTab('xui')">ثنایی و همگام‌سازی <span id="settings-tab-badge-xui" class="bw-settings-tab-badge" aria-label="تغییرات ذخیره‌نشده ثنایی">!</span></button>
+					<button type="button" id="settings-tab-security" class="bw-settings-tab" role="tab" aria-selected="false" aria-controls="settings-panel-security" data-settings-tab="security" tabindex="-1" onclick="bwSettingsTab('security')">امنیت و پشتیبان <span id="settings-tab-badge-security" class="bw-settings-tab-badge" aria-label="رمز واردشده ذخیره‌نشده">!</span></button>
+					<button type="button" id="settings-tab-system" class="bw-settings-tab" role="tab" aria-selected="false" aria-controls="settings-panel-system" data-settings-tab="system" tabindex="-1" onclick="bwSettingsTab('system')">سیستم و ابزارها</button>
 				</div>
-				<div class="pt-4 border-t-2 border-gray-300 dark:border-zinc-700 flex items-center justify-between">
-					<div class="flex items-center gap-2">
-						<span class="text-sm font-bold text-gray-800 dark:text-zinc-200 flex items-center gap-1.5">
-							<svg class="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-							آپدیت خودکار پـنـل
-						</span>
-					</div>
-					<label class="relative inline-flex items-center cursor-pointer select-none">
-						<input type="checkbox" id="auto-update-toggle" onchange="handleAutoUpdateToggle(this)" class="sr-only peer">
-						<div class="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-black peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-green-600"></div>
-					</label>
-				</div>
-				<div class="pt-4 border-t-2 border-gray-300 dark:border-zinc-700 flex items-center justify-between">
-					<div class="flex items-center gap-2">
-						<span class="text-sm font-bold text-gray-800 dark:text-zinc-200 flex items-center gap-1.5">
-							<svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
-							پس زمینه متحرک و افکت موس
-						</span>
-					</div>
-					<label class="relative inline-flex items-center cursor-pointer select-none">
-						<input type="checkbox" id="gfx-toggle" onchange="toggleGfx(this.checked)" class="sr-only peer">
-						<div class="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-black peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-black"></div>
-					</label>
-				</div>
-				<div class="pt-4 border-t-2 border-gray-300 dark:border-zinc-700">
-					<button type="button" onclick="openPlacementModal()" class="w-full py-2.5 bg-transparent border-2 border-zinc-500 text-zinc-600 hover:bg-zinc-50 dark:border-zinc-500/80 dark:text-zinc-400 dark:hover:bg-zinc-900/20 font-bold rounded-md text-sm transition-all shadow-sm flex items-center justify-center gap-2">
-						تغییر ریجن پنل 🌐
-					</button>
-				</div>
-				<div class="pt-4 border-t-2 border-gray-300 dark:border-zinc-700">
-					<h4 class="text-sm font-bold mb-3 text-gray-800 dark:text-zinc-200">🔒 تغییر رمز عبور مدیریت</h4>
-					<div class="space-y-3">
-						<div>
-							<label class="block text-[11px] text-gray-500 dark:text-gray-400 font-medium mb-1">رمز عبور فعلی</label>
-							<input type="password" id="change-pwd-current" class="w-full px-3 py-2 bg-white dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md focus:outline-none focus:ring-2 focus:ring-zinc-500 text-xs font-mono text-center">
-						</div>
-						<div>
-							<label class="block text-[11px] text-gray-500 dark:text-gray-400 font-medium mb-1">رمز عبور جدید</label>
-							<input type="password" id="change-pwd-new" class="w-full px-3 py-2 bg-white dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md focus:outline-none focus:ring-2 focus:ring-zinc-500 text-xs font-mono text-center">
-						</div>
-						<button type="button" onclick="changeAdminPassword()" id="change-pwd-btn" class="w-full py-2 bg-transparent border-2 border-green-600 text-green-700 hover:bg-green-900/20 hover:text-green-800 dark:border-green-500 dark:text-green-500 dark:hover:bg-green-900/40 dark:hover:text-green-400 font-semibold rounded-md text-xs transition-all shadow-sm">تغییر رمز عبور</button>
-					</div>
-				</div>
-									<div class="pt-4 border-t-2 border-gray-300 dark:border-zinc-700">
-						<div class="flex items-center justify-between gap-2 mb-1">
-							<h4 class="text-xs font-black text-gray-800 dark:text-zinc-200 flex items-center gap-2"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg>پنل ثنایی (3x-ui)</h4>
-							<span id="xui-conn-capsule" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400">تنظیم نشده</span>
-						</div>
-						<p class="text-[11px] text-gray-500 dark:text-zinc-400 mb-3">اتصال به پنل ثنایی برای وصل‌کردن کلاینت‌های آن به کاربران و اشتراک حجم.</p>
-						<div class="space-y-3">
-							<div class="rounded-xl border border-gray-200 dark:border-zinc-800 p-3 space-y-2">
-								<p class="flex items-center gap-2 text-[11px] font-black text-gray-800 dark:text-zinc-100"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01M5.636 18.364a9 9 0 010-12.728M18.364 5.636a9 9 0 010 12.728"></path></svg>اتصال</p>
-								<label class="block text-[11px] font-bold text-gray-700 dark:text-zinc-300">آدرس پنل</label>
-								<input type="url" id="xui-panel-url" dir="ltr" placeholder="https://panel.example.com:2053/webBasePath" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
-								<label class="block text-[11px] font-bold text-gray-700 dark:text-zinc-300">آدرس اشتراک</label>
-								<input type="url" id="xui-sub-url" dir="ltr" placeholder="https://panel.example.com:2096/sub" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
-								<label class="block text-[11px] font-bold text-gray-700 dark:text-zinc-300">توکن API</label>
-								<input type="text" id="xui-api-token" dir="ltr" placeholder="API Token (نسخه‌های جدید)" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
-								<div class="grid grid-cols-2 gap-2">
-									<input type="text" id="xui-username" dir="ltr" placeholder="نام کاربری پنل (نسخه‌های قدیمی)" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
-									<input type="password" id="xui-password" dir="ltr" placeholder="رمز پنل" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
-								</div>
-								<div class="flex gap-2">
-									<button type="button" id="xui-save-btn" onclick="saveXuiSettings()" class="flex-1 py-2.5 bg-transparent border-2 border-green-600 text-green-600 dark:text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20 font-bold rounded-xl text-xs">ذخیره تنظیمات ثنایی</button>
-									<button type="button" id="xui-test-btn" onclick="testXuiConnection()" class="flex-1 py-2.5 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 font-bold rounded-xl text-xs">تست اتصال</button>
-								</div>
-								<p id="xui-settings-status" class="text-[11px] text-gray-500 dark:text-zinc-400"></p>
+				<div class="bw-settings-body">
+					<div id="settings-panel-general" class="bw-settings-panel active" role="tabpanel" aria-labelledby="settings-tab-general">
+						<div class="bw-settings-section">
+							<h4 class="bw-settings-section-title">ظاهر و رفتار پنل</h4>
+							<div class="bw-settings-row">
+								<div class="bw-settings-row-main"><div class="bw-settings-row-label">تم روشن / تیره <span class="bw-settings-immediate">فوری</span></div><div class="bw-settings-row-meta">روی پنل/سرور و این مرورگر ذخیره می‌شود.</div></div>
+								<div class="bw-settings-segment" role="group" aria-label="تم پنل"><button type="button" id="settings-theme-light" aria-pressed="false" onclick="bwSettingsSetTheme('light')">روشن</button><button type="button" id="settings-theme-dark" aria-pressed="false" onclick="bwSettingsSetTheme('dark')">تیره</button></div>
 							</div>
-							<div class="rounded-xl border border-gray-200 dark:border-zinc-800 p-3 space-y-2">
-								<p class="flex items-center gap-2 text-[11px] font-black text-gray-800 dark:text-zinc-100"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>رفتار همگام‌سازی</p>
-								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300 cursor-pointer"><span>ساخت خودکار کاربر لوکال برای هر کلاینت ثنایی</span><input type="checkbox" id="xui-auto-provision" class="w-4 h-4 cursor-pointer" style="accent-color:#16a34a"></label>
-								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300 cursor-pointer"><span>افزودن خودکار اکسترنال ساب به کلاینت ثنایی</span><input type="checkbox" id="xui-external-sub" class="w-4 h-4 cursor-pointer" style="accent-color:#16a34a"></label>
-								<p class="text-[11px] text-gray-500 dark:text-zinc-400">همگام‌سازی خودکار فقط وقتی کلاینت جدیدی به ثنایی اضافه شود انجام می‌شود؛ کلاینت‌های موجود فقط با همگام‌سازی دستی تکی یا کلی به‌روز می‌شوند.</p>
-								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300"><span>تعداد کشورها (پروکسی؛ پیش‌فرض ۱۲ کشور منتخب، ۱- = همه کشورها)</span><input type="number" id="xui-countries-count" min="-1" max="200" value="0" class="w-16 p-1.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-lg text-xs text-center text-gray-900 dark:text-zinc-100"></label>
-								<label class="block text-[11px] font-bold text-gray-700 dark:text-zinc-300" for="xui-clean-ips">لیست آی‌پی تمیز خودت (هر خط یک آی‌پی یا دامنه)</label>
-								<textarea id="xui-clean-ips" dir="ltr" rows="4" placeholder="1.0.0.168&#10;cdn.example.net" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs font-mono text-gray-900 dark:text-zinc-100"></textarea>
-								<button type="button" id="xui-clean-ips-apply-btn" onclick="applyCleanIpsToLinked()" class="w-full py-2.5 bg-black text-white dark:bg-white dark:text-black font-bold rounded-xl text-xs">اعمال روی کلاینت‌های متصل به ثنایی</button>
-								<p id="xui-clean-ips-status" class="text-[11px] text-gray-500 dark:text-zinc-400"></p>
+							<div class="bw-settings-row">
+								<div class="bw-settings-row-main"><label class="bw-settings-row-label" for="settings-grayscale-toggle">حالت سیاه‌وسفید <span class="bw-settings-immediate">فوری</span></label><div class="bw-settings-row-meta">فقط در این مرورگر ذخیره می‌شود.</div></div>
+								<span class="bw-settings-switch"><input type="checkbox" id="settings-grayscale-toggle" role="switch" aria-label="حالت سیاه‌وسفید" onchange="bwSettingsSetGrayscale(this.checked)"><span class="bw-settings-switch-track" aria-hidden="true"></span></span>
 							</div>
-							<div class="rounded-xl border border-gray-200 dark:border-zinc-800 p-3 space-y-2">
-								<p class="flex items-center gap-2 text-[11px] font-black text-gray-800 dark:text-zinc-100"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>وضعیت</p>
-								<div class="grid grid-cols-2 gap-2 text-center">
-									<div class="rounded-lg bg-gray-50 dark:bg-zinc-900 p-2"><p id="xui-mirror-count" class="text-sm font-black text-gray-900 dark:text-zinc-100">0</p><p class="text-[10px] text-gray-500 dark:text-zinc-400">آینه لوکال</p></div>
-									<div class="rounded-lg bg-gray-50 dark:bg-zinc-900 p-2"><p id="xui-pending-count" class="text-sm font-black text-gray-900 dark:text-zinc-100">0</p><p class="text-[10px] text-gray-500 dark:text-zinc-400">در صف همگام‌سازی</p></div>
-								</div>
-								<button type="button" id="xui-reconcile-btn" onclick="reconcileXuiNow()" class="w-full py-2.5 bg-black text-white dark:bg-white dark:text-black font-bold rounded-xl text-xs">همگام‌سازی همه</button>
-								<p id="xui-sync-status" class="text-[11px] text-gray-500 dark:text-zinc-400"></p>
-								<p id="xui-new-client-status" class="text-[11px] text-gray-500 dark:text-zinc-400"></p>
+							<div class="bw-settings-row">
+								<div class="bw-settings-row-main"><label class="bw-settings-row-label" for="refresh-rate-select">نرخ رفرش خودکار پنل <span class="bw-settings-immediate">فوری</span></label><div class="bw-settings-row-meta">فقط در این مرورگر ذخیره می‌شود.</div></div>
+								<div class="bw-settings-field" style="min-width:min(12rem,100%)"><select id="refresh-rate-select" onchange="changeRefreshRate(this.value)"><option value="1000">۱ ثانیه</option><option value="2000">۲ ثانیه</option><option value="5000">۵ ثانیه</option><option value="10000">۱۰ ثانیه</option><option value="30000" selected>۳۰ ثانیه (پیش‌فرض)</option><option value="60000">۱ دقیقه</option><option value="300000">۵ دقیقه</option><option value="600000">۱۰ دقیقه</option></select></div>
 							</div>
-							<details id="xui-log-details" class="rounded-xl border border-gray-200 dark:border-zinc-800 p-3 space-y-2">
-								<summary class="flex items-center gap-2 text-[11px] font-black text-gray-800 dark:text-zinc-100 cursor-pointer"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>لاگ همگام‌سازی</summary>
-								<div id="xui-sync-log" class="space-y-1 max-h-32 overflow-y-auto pt-2"></div>
-							</details>
+							<div class="bw-settings-row">
+								<div class="bw-settings-row-main"><label class="bw-settings-row-label" for="gfx-toggle">پس‌زمینه متحرک و افکت موس <span class="bw-settings-immediate">فوری</span></label><div class="bw-settings-row-meta">روی پنل/سرور و این مرورگر ذخیره می‌شود و صفحه یک بار رفرش می‌شود.</div></div>
+								<span class="bw-settings-switch"><input type="checkbox" id="gfx-toggle" role="switch" aria-label="پس‌زمینه متحرک و افکت موس" onchange="toggleGfx(this.checked)"><span class="bw-settings-switch-track" aria-hidden="true"></span></span>
+							</div>
+							<p id="settings-general-status" class="bw-settings-status" role="status" aria-live="polite"></p>
 						</div>
+						<div class="bw-settings-section">
+							<h4 class="bw-settings-section-title">ترجیحات این مرورگر</h4>
+							<p class="bw-settings-note">فقط وضعیت لیست‌ها، نرخ رفرش و حالت سیاه‌وسفید این مرورگر پاک می‌شود؛ کاربرها، رازها و تنظیمات سرور دست نمی‌خورند.</p>
+							<div class="bw-settings-actions"><button type="button" id="settings-reset-browser-btn" class="bw-settings-btn" onclick="bwSettingsResetBrowserPrefs()">بازنشانی ترجیحات این مرورگر</button></div>
+							<p id="settings-browser-prefs-status" class="bw-settings-status" role="status" aria-live="polite"></p>
 						</div>
-<div class="pt-4 border-t-2 border-gray-300 dark:border-zinc-700">
-					<h4 class="text-sm font-bold mb-3 text-gray-800 dark:text-zinc-200">💾 پشتیبان‌گیری و بازیابی کاربران</h4>
-					<div class="grid grid-cols-2 gap-2.5">
-						<button type="button" onclick="exportUsersBackup()" class="py-2.5 bg-transparent border-2 border-green-500 text-green-600 hover:bg-green-50 dark:text-green-400 dark:border-green-500/60 dark:hover:bg-green-500/10 rounded-md text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm">
-							<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg> پشتیبان گیری
-						</button>
-						<button type="button" onclick="triggerImportBackup()" class="py-2.5 bg-transparent border-2 border-zinc-500 text-zinc-600 hover:bg-zinc-50 dark:text-zinc-400 dark:border-zinc-500/60 dark:hover:bg-black/10 rounded-md text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm">
-							<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg> بازیابی
-						</button>
 					</div>
-					<input type="file" id="backup-file-input" onchange="importUsersBackup(event)" accept=".json" class="hidden">
+
+					<div id="settings-panel-xui" class="bw-settings-panel" role="tabpanel" aria-labelledby="settings-tab-xui">
+						<div id="settings-xui-loading" class="bw-settings-loading" role="status"><span class="bw-settings-spinner" aria-hidden="true"></span>در حال دریافت وضعیت ثنایی…</div>
+						<div id="settings-xui-error" class="bw-settings-banner" role="alert"><span id="settings-xui-error-text"></span><button type="button" class="bw-settings-btn" onclick="loadXuiSettings(true)">تلاش دوباره</button></div>
+						<div class="bw-settings-section">
+							<h4 class="bw-settings-section-title">وضعیت ثنایی و همگام‌سازی</h4>
+							<div class="bw-settings-metrics">
+								<div class="bw-settings-metric"><div id="xui-mirror-count" class="bw-settings-metric-value">0</div><div class="bw-settings-metric-label">آینه لوکال</div></div>
+								<div class="bw-settings-metric"><div id="xui-pending-count" class="bw-settings-metric-value">0</div><div class="bw-settings-metric-label">در صف همگام‌سازی</div></div>
+								<div class="bw-settings-metric"><div id="settings-xui-last-sync" class="bw-settings-metric-value">—</div><div class="bw-settings-metric-label">آخرین همگام‌سازی</div></div>
+								<div class="bw-settings-metric"><div id="settings-xui-last-usage" class="bw-settings-metric-value">—</div><div class="bw-settings-metric-label">آخرین چک مصرف</div></div>
+								<div class="bw-settings-metric"><div id="settings-xui-last-new" class="bw-settings-metric-value">—</div><div class="bw-settings-metric-label">آخرین چک کلاینت جدید</div></div>
+								<div class="bw-settings-metric"><div id="settings-xui-cron" class="bw-settings-metric-value">—</div><div class="bw-settings-metric-label">سلامت کرون</div></div>
+								<div class="bw-settings-metric"><div id="settings-xui-last-error" class="bw-settings-metric-value">—</div><div class="bw-settings-metric-label">خطای اخیر</div></div>
+								<div class="bw-settings-metric"><div class="bw-settings-metric-value"><span id="xui-conn-capsule" class="bw-settings-badge is-bad">تنظیم نشده</span></div><div class="bw-settings-metric-label">اتصال ثنایی</div></div>
+							</div>
+							<p id="xui-sync-status" class="bw-settings-status" role="status" aria-live="polite"></p>
+							<p id="xui-new-client-status" class="bw-settings-status"></p>
+							<div class="bw-settings-actions">
+								<button type="button" id="xui-reconcile-btn" class="bw-settings-btn bw-settings-btn-primary" onclick="reconcileXuiNow()">همگام‌سازی همه</button>
+								<button type="button" id="settings-external-sync-btn" class="bw-settings-btn" onclick="syncExternalLinksNow()">همگام‌سازی لینک‌های ساب</button>
+								<button type="button" id="settings-open-xui-btn" class="bw-settings-btn" onclick="bwSettingsOpenXuiPanel()">بازکردن پنل ثنایی</button>
+							</div>
+							<p id="settings-open-xui-warning" class="bw-settings-status"></p>
+						</div>
+						<div class="bw-settings-section">
+							<h4 class="bw-settings-section-title">اتصال ثنایی</h4>
+							<p class="bw-settings-note">مقادیر این فرم تا زدن «ذخیره تنظیمات ثنایی» ذخیره نمی‌شوند. راز ذخیره‌شده هرگز نمایش داده نمی‌شود؛ خالی‌گذاشتن یعنی همان راز ذخیره‌شده می‌ماند.</p>
+							<div class="bw-settings-grid">
+								<div class="bw-settings-field"><label for="xui-panel-url">آدرس پنل ثنایی</label><input type="url" id="xui-panel-url" dir="ltr" placeholder="https://panel.example.com:2053/webBasePath" aria-describedby="xui-panel-url-error"><span id="xui-panel-url-error" class="bw-settings-error" role="alert"></span></div>
+								<div class="bw-settings-field"><label for="xui-sub-url">آدرس اشتراک ثنایی</label><input type="url" id="xui-sub-url" dir="ltr" placeholder="https://panel.example.com:2096/sub" aria-describedby="xui-sub-url-error"><span id="xui-sub-url-error" class="bw-settings-error" role="alert"></span></div>
+								<div class="bw-settings-field"><label for="xui-api-token">توکن API ثنایی</label><div class="bw-settings-secret-row"><input type="password" id="xui-api-token" dir="ltr" autocomplete="off" placeholder="API Token (نسخه‌های جدید)" aria-describedby="settings-token-stored xui-api-token-error"><button type="button" class="bw-settings-btn" data-secret-toggle="xui-api-token" aria-label="نمایش یا پنهان‌کردن توکن API" aria-pressed="false" onclick="bwSettingsToggleSecret('xui-api-token',this)">نمایش</button></div><span id="settings-token-stored" class="bw-settings-row-meta">توکن ذخیره‌شده: نامشخص</span><span id="xui-api-token-error" class="bw-settings-error" role="alert"></span><div class="bw-settings-actions"><button type="button" id="settings-clear-token-btn" class="bw-settings-btn bw-settings-btn-danger" onclick="bwSettingsPendingClear('token',true)">حذف توکن ذخیره‌شده</button><button type="button" id="settings-undo-clear-token-btn" class="bw-settings-btn" hidden onclick="bwSettingsPendingClear('token',false)">لغو حذف توکن</button></div><p id="settings-clear-token-note" class="bw-settings-status"></p></div>
+								<div class="bw-settings-field"><label for="xui-username">نام کاربری پنل ثنایی</label><input type="text" id="xui-username" dir="ltr" autocomplete="off" placeholder="نام کاربری پنل (نسخه‌های قدیمی)"></div>
+								<div class="bw-settings-field"><label for="xui-password">رمز پنل ثنایی</label><div class="bw-settings-secret-row"><input type="password" id="xui-password" dir="ltr" autocomplete="off" placeholder="رمز پنل" aria-describedby="settings-password-stored xui-password-error"><button type="button" class="bw-settings-btn" data-secret-toggle="xui-password" aria-label="نمایش یا پنهان‌کردن رمز ثنایی" aria-pressed="false" onclick="bwSettingsToggleSecret('xui-password',this)">نمایش</button></div><span id="settings-password-stored" class="bw-settings-row-meta">رمز ذخیره‌شده: نامشخص</span><span id="xui-password-error" class="bw-settings-error" role="alert"></span><div class="bw-settings-actions"><button type="button" id="settings-clear-password-btn" class="bw-settings-btn bw-settings-btn-danger" onclick="bwSettingsPendingClear('password',true)">حذف رمز ذخیره‌شده</button><button type="button" id="settings-undo-clear-password-btn" class="bw-settings-btn" hidden onclick="bwSettingsPendingClear('password',false)">لغو حذف رمز</button></div><p id="settings-clear-password-note" class="bw-settings-status"></p></div>
+							</div>
+							<div class="bw-settings-actions"><button type="button" id="xui-test-btn" class="bw-settings-btn" onclick="testXuiConnection()">تست اتصال با مقادیر همین فرم</button></div>
+							<p id="xui-settings-status" class="bw-settings-status" role="status" aria-live="polite"></p>
+						</div>
+						<div class="bw-settings-section">
+							<h4 class="bw-settings-section-title">رفتار همگام‌سازی و آی‌پی تمیز</h4>
+							<div class="bw-settings-row"><div class="bw-settings-row-main"><label class="bw-settings-row-label" for="xui-auto-provision">ساخت خودکار کاربر لوکال برای هر کلاینت ثنایی</label><div class="bw-settings-row-meta">با ذخیره فرم ثنایی اعمال می‌شود.</div></div><span class="bw-settings-switch"><input type="checkbox" id="xui-auto-provision" role="switch" checked aria-label="ساخت خودکار کاربر لوکال برای هر کلاینت ثنایی"><span class="bw-settings-switch-track" aria-hidden="true"></span></span></div>
+							<div class="bw-settings-row"><div class="bw-settings-row-main"><label class="bw-settings-row-label" for="xui-external-sub">افزودن خودکار اکسترنال ساب به کلاینت ثنایی</label><div class="bw-settings-row-meta">با ذخیره فرم ثنایی اعمال می‌شود؛ فقط لینک اکسترنال خودمان با خواندن و تأیید دوباره تغییر می‌کند.</div></div><span class="bw-settings-switch"><input type="checkbox" id="xui-external-sub" role="switch" checked aria-label="افزودن خودکار اکسترنال ساب به کلاینت ثنایی"><span class="bw-settings-switch-track" aria-hidden="true"></span></span></div>
+							<p class="bw-settings-note">همگام‌سازی خودکار فقط وقتی کلاینت جدیدی به ثنایی اضافه شود انجام می‌شود؛ چک مصرف هر ۱ دقیقه جداست.</p>
+							<div class="bw-settings-field"><label for="settings-countries-mode">کشورهای پروکسی آینه‌ها</label><select id="settings-countries-mode" onchange="bwSettingsCountriesMode(this.value)"><option value="curated">۱۲ کشور منتخب (TR, AZ, DE, NL, GB, FR, FI, SE, RO, SG, JP, CA)</option><option value="custom">تعداد دلخواه</option><option value="all">همه کشورها</option></select></div>
+							<div class="bw-settings-field" id="settings-countries-custom-wrap" hidden><label for="xui-countries-count">تعداد دلخواه کشورها</label><input type="number" id="xui-countries-count" min="1" max="200" value="0" aria-describedby="xui-countries-count-error"><span id="xui-countries-count-error" class="bw-settings-error" role="alert"></span></div>
+							<div class="bw-settings-field"><label for="xui-clean-ips">لیست آی‌پی تمیز خودت (هر خط یک آی‌پی یا دامنه)</label><textarea id="xui-clean-ips" dir="ltr" rows="4" placeholder="1.0.0.168&#10;cdn.example.net" aria-describedby="settings-clean-ips-count xui-clean-ips-error"></textarea><span id="settings-clean-ips-count" class="bw-settings-row-meta">۰ خط</span><span id="xui-clean-ips-error" class="bw-settings-error" role="alert"></span></div>
+							<div><div class="bw-settings-row-label">گزینه‌های پیشنهادی آی‌پی تمیز</div><div id="settings-clean-ip-options" class="bw-settings-chips" style="margin-top:.45rem"><span class="bw-settings-note">بعد از دریافت وضعیت ثنایی نمایش داده می‌شوند.</span></div></div>
+							<p class="bw-settings-note">دکمه اعمال، فقط همین لیست آی‌پی تمیز را ذخیره و روی کاربران لوکال متصل به ثنایی اعمال می‌کند و بقیه تغییرات ذخیره‌نشده فرم را شامل نمی‌شود.</p>
+							<div class="bw-settings-actions"><button type="button" id="xui-clean-ips-apply-btn" class="bw-settings-btn bw-settings-btn-primary" onclick="applyCleanIpsToLinked()">اعمال فقط لیست آی‌پی تمیز روی کلاینت‌های متصل</button></div>
+							<p id="xui-clean-ips-status" class="bw-settings-status" role="status" aria-live="polite"></p>
+						</div>
+						<div class="bw-settings-section" id="xui-log-details">
+							<h4 class="bw-settings-section-title">لاگ همگام‌سازی</h4>
+							<div class="bw-settings-grid">
+								<div class="bw-settings-field"><label for="settings-log-filter">فیلتر سطح لاگ</label><select id="settings-log-filter" onchange="bwSettingsLogFilter(this.value)"><option value="all">همه</option><option value="info">اطلاع</option><option value="warn">هشدار</option><option value="error">خطا</option></select></div>
+								<div class="bw-settings-actions" style="align-self:end"><button type="button" id="settings-log-refresh-btn" class="bw-settings-btn" onclick="loadXuiSettings(true)">رفرش لاگ</button><button type="button" id="settings-log-copy-btn" class="bw-settings-btn" onclick="bwSettingsCopyLog()">کپی گزارش لاگ</button></div>
+							</div>
+							<div id="xui-sync-log" class="bw-settings-log"></div>
+							<p id="settings-log-status" class="bw-settings-status" role="status" aria-live="polite"></p>
+						</div>
+					</div>
+
+					<div id="settings-panel-security" class="bw-settings-panel" role="tabpanel" aria-labelledby="settings-tab-security">
+						<div class="bw-settings-section">
+							<h4 class="bw-settings-section-title">تغییر رمز عبور مدیریت</h4>
+							<p class="bw-settings-note">بعد از تغییر رمز، همه سشن‌های دیگر باطل می‌شوند و برای همین مرورگر سشن تازه ساخته می‌شود.</p>
+							<div class="bw-settings-grid">
+								<div class="bw-settings-field"><label for="change-pwd-current">رمز عبور فعلی</label><div class="bw-settings-secret-row"><input type="password" id="change-pwd-current" autocomplete="current-password" aria-describedby="change-pwd-current-error"><button type="button" class="bw-settings-btn" data-secret-toggle="change-pwd-current" aria-label="نمایش یا پنهان‌کردن رمز فعلی" aria-pressed="false" onclick="bwSettingsToggleSecret('change-pwd-current',this)">نمایش</button></div><span id="change-pwd-current-error" class="bw-settings-error" role="alert"></span></div>
+								<div class="bw-settings-field"><label for="change-pwd-new">رمز عبور جدید (حداقل ۸ کاراکتر)</label><div class="bw-settings-secret-row"><input type="password" id="change-pwd-new" autocomplete="new-password" aria-describedby="change-pwd-new-error"><button type="button" class="bw-settings-btn" data-secret-toggle="change-pwd-new" aria-label="نمایش یا پنهان‌کردن رمز جدید" aria-pressed="false" onclick="bwSettingsToggleSecret('change-pwd-new',this)">نمایش</button></div><span id="change-pwd-new-error" class="bw-settings-error" role="alert"></span></div>
+								<div class="bw-settings-field"><label for="change-pwd-repeat">تکرار رمز عبور جدید</label><div class="bw-settings-secret-row"><input type="password" id="change-pwd-repeat" autocomplete="new-password" aria-describedby="change-pwd-repeat-error"><button type="button" class="bw-settings-btn" data-secret-toggle="change-pwd-repeat" aria-label="نمایش یا پنهان‌کردن تکرار رمز جدید" aria-pressed="false" onclick="bwSettingsToggleSecret('change-pwd-repeat',this)">نمایش</button></div><span id="change-pwd-repeat-error" class="bw-settings-error" role="alert"></span></div>
+							</div>
+							<div class="bw-settings-actions"><button type="button" id="change-pwd-btn" class="bw-settings-btn bw-settings-btn-primary" onclick="changeAdminPassword()">تغییر رمز عبور</button></div>
+							<p id="settings-password-status" class="bw-settings-status" role="status" aria-live="polite"></p>
+						</div>
+						<div class="bw-settings-section">
+							<h4 class="bw-settings-section-title">پشتیبان‌گیری</h4>
+							<p class="bw-settings-note">رمز پنل، توکن کلودفلر، توکن و رمز ثنایی و سکرت پروکسی تلگرام داخل فایل پشتیبان نیستند.</p>
+							<div class="bw-settings-actions"><button type="button" id="settings-backup-btn" class="bw-settings-btn bw-settings-btn-primary" onclick="exportUsersBackup()">ساخت و دانلود پشتیبان</button></div>
+							<p id="settings-backup-status" class="bw-settings-status" role="status" aria-live="polite"></p>
+						</div>
+						<div class="bw-settings-section">
+							<h4 class="bw-settings-section-title">بازیابی پشتیبان</h4>
+							<div id="settings-restore-drop" class="bw-settings-drop" tabindex="0" role="button" aria-label="انتخاب یا رهاکردن فایل پشتیبان" onclick="triggerImportBackup()" onkeydown="bwSettingsRestoreDropKey(event)" ondragover="bwSettingsRestoreDrag(event,true)" ondragleave="bwSettingsRestoreDrag(event,false)" ondrop="bwSettingsRestoreDrop(event)">فایل JSON پشتیبان را اینجا رها کنید یا برای انتخاب کلیک کنید.</div>
+							<input type="file" id="backup-file-input" onchange="importUsersBackup(event)" accept=".json,application/json" class="hidden" aria-label="فایل پشتیبان">
+							<div id="settings-restore-preview" hidden>
+								<div class="bw-settings-metrics">
+									<div class="bw-settings-metric"><div id="settings-restore-version" class="bw-settings-metric-value">—</div><div class="bw-settings-metric-label">نسخه فایل</div></div>
+									<div class="bw-settings-metric"><div id="settings-restore-date" class="bw-settings-metric-value">—</div><div class="bw-settings-metric-label">تاریخ ساخت</div></div>
+									<div class="bw-settings-metric"><div id="settings-restore-users" class="bw-settings-metric-value">0</div><div class="bw-settings-metric-label">کاربر</div></div>
+									<div class="bw-settings-metric"><div id="settings-restore-links" class="bw-settings-metric-value">0</div><div class="bw-settings-metric-label">لینک ثنایی</div></div>
+									<div class="bw-settings-metric"><div id="settings-restore-settings-count" class="bw-settings-metric-value">0</div><div class="bw-settings-metric-label">تنظیم غیرمحرمانه</div></div>
+									<div class="bw-settings-metric"><div id="settings-restore-checksum" class="bw-settings-metric-value">—</div><div class="bw-settings-metric-label">چک‌سام</div></div>
+								</div>
+								<label class="bw-settings-check" for="settings-restore-overwrite"><input type="checkbox" id="settings-restore-overwrite"><span>کاربران و لینک‌های تکراری با داده فایل بازنویسی شوند؛ بدون این گزینه فقط موارد جدید اضافه می‌شوند.</span></label>
+								<label class="bw-settings-check" for="settings-restore-settings"><input type="checkbox" id="settings-restore-settings"><span>تنظیمات غیرمحرمانه داخل فایل هم بازگردانی شوند.</span></label>
+								<div class="bw-settings-actions"><button type="button" id="settings-restore-btn" class="bw-settings-btn bw-settings-btn-primary" onclick="bwSettingsRunRestore()">شروع بازیابی</button><button type="button" id="settings-restore-cancel-btn" class="bw-settings-btn" onclick="bwSettingsClearRestore()">لغو انتخاب فایل</button></div>
+							</div>
+							<p id="settings-restore-status" class="bw-settings-status" role="status" aria-live="polite"></p>
+							<div id="settings-restore-report" class="bw-settings-log"></div>
+						</div>
+						<div class="bw-settings-section">
+							<h4 class="bw-settings-section-title">نشست فعلی</h4>
+							<div class="bw-settings-actions"><button type="button" id="settings-logout-btn" class="bw-settings-btn bw-settings-btn-danger" onclick="logoutAdmin()">خروج از پنل</button></div>
+						</div>
+					</div>
+
+					<div id="settings-panel-system" class="bw-settings-panel" role="tabpanel" aria-labelledby="settings-tab-system">
+						<div id="settings-system-loading" class="bw-settings-loading" role="status"><span class="bw-settings-spinner" aria-hidden="true"></span>در حال دریافت وضعیت سیستم…</div>
+						<div id="settings-system-error" class="bw-settings-banner" role="alert"><span id="settings-system-error-text"></span><button type="button" class="bw-settings-btn" onclick="bwSettingsLoadSystem(true)">تلاش دوباره</button></div>
+						<div class="bw-settings-section">
+							<h4 class="bw-settings-section-title">نسخه و آپدیت</h4>
+							<div class="bw-settings-metrics">
+								<div class="bw-settings-metric"><div id="settings-current-version" class="bw-settings-metric-value" dir="ltr">v${BLUE_WORKER_VERSION}</div><div class="bw-settings-metric-label">نسخه فعلی</div></div>
+								<div class="bw-settings-metric"><div id="settings-token-status" class="bw-settings-metric-value">در حال بررسی</div><div class="bw-settings-metric-label">توکن کلودفلر</div></div>
+								<div class="bw-settings-metric"><div id="settings-region-status" class="bw-settings-metric-value">در حال بررسی</div><div class="bw-settings-metric-label">ریجن فعلی پنل</div></div>
+								<div class="bw-settings-metric"><div id="settings-auto-update-status" class="bw-settings-metric-value">در حال بررسی</div><div class="bw-settings-metric-label">آپدیت خودکار</div></div>
+							</div>
+							<div class="bw-settings-row"><div class="bw-settings-row-main"><label class="bw-settings-row-label" for="auto-update-toggle">آپدیت خودکار پنل <span class="bw-settings-immediate">فوری</span></label><div class="bw-settings-row-meta">روی پنل/سرور ذخیره می‌شود؛ بدون توکن کلودفلر فعال نمی‌شود.</div></div><span class="bw-settings-switch"><input type="checkbox" id="auto-update-toggle" role="switch" aria-label="آپدیت خودکار پنل" onchange="handleAutoUpdateToggle(this)"><span class="bw-settings-switch-track" aria-hidden="true"></span></span></div>
+							<div class="bw-settings-actions">
+								<button type="button" id="settings-update-check-btn" class="bw-settings-btn" onclick="checkForUpdates(true)">بررسی دستی آپدیت و تغییرات</button>
+								<button type="button" id="settings-update-apply-btn" class="bw-settings-btn" onclick="applyUpdate()">اعمال دستی آپدیت</button>
+								<button type="button" id="settings-changelog-btn" class="bw-settings-btn" onclick="bwSettingsShowChangelog()">مشاهده تغییرات نسخه‌ها</button>
+								<button type="button" id="settings-token-btn" class="bw-settings-btn" onclick="bwSettingsOpenToken()">ثبت یا تغییر توکن کلودفلر</button>
+								<button type="button" id="settings-region-btn" class="bw-settings-btn" onclick="openPlacementModal()">مشاهده و تغییر ریجن</button>
+							</div>
+							<p id="settings-system-status" class="bw-settings-status" role="status" aria-live="polite"></p>
+						</div>
+						<div class="bw-settings-section">
+							<h4 class="bw-settings-section-title">مصرف کلودفلر و D1</h4>
+							<div class="bw-settings-metrics">
+								<div class="bw-settings-metric"><div id="settings-usage-cf" class="bw-settings-metric-value">—</div><div class="bw-settings-metric-label">درخواست کلودفلر</div></div>
+								<div class="bw-settings-metric"><div id="settings-usage-cf-total" class="bw-settings-metric-value">—</div><div class="bw-settings-metric-label">مجموع درخواست</div></div>
+								<div class="bw-settings-metric"><div id="settings-usage-d1-writes" class="bw-settings-metric-value">—</div><div class="bw-settings-metric-label">نوشتن D1</div></div>
+								<div class="bw-settings-metric"><div id="settings-usage-d1-reads" class="bw-settings-metric-value">—</div><div class="bw-settings-metric-label">خواندن D1</div></div>
+							</div>
+							<p class="bw-settings-note">همین اعداد نوار بالای پنل‌اند و برای نمایش آن‌ها درخواست تازه‌ای ساخته نمی‌شود.</p>
+						</div>
+						<div class="bw-settings-section">
+							<h4 class="bw-settings-section-title">ابزارها</h4>
+							<div class="bw-settings-actions">
+								<button type="button" id="settings-tg-proxy-btn" class="bw-settings-btn" onclick="openTgProxyModal()">مدیریت پروکسی تلگرام</button>
+								<button type="button" id="settings-pwa-btn" class="bw-settings-btn" onclick="triggerPwaInstall()">نصب اپلیکیشن پنل</button>
+								<button type="button" id="settings-copy-panel-btn" class="bw-settings-btn" onclick="copyPanelAddress()">کپی آدرس پنل</button>
+							</div>
+						</div>
+						<div class="bw-settings-section">
+							<h4 class="bw-settings-section-title">منطقه خطر</h4>
+							<p class="bw-settings-note">ری‌استارت پنل کاربران را لحظه‌ای قطع می‌کند و قبل از اجرا تأیید می‌گیرد.</p>
+							<div class="bw-settings-actions"><button type="button" id="settings-restart-btn" class="bw-settings-btn bw-settings-btn-danger" onclick="restartCore()">ری‌استارت پنل</button></div>
+						</div>
+					</div>
 				</div>
-				<div class="pt-4 flex gap-3">
-					<button type="button" onclick="toggleSettingsModal(false)" class="flex-1 py-2 bg-transparent border-2 border-red-700 text-red-700 hover:bg-red-900/20 hover:text-red-800 dark:border-red-700 dark:text-red-500 dark:hover:bg-red-900/40 dark:hover:text-red-400 font-bold rounded-md text-sm transition shadow-sm">انصراف</button>
-					<button type="button" onclick="saveSettings()" id="save-settings-btn" class="flex-1 py-2 bg-transparent border-2 border-green-600 text-green-700 hover:bg-green-900/20 hover:text-green-800 dark:border-green-500 dark:text-green-500 dark:hover:bg-green-900/40 dark:hover:text-green-400 font-medium rounded-md text-sm transition">ذخیره تنظیمات</button>
-				</div>
+			</div>
+			<div id="settings-error-summary" class="bw-settings-summary" role="alert"></div>
+			<div class="bw-settings-footer">
+				<button type="button" id="settings-close-btn" class="bw-settings-btn" onclick="toggleSettingsModal(false)">بستن</button>
+				<button type="button" id="xui-save-btn" class="bw-settings-btn bw-settings-btn-primary" onclick="saveSettings()" disabled>ذخیره تنظیمات ثنایی</button>
 			</div>
 		</div>
 	</div>
-<div id="update-modal" class="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/60  opacity-0 pointer-events-none transition-all duration-300 ease-out">
+
+<div id="update-modal" class="bw-settings-child fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/60  opacity-0 pointer-events-none transition-all duration-300 ease-out">
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-2xl overflow-hidden p-6 text-center transition-all transform duration-300 opacity-0 scale-95 ease-out">
 		<div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-zinc-100 dark:bg-zinc-900/30 text-zinc-500 mb-4 shadow-inner">
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
@@ -13594,7 +13799,7 @@ const HTML_TEMPLATES = {
 		</button>
 	</div>
 </div>
-	<div id="token-modal" class="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-black/70 opacity-0 pointer-events-none transition-opacity duration-200 ease-out">
+	<div id="token-modal" class="bw-settings-child fixed inset-0 z-[130] flex items-center justify-center p-4 bg-black/70 opacity-0 pointer-events-none transition-opacity duration-200 ease-out">
 		<div id="token-modal-card" class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-2xl p-6 transform transition-all scale-95 opacity-0 duration-200">
 			<div class="flex justify-between items-center mb-6">
 				<div class="flex items-center gap-2">
@@ -13707,7 +13912,7 @@ ${COMMON_TOAST_HTML}
 		</button>
 	</div>
 </div>
-<div id="tg-proxy-modal" class="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 opacity-0 pointer-events-none transition-all duration-300 ease-out">
+<div id="tg-proxy-modal" class="bw-settings-child fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 opacity-0 pointer-events-none transition-all duration-300 ease-out">
 	<div class="w-full max-w-2xl sm:max-w-3xl bg-white dark:bg-amoled-card border border-zinc-500/50 rounded-2xl shadow-2xl p-5 sm:p-6 transform transition-all scale-95 opacity-0 duration-200 max-h-[90vh] overflow-y-auto">
 		<div class="flex justify-between items-center mb-4 pb-3 border-b border-gray-200 dark:border-amoled-border">
 			<div class="flex items-center gap-2.5">
@@ -13904,7 +14109,7 @@ ${COMMON_TOAST_HTML}
 		</div>
 	</div>
 </div>
-<div id="placement-modal" class="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 opacity-0 pointer-events-none transition-all duration-300 ease-out">
+<div id="placement-modal" class="bw-settings-child fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 opacity-0 pointer-events-none transition-all duration-300 ease-out">
 	<div class="w-full max-w-2xl bg-white dark:bg-amoled-card border border-zinc-500/50 rounded-2xl shadow-2xl p-6 transform transition-all scale-95 opacity-0 duration-200">
 		<div class="flex justify-between items-center mb-4">
 			<div class="flex items-center gap-2">
@@ -14300,12 +14505,298 @@ ${COMMON_TOAST_HTML}
 			document.getElementById('input-ech-value').value = results.join('\\n');
 			if (typeof showToast === 'function') { showToast('✅ ترکیب‌ها با موفقیت ساخته شدند (' + results.length + ' مورد)'); }
 		}
+
+		// ---- v1.30.0 settings popup state/helpers ----
+		window.bwSettingsState = window.bwSettingsState || { tab: 'general', xuiSeq: 0, systemSeq: 0, savedPanelUrl: '', hasToken: false, hasPassword: false, pendingClearToken: false, pendingClearPassword: false, cleanOptions: [], syncLog: [], logFilter: 'all', restoreBackup: null, restoreFileName: '', saving: false };
+		function bwSettingsEl(id) { return document.getElementById(id); }
+		function bwSettingsEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+		function bwSettingsSetText(id, text, kind) { const el = bwSettingsEl(id); if (!el) return; el.innerText = text || ''; el.className = 'bw-settings-status' + (kind === 'ok' ? ' is-ok' : kind === 'error' ? ' is-error' : ''); }
+		function bwSettingsBadge(id, text, kind) { const el = bwSettingsEl(id); if (!el) return; el.innerText = text; el.className = 'bw-settings-badge' + (kind ? ' is-' + kind : ''); }
+		function bwSettingsFieldError(id, message) {
+			const input = bwSettingsEl(id); const err = bwSettingsEl(id + '-error');
+			if (input && input.setAttribute) { if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid'); }
+			if (err) { err.innerText = message || ''; err.className = 'bw-settings-error' + (message ? ' show' : ''); }
+		}
+		function bwSettingsErrorSummary(errors) {
+			const box = bwSettingsEl('settings-error-summary'); if (!box) return;
+			if (!errors || !errors.length) { box.innerText = ''; box.className = 'bw-settings-summary'; return; }
+			box.innerText = 'خطا: ' + errors.map(function(e) { return e.message; }).join('؛ ');
+			box.className = 'bw-settings-summary show';
+		}
+		function bwSettingsPasswordDirty() { return ['change-pwd-current','change-pwd-new','change-pwd-repeat'].some(function(id) { const el = bwSettingsEl(id); return !!(el && el.value); }); }
+		function bwSettingsUpdateDirty() {
+			const xuiDirty = typeof isXuiSettingsDirty === 'function' && isXuiSettingsDirty();
+			const pwdDirty = bwSettingsPasswordDirty();
+			const badge = bwSettingsEl('settings-dirty-badge'); if (badge) badge.hidden = !(xuiDirty || pwdDirty);
+			const xb = bwSettingsEl('settings-tab-badge-xui'); if (xb) xb.className = 'bw-settings-tab-badge' + (xuiDirty ? ' show' : '');
+			const sb = bwSettingsEl('settings-tab-badge-security'); if (sb) sb.className = 'bw-settings-tab-badge' + (pwdDirty ? ' show' : '');
+			const save = bwSettingsEl('xui-save-btn'); if (save) save.disabled = !xuiDirty || !!window.bwSettingsState.saving;
+			return { xuiDirty: xuiDirty, pwdDirty: pwdDirty };
+		}
+		function bwSettingsTab(name, focus) {
+			const names = ['general','xui','security','system'];
+			if (names.indexOf(name) === -1) name = 'general';
+			window.bwSettingsState.tab = name;
+			names.forEach(function(n) {
+				const tab = bwSettingsEl('settings-tab-' + n); const panel = bwSettingsEl('settings-panel-' + n);
+				if (tab) { tab.className = 'bw-settings-tab' + (n === name ? ' active' : ''); tab.setAttribute('aria-selected', n === name ? 'true' : 'false'); tab.tabIndex = n === name ? 0 : -1; if (focus && n === name && tab.focus) tab.focus(); }
+				if (panel) panel.className = 'bw-settings-panel' + (n === name ? ' active' : '');
+			});
+			if (name === 'system') bwSettingsSyncUsage();
+		}
+		function bwSettingsTabKey(event) {
+			const names = ['general','xui','security','system']; const idx = names.indexOf(window.bwSettingsState.tab);
+			let next = null;
+			if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = names[(idx + 1) % names.length];
+			else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = names[(idx + names.length - 1) % names.length];
+			else if (event.key === 'Home') next = names[0];
+			else if (event.key === 'End') next = names[names.length - 1];
+			if (next) { event.preventDefault(); bwSettingsTab(next, true); }
+		}
+		function bwSettingsSyncGeneral() {
+			const dark = document.documentElement.classList.contains('dark');
+			[['settings-theme-light', !dark], ['settings-theme-dark', dark]].forEach(function(pair) { const b = bwSettingsEl(pair[0]); if (b) { b.className = pair[1] ? 'active' : ''; b.setAttribute('aria-pressed', pair[1] ? 'true' : 'false'); } });
+			const gray = bwSettingsEl('settings-grayscale-toggle'); if (gray) gray.checked = document.documentElement.classList.contains('grayscale-active');
+			const rate = bwSettingsEl('refresh-rate-select'); if (rate) { try { rate.value = String(parseInt(localStorage.getItem('blue_worker_refresh_rate'), 10) || 30000); } catch (e) {} }
+			const gfx = bwSettingsEl('gfx-toggle'); if (gfx) { try { gfx.checked = (window.GLOBAL_GFX && !String(window.GLOBAL_GFX).startsWith('/*')) ? window.GLOBAL_GFX === 'true' : localStorage.getItem('gfx-enabled') === 'true'; } catch (e) {} }
+		}
+		async function bwSettingsSetTheme(theme) {
+			const previous = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+			const apply = function(value) { document.documentElement.classList.toggle('dark', value === 'dark'); document.documentElement.style.colorScheme = value; try { localStorage.setItem('color-theme', value); } catch (e) {} bwSettingsSyncGeneral(); };
+			apply(theme); bwSettingsSetText('settings-general-status', 'در حال ذخیره تم روی پنل…');
+			try {
+				const res = await fetch('/api/settings/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: { panel_theme: theme } }) });
+				if (!res.ok) throw new Error('HTTP ' + res.status);
+				bwSettingsSetText('settings-general-status', 'تم فوری اعمال و روی پنل ذخیره شد.', 'ok');
+			} catch (e) { apply(previous); bwSettingsSetText('settings-general-status', 'ذخیره تم روی پنل ناموفق بود؛ تم قبلی برگشت.', 'error'); }
+		}
+		function bwSettingsSetGrayscale(on) {
+			document.documentElement.classList.toggle('grayscale-active', !!on);
+			try { localStorage.setItem('grayscale-theme', on ? 'true' : 'false'); } catch (e) {}
+			bwSettingsSyncGeneral(); bwSettingsSetText('settings-general-status', on ? 'حالت سیاه‌وسفید فوری در این مرورگر روشن شد.' : 'حالت سیاه‌وسفید فوری در این مرورگر خاموش شد.', 'ok');
+		}
+		function bwSettingsResetBrowserPrefs() {
+			try { ['blue_worker_list_ui_v1','blue_worker_users_source_tab','blue_worker_refresh_rate','grayscale-theme'].forEach(function(k) { localStorage.removeItem(k); }); } catch (e) {}
+			document.documentElement.classList.remove('grayscale-active');
+			const rate = bwSettingsEl('refresh-rate-select'); if (rate) rate.value = '30000';
+			if (typeof window.startRefreshInterval === 'function') window.startRefreshInterval(30000);
+			bwSettingsSyncGeneral();
+			bwSettingsSetText('settings-browser-prefs-status', 'ترجیحات این مرورگر بازنشانی شد؛ کاربرها، رازها و تنظیمات سرور دست نخوردند.', 'ok');
+		}
+		function bwSettingsToggleSecret(id, btn) {
+			const input = bwSettingsEl(id); if (!input) return;
+			const show = input.type === 'password'; input.type = show ? 'text' : 'password';
+			if (btn) { btn.innerText = show ? 'پنهان' : 'نمایش'; btn.setAttribute('aria-pressed', show ? 'true' : 'false'); }
+		}
+		function bwSettingsResetSecretVisibility() {
+			['xui-api-token','xui-password','change-pwd-current','change-pwd-new','change-pwd-repeat'].forEach(function(id) { const el = bwSettingsEl(id); if (el) el.type = 'password'; });
+			if (document.querySelectorAll) document.querySelectorAll('[data-secret-toggle]').forEach(function(btn) { btn.innerText = 'نمایش'; btn.setAttribute('aria-pressed', 'false'); });
+		}
+		function bwSettingsPendingClear(kind, on) {
+			const st = window.bwSettingsState;
+			if (kind === 'token') st.pendingClearToken = !!on; else st.pendingClearPassword = !!on;
+			const input = bwSettingsEl(kind === 'token' ? 'xui-api-token' : 'xui-password');
+			if (on && input) input.value = '';
+			bwSettingsSyncSecretState(); bwSettingsUpdateDirty();
+		}
+		function bwSettingsSyncSecretState() {
+			const st = window.bwSettingsState;
+			const tokenStored = bwSettingsEl('settings-token-stored'); if (tokenStored) tokenStored.innerText = st.pendingClearToken ? 'حذف توکن ذخیره‌شده در انتظار ذخیره است؛ قبل از ذخیره قابل لغو است.' : (st.hasToken ? 'توکن ذخیره‌شده وجود دارد؛ مقدارش نمایش داده نمی‌شود.' : 'توکن ذخیره‌شده‌ای وجود ندارد.');
+			const passStored = bwSettingsEl('settings-password-stored'); if (passStored) passStored.innerText = st.pendingClearPassword ? 'حذف رمز ذخیره‌شده در انتظار ذخیره است؛ قبل از ذخیره قابل لغو است.' : (st.hasPassword ? 'رمز ذخیره‌شده وجود دارد؛ مقدارش نمایش داده نمی‌شود.' : 'رمز ذخیره‌شده‌ای وجود ندارد.');
+			const clearToken = bwSettingsEl('settings-clear-token-btn'); if (clearToken) { clearToken.disabled = !st.hasToken || st.pendingClearToken; clearToken.hidden = st.pendingClearToken; }
+			const undoToken = bwSettingsEl('settings-undo-clear-token-btn'); if (undoToken) undoToken.hidden = !st.pendingClearToken;
+			const clearPass = bwSettingsEl('settings-clear-password-btn'); if (clearPass) { clearPass.disabled = !st.hasPassword || st.pendingClearPassword; clearPass.hidden = st.pendingClearPassword; }
+			const undoPass = bwSettingsEl('settings-undo-clear-password-btn'); if (undoPass) undoPass.hidden = !st.pendingClearPassword;
+			bwSettingsSetText('settings-clear-token-note', st.pendingClearToken ? 'با ذخیره فرم، توکن ذخیره‌شده حذف می‌شود.' : '');
+			bwSettingsSetText('settings-clear-password-note', st.pendingClearPassword ? 'با ذخیره فرم، رمز ذخیره‌شده حذف می‌شود.' : '');
+		}
+		function bwSettingsCountriesMode(mode) {
+			const count = bwSettingsEl('xui-countries-count'); const wrap = bwSettingsEl('settings-countries-custom-wrap'); if (!count) return;
+			if (mode === 'all') count.value = '-1';
+			else if (mode === 'custom') { if (!(parseInt(count.value, 10) > 0)) count.value = '12'; }
+			else count.value = '0';
+			if (wrap) wrap.hidden = mode !== 'custom';
+			bwSettingsFieldError('xui-countries-count', ''); bwSettingsUpdateDirty();
+		}
+		function bwSettingsSyncCountriesMode() {
+			const count = bwSettingsEl('xui-countries-count'); const mode = bwSettingsEl('settings-countries-mode'); const wrap = bwSettingsEl('settings-countries-custom-wrap');
+			const value = count ? parseInt(count.value, 10) : 0;
+			const name = value === -1 ? 'all' : value > 0 ? 'custom' : 'curated';
+			if (mode) mode.value = name; if (wrap) wrap.hidden = name !== 'custom';
+		}
+		function bwSettingsParseCleanIps(value) {
+			const lines = String(value || '').split('\\n'); const list = []; const invalid = []; const seen = {};
+			lines.forEach(function(raw, i) {
+				const v = String(raw || '').trim(); if (!v) return;
+				const ok = /^[a-zA-Z0-9.\\-\\[\\]:]+$/.test(v) && v.length >= 3 && v.indexOf('..') === -1 && !/^[.\\-]/.test(v) && !/[.\\-]$/.test(v);
+				if (!ok) { invalid.push({ line: i + 1, value: v }); return; }
+				const key = v.toLowerCase(); if (!seen[key]) { seen[key] = 1; list.push(v); }
+			});
+			return { list: list, invalid: invalid, lines: lines.filter(function(l) { return String(l).trim(); }).length };
+		}
+		function bwSettingsValidateCleanIps(showError) {
+			const input = bwSettingsEl('xui-clean-ips'); const parsed = bwSettingsParseCleanIps(input ? input.value : '');
+			const count = bwSettingsEl('settings-clean-ips-count'); if (count) count.innerText = parsed.lines + ' خط، ' + parsed.list.length + ' مقدار معتبر یکتا';
+			const message = parsed.invalid.length ? 'مقدار نامعتبر در ' + parsed.invalid.map(function(x) { return 'خط ' + x.line + ' («' + x.value + '»)'; }).join('، ') : '';
+			if (showError !== false) bwSettingsFieldError('xui-clean-ips', message);
+			return { parsed: parsed, message: message };
+		}
+		function bwSettingsRenderCleanOptions(options) {
+			window.bwSettingsState.cleanOptions = Array.isArray(options) ? options.slice(0, 100) : [];
+			const box = bwSettingsEl('settings-clean-ip-options'); if (!box) return;
+			if (!window.bwSettingsState.cleanOptions.length) { box.innerHTML = '<span class="bw-settings-note">گزینه پیشنهادی در دسترس نیست.</span>'; return; }
+			box.innerHTML = window.bwSettingsState.cleanOptions.map(function(option, i) { return '<button type="button" class="bw-settings-chip" dir="ltr" title="افزودن به لیست" onclick="bwSettingsAddCleanIp(' + i + ')">' + bwSettingsEsc(option) + '</button>'; }).join('');
+		}
+		function bwSettingsAddCleanIp(index) {
+			const option = window.bwSettingsState.cleanOptions[index]; const input = bwSettingsEl('xui-clean-ips'); if (!option || !input) return;
+			const current = bwSettingsParseCleanIps(input.value).list;
+			if (current.some(function(v) { return v.toLowerCase() === String(option).toLowerCase(); })) { bwSettingsSetText('xui-clean-ips-status', 'این گزینه از قبل در لیست هست.'); return; }
+			input.value = (input.value.trim() ? input.value.replace(/\\s+$/, '') + '\\n' : '') + option;
+			bwSettingsValidateCleanIps(true); bwSettingsUpdateDirty();
+			bwSettingsSetText('xui-clean-ips-status', 'گزینه به لیست اضافه شد؛ برای ذخیره فرم یا اعمال فقط لیست، دکمه مربوط را بزنید.', 'ok');
+		}
+		function bwSettingsValidateXui(onlyConnection) {
+			const errors = [];
+			['xui-panel-url','xui-sub-url','xui-api-token','xui-password','xui-countries-count','xui-clean-ips'].forEach(function(id) { bwSettingsFieldError(id, ''); });
+			[['xui-panel-url','آدرس پنل ثنایی'],['xui-sub-url','آدرس اشتراک ثنایی']].forEach(function(pair) {
+				const value = (bwSettingsEl(pair[0]) || {}).value || '';
+				if (String(value).trim()) { try { const u = new window.URL(String(value).trim()); if (u.protocol !== 'https:') throw new Error('https'); } catch (e) { errors.push({ id: pair[0], message: pair[1] + ' باید آدرس https معتبر باشد.' }); } }
+			});
+			if (window.bwSettingsState.pendingClearToken && ((bwSettingsEl('xui-api-token') || {}).value || '').trim()) errors.push({ id: 'xui-api-token', message: 'حذف توکن و توکن جدید هم‌زمان ممکن نیست؛ یکی را لغو کنید.' });
+			if (window.bwSettingsState.pendingClearPassword && ((bwSettingsEl('xui-password') || {}).value || '')) errors.push({ id: 'xui-password', message: 'حذف رمز و رمز جدید هم‌زمان ممکن نیست؛ یکی را لغو کنید.' });
+			if (onlyConnection) { errors.forEach(function(e) { bwSettingsFieldError(e.id, e.message); }); bwSettingsErrorSummary(errors); if (errors.length) { bwSettingsTab('xui'); const first = bwSettingsEl(errors[0].id); if (first && first.focus) first.focus(); } return errors; }
+			const mode = (bwSettingsEl('settings-countries-mode') || {}).value || 'curated';
+			const count = parseInt((bwSettingsEl('xui-countries-count') || {}).value, 10);
+			if (mode === 'custom' && !(count >= 1 && count <= 200)) errors.push({ id: 'xui-countries-count', message: 'تعداد دلخواه کشورها باید بین ۱ تا ۲۰۰ باشد.' });
+			const clean = bwSettingsValidateCleanIps(true);
+			if (clean.message) errors.push({ id: 'xui-clean-ips', message: clean.message });
+			errors.forEach(function(e) { bwSettingsFieldError(e.id, e.message); });
+			bwSettingsErrorSummary(errors);
+			if (errors.length) { bwSettingsTab('xui'); const first = bwSettingsEl(errors[0].id); if (first && first.focus) first.focus(); if (first && first.scrollIntoView) first.scrollIntoView({ block: 'center' }); }
+			return errors;
+		}
+		function bwSettingsOpenXuiPanel() {
+			const saved = String(window.bwSettingsState.savedPanelUrl || '').trim();
+			const form = String((bwSettingsEl('xui-panel-url') || {}).value || '').trim();
+			if (!saved) { bwSettingsSetText('settings-open-xui-warning', 'آدرس ذخیره‌شده‌ای برای پنل ثنایی وجود ندارد؛ اول فرم را ذخیره کنید.', 'error'); return false; }
+			bwSettingsSetText('settings-open-xui-warning', form && form !== saved ? 'هشدار: آدرس فرم با آدرس ذخیره‌شده فرق دارد؛ پنل با آدرس ذخیره‌شده باز شد.' : '', form && form !== saved ? 'error' : 'ok');
+			window.open(saved, '_blank', 'noopener');
+			return true;
+		}
+		function bwSettingsRenderLog() {
+			const box = bwSettingsEl('xui-sync-log'); if (!box) return;
+			const filter = window.bwSettingsState.logFilter || 'all';
+			const rows = (window.bwSettingsState.syncLog || []).filter(function(l) { return filter === 'all' || String(l.level || 'info') === filter; });
+			if (!rows.length) { box.innerHTML = '<div class="bw-settings-log-row">لاگی برای این فیلتر ثبت نشده است.</div>'; return; }
+			box.innerHTML = rows.map(function(l) {
+				const when = l.created_at ? new Date(l.created_at).toLocaleString('fa-IR') : (l.at ? new Date(l.at).toLocaleString('fa-IR') : '—');
+				const level = String(l.level || 'info');
+				return '<div class="bw-settings-log-row' + (level === 'error' ? ' is-error' : level === 'warn' ? ' is-warn' : '') + '"><b>' + bwSettingsEsc(when) + '</b> · ' + bwSettingsEsc(level) + ' · ' + bwSettingsEsc(l.event || '—') + (l.client_email ? ' · <span dir="ltr">' + bwSettingsEsc(l.client_email) + '</span>' : '') + (l.username ? ' · ' + bwSettingsEsc(l.username) : '') + '<br>' + bwSettingsEsc(l.message || '') + '</div>';
+			}).join('');
+		}
+		function bwSettingsLogFilter(value) { window.bwSettingsState.logFilter = value || 'all'; bwSettingsRenderLog(); }
+		async function bwSettingsCopyLog() {
+			const filter = window.bwSettingsState.logFilter || 'all';
+			const text = (window.bwSettingsState.syncLog || []).filter(function(l) { return filter === 'all' || String(l.level || 'info') === filter; }).map(function(l) {
+				const when = l.created_at ? new Date(l.created_at).toISOString() : (l.at ? new Date(l.at).toISOString() : '');
+				return [when, l.level || 'info', l.event || '', l.client_email || '', l.username || '', l.message || ''].join(' | ');
+			}).join('\\n');
+			try { await navigator.clipboard.writeText(text || 'لاگی ثبت نشده است.'); bwSettingsSetText('settings-log-status', 'گزارش لاگ کپی شد.', 'ok'); }
+			catch (e) { bwSettingsSetText('settings-log-status', 'کپی گزارش لاگ انجام نشد.', 'error'); }
+		}
+		function bwSettingsSyncUsage() {
+			[['settings-usage-cf','stat-cf-requests'],['settings-usage-cf-total','stat-cf-total'],['settings-usage-d1-writes','stat-d1-writes'],['settings-usage-d1-reads','stat-d1-reads']].forEach(function(pair) {
+				const target = bwSettingsEl(pair[0]); const source = bwSettingsEl(pair[1]);
+				if (target) target.innerText = source ? String(source.innerText || source.textContent || '—') : '—';
+			});
+		}
+		function bwSettingsOpenToken() { window.pendingCoreAction = 'save_token'; toggleTokenModal(true); }
+		function bwSettingsShowChangelog() { toggleUpdateModal(true); const text = document.getElementById('update-modal-text'); if (text) text.innerHTML = 'تغییرات نسخه‌های پنل؛ نسخه فعلی شما <b dir="ltr">v' + CURRENT_VERSION + '</b> است.'; }
+		async function bwSettingsLoadSystem(force) {
+			const seq = ++window.bwSettingsState.systemSeq;
+			const loading = bwSettingsEl('settings-system-loading'); if (loading) loading.className = 'bw-settings-loading show';
+			const banner = bwSettingsEl('settings-system-error'); if (banner) banner.className = 'bw-settings-banner';
+			bwSettingsSyncUsage();
+			let cachedRegion = '';
+			try { cachedRegion = localStorage.getItem('blue_worker_cached_placement') || ''; } catch (e) {}
+			if (cachedRegion) { bwSettingsBadge('settings-header-region', 'ریجن: ' + cachedRegion); const r = bwSettingsEl('settings-region-status'); if (r) r.innerText = cachedRegion; }
+			const errors = [];
+			try {
+				const data = typeof checkAutoUpdateSetup === 'function' ? await checkAutoUpdateSetup() : null;
+				if (seq !== window.bwSettingsState.systemSeq) return;
+				if (!data) errors.push('وضعیت توکن و آپدیت خودکار دریافت نشد.');
+				else {
+					bwSettingsBadge('settings-header-token', data.has_token ? 'توکن کلودفلر: ثبت شده' : 'توکن کلودفلر: ثبت نشده', data.has_token ? 'ok' : 'bad');
+					const token = bwSettingsEl('settings-token-status'); if (token) token.innerText = data.has_token ? 'ثبت شده' : 'ثبت نشده';
+					const auto = bwSettingsEl('settings-auto-update-status'); if (auto) auto.innerText = data.auto_update ? 'روشن' : 'خاموش';
+				}
+			} catch (e) { errors.push('وضعیت توکن و آپدیت خودکار دریافت نشد.'); }
+			try {
+				const res = await fetch('/api/placement-status');
+				const data = await res.json().catch(function() { return null; });
+				if (seq !== window.bwSettingsState.systemSeq) return;
+				if (res.ok && data && data.placement) {
+					const region = String(data.placement);
+					try { localStorage.setItem('blue_worker_cached_placement', region); } catch (e) {}
+					bwSettingsBadge('settings-header-region', 'ریجن: ' + region, 'ok');
+					const r = bwSettingsEl('settings-region-status'); if (r) r.innerText = region;
+				} else {
+					bwSettingsBadge('settings-header-region', cachedRegion ? 'ریجن: ' + cachedRegion : 'ریجن: نامشخص');
+					const r = bwSettingsEl('settings-region-status'); if (r && !cachedRegion) r.innerText = 'نامشخص';
+					errors.push('ریجن فعلی دریافت نشد' + (data && data.error ? ': ' + data.error : '.'));
+				}
+			} catch (e) { if (seq === window.bwSettingsState.systemSeq) errors.push('ریجن فعلی دریافت نشد.'); }
+			if (seq !== window.bwSettingsState.systemSeq) return;
+			if (loading) loading.className = 'bw-settings-loading';
+			if (errors.length && banner) { banner.className = 'bw-settings-banner show'; const t = bwSettingsEl('settings-system-error-text'); if (t) t.innerText = errors.join(' '); }
+			bwSettingsSyncUsage();
+		}
+		function bwSettingsResetFormToClean() {
+			const clean = window.xuiSettingsCleanSnapshot; if (!clean) return;
+			['xui-panel-url','xui-sub-url','xui-username','xui-countries-count','xui-clean-ips'].forEach(function(id) { const el = bwSettingsEl(id); if (el) el.value = clean[id] == null ? '' : clean[id]; });
+			['xui-auto-provision','xui-external-sub'].forEach(function(id) { const el = bwSettingsEl(id); if (el) el.checked = !!clean[id]; });
+			['xui-api-token','xui-password'].forEach(function(id) { const el = bwSettingsEl(id); if (el) el.value = ''; });
+			window.bwSettingsState.pendingClearToken = false; window.bwSettingsState.pendingClearPassword = false;
+			bwSettingsSyncCountriesMode(); bwSettingsValidateCleanIps(false); bwSettingsSyncSecretState(); bwSettingsUpdateDirty();
+		}
+		function bwSettingsInit() {
+			const modal = bwSettingsEl('settings-modal'); if (!modal || modal.dataset.bwSettingsBound) return;
+			modal.dataset.bwSettingsBound = '1';
+			['xui-panel-url','xui-sub-url','xui-api-token','xui-username','xui-password','xui-auto-provision','xui-external-sub','xui-countries-count','xui-clean-ips','change-pwd-current','change-pwd-new','change-pwd-repeat'].forEach(function(id) {
+				const el = bwSettingsEl(id); if (!el || !el.addEventListener) return;
+				const handler = function() {
+					if (id === 'xui-api-token' && el.value && window.bwSettingsState.pendingClearToken) bwSettingsPendingClear('token', false);
+					if (id === 'xui-password' && el.value && window.bwSettingsState.pendingClearPassword) bwSettingsPendingClear('password', false);
+					if (id === 'xui-clean-ips') bwSettingsValidateCleanIps(true);
+					if (id === 'xui-panel-url') bwSettingsSetText('settings-open-xui-warning', '');
+					bwSettingsFieldError(id, ''); bwSettingsUpdateDirty();
+				};
+				el.addEventListener('input', handler); el.addEventListener('change', handler);
+			});
+		}
 		async function toggleSettingsModal(show, force) {
-			if (!show && !force && typeof isXuiSettingsDirty === 'function' && isXuiSettingsDirty()) {
-				if (!(await customConfirm('تغییرات ذخیره‌نشده تنظیمات ثنایی از بین می‌رود. بستن؟'))) return false;
+			bwSettingsInit();
+			if (!show && !force) {
+				const dirty = bwSettingsUpdateDirty();
+				if (dirty.xuiDirty || dirty.pwdDirty) {
+					const parts = [];
+					if (dirty.xuiDirty) parts.push('تغییرات ذخیره‌نشده فرم ثنایی');
+					if (dirty.pwdDirty) parts.push('رمز واردشده');
+					if (!(await customConfirm(parts.join(' و ') + ' از بین می‌رود. کنترل‌های فوری اعمال‌شده برنمی‌گردند. بستن؟'))) return false;
+				}
+			}
+			if (!show) {
+				['change-pwd-current','change-pwd-new','change-pwd-repeat'].forEach(function(id) { const el = bwSettingsEl(id); if (el) el.value = ''; });
+				bwSettingsResetFormToClean();
+				bwSettingsResetSecretVisibility(); bwSettingsSyncSecretState(); bwSettingsErrorSummary([]);
 			}
 			setModalState('settings-modal', show);
-			if (show && typeof loadXuiSettings === 'function') loadXuiSettings();
+			if (show) {
+				bwSettingsTab(window.bwSettingsState.tab || 'general');
+				bwSettingsSyncGeneral(); bwSettingsSyncUsage(); bwSettingsSyncSecretState(); bwSettingsValidateCleanIps(false); bwSettingsUpdateDirty();
+				if (typeof loadXuiSettings === 'function') loadXuiSettings();
+				bwSettingsLoadSystem();
+			} else bwSettingsUpdateDirty();
 			return true;
 		}
 		function toggleTopbarMenu(btn) {
@@ -15824,7 +16315,7 @@ async function executeRocketCreate() {
 				document.documentElement.classList.add('dark');
 				document.documentElement.style.colorScheme = 'dark';
 			}
-			localStorage.setItem('color-theme', newTheme);
+			localStorage.setItem('color-theme', newTheme); if (typeof bwSettingsSyncGeneral === 'function') bwSettingsSyncGeneral();
 			try {
 				await fetch('/api/settings/bulk', {
 					method: 'POST',
@@ -15838,8 +16329,8 @@ async function executeRocketCreate() {
 			grayscaleToggleBtn.addEventListener('click', () => {
 				if (document.documentElement.classList.contains('grayscale-active')) {
 					document.documentElement.classList.remove('grayscale-active');
-					localStorage.setItem('grayscale-theme', 'false');
-				} else { document.documentElement.classList.add('grayscale-active'); localStorage.setItem('grayscale-theme', 'true'); }
+					localStorage.setItem('grayscale-theme', 'false'); if (typeof bwSettingsSyncGeneral === 'function') bwSettingsSyncGeneral();
+				} else { document.documentElement.classList.add('grayscale-active'); localStorage.setItem('grayscale-theme', 'true'); if (typeof bwSettingsSyncGeneral === 'function') bwSettingsSyncGeneral(); }
 			});
 		}
 		async function handleCoreAction(actionType, token = null) {
@@ -18134,6 +18625,7 @@ async function editUser(encodedUsername) {
 			return false;
 		}
 window.toggleGfx = async function(isChecked) {
+	if (typeof isXuiSettingsDirty === 'function' && isXuiSettingsDirty() && !(await customConfirm('تغییر افکت صفحه را رفرش می‌کند و تغییرات ذخیره‌نشده فرم ثنایی از بین می‌رود. ادامه؟'))) { const gfx = document.getElementById('gfx-toggle'); if (gfx) gfx.checked = !isChecked; return; }
 	try {
 		await fetch('/api/settings/bulk', {
 			method: 'POST',
@@ -18165,48 +18657,83 @@ window.fillPatternihaValues = function() {
 		function xuiSettingsSnapshot() {
 			const snap = {};
 			for (const id of XUI_SETTING_FIELD_IDS) { const el = document.getElementById(id); snap[id] = el ? (el.type === 'checkbox' ? !!el.checked : String(el.value || '')) : ''; }
+			snap.__pendingClearToken = !!(window.bwSettingsState && window.bwSettingsState.pendingClearToken);
+			snap.__pendingClearPassword = !!(window.bwSettingsState && window.bwSettingsState.pendingClearPassword);
 			return snap;
 		}
-		function markXuiSettingsClean() { window.xuiSettingsCleanSnapshot = xuiSettingsSnapshot(); }
+		function markXuiSettingsClean() { window.xuiSettingsCleanSnapshot = xuiSettingsSnapshot(); if (typeof bwSettingsUpdateDirty === 'function') bwSettingsUpdateDirty(); }
 		function isXuiSettingsDirty() {
-			if (!window.xuiSettingsCleanSnapshot) return false;
+			const clean = window.xuiSettingsCleanSnapshot || { 'xui-panel-url': '', 'xui-sub-url': '', 'xui-api-token': '', 'xui-username': '', 'xui-password': '', 'xui-auto-provision': true, 'xui-external-sub': true, 'xui-countries-count': '0', 'xui-clean-ips': '', __pendingClearToken: false, __pendingClearPassword: false };
 			const now = xuiSettingsSnapshot();
-			return XUI_SETTING_FIELD_IDS.some(function(id) { return String(now[id]) !== String(window.xuiSettingsCleanSnapshot[id]); });
+			return XUI_SETTING_FIELD_IDS.concat(['__pendingClearToken','__pendingClearPassword']).some(function(id) { return String(now[id]) !== String(clean[id]); });
 		}
-		async function loadXuiSettings() {
+		async function loadXuiSettings(force) {
+			const seq = ++window.bwSettingsState.xuiSeq;
+			const loading = document.getElementById('settings-xui-loading'); if (loading) loading.className = 'bw-settings-loading show';
+			const banner = document.getElementById('settings-xui-error'); if (banner) banner.className = 'bw-settings-banner';
 			try {
 				const res = await fetch('/api/xui/settings');
-				const data = await res.json();
-				if (!data.success) return;
-				document.getElementById('xui-panel-url').value = data.panel_url || '';
-				document.getElementById('xui-sub-url').value = data.sub_url || '';
-				document.getElementById('xui-username').value = data.username || '';
-				document.getElementById('xui-api-token').value = '';
-				document.getElementById('xui-api-token').placeholder = data.has_token ? '•••••••• (ذخیره شده؛ برای تغییر مقدار جدید وارد کنید)' : 'API Token (نسخه‌های جدید)';
-				document.getElementById('xui-password').value = '';
-				document.getElementById('xui-password').placeholder = data.has_password ? '•••••••• (ذخیره شده)' : 'رمز پنل';
-				const ap = document.getElementById('xui-auto-provision'); if (ap) ap.checked = data.auto_provision !== false;
-				const es = document.getElementById('xui-external-sub'); if (es) es.checked = data.external_sub !== false;
-				const cc = document.getElementById('xui-countries-count'); if (cc) cc.value = data.countries_count ?? 0;
-				const cip = document.getElementById('xui-clean-ips'); if (cip) cip.value = data.clean_ips || data.clean_ip || '';
+				const data = await res.json().catch(function() { return null; });
+				if (seq !== window.bwSettingsState.xuiSeq) return null;
+				if (!res.ok || !data || !data.success) throw new Error((data && data.error) || ('HTTP ' + res.status));
+				const preserveForm = isXuiSettingsDirty();
+				window.bwSettingsState.savedPanelUrl = data.panel_url || '';
+				window.bwSettingsState.hasToken = !!data.has_token;
+				window.bwSettingsState.hasPassword = !!data.has_password;
+				if (!preserveForm) {
+					document.getElementById('xui-panel-url').value = data.panel_url || '';
+					document.getElementById('xui-sub-url').value = data.sub_url || '';
+					document.getElementById('xui-username').value = data.username || '';
+					document.getElementById('xui-api-token').value = '';
+					document.getElementById('xui-api-token').placeholder = data.has_token ? '•••••••• (ذخیره شده؛ برای تغییر مقدار جدید وارد کنید)' : 'API Token (نسخه‌های جدید)';
+					document.getElementById('xui-password').value = '';
+					document.getElementById('xui-password').placeholder = data.has_password ? '•••••••• (ذخیره شده)' : 'رمز پنل';
+					const ap = document.getElementById('xui-auto-provision'); if (ap) ap.checked = data.auto_provision !== false;
+					const es = document.getElementById('xui-external-sub'); if (es) es.checked = data.external_sub !== false;
+					const cc = document.getElementById('xui-countries-count'); if (cc) cc.value = String(data.countries_count ?? 0);
+					const cip = document.getElementById('xui-clean-ips'); if (cip) cip.value = data.clean_ips || data.clean_ip || '';
+					window.bwSettingsState.pendingClearToken = false;
+					window.bwSettingsState.pendingClearPassword = false;
+					bwSettingsSyncCountriesMode(); bwSettingsValidateCleanIps(false);
+					markXuiSettingsClean();
+				} else {
+					bwSettingsSetText('xui-settings-status', 'وضعیت تازه رسید؛ چون فرم را ویرایش کرده‌اید، مقادیر فرم بازنویسی نشدند.');
+				}
 				const capsule = document.getElementById('xui-conn-capsule');
-				if (capsule) { const okc = !!data.configured; capsule.innerText = okc ? 'تنظیم شده' : 'تنظیم نشده'; capsule.className = 'text-[10px] font-black px-2 py-0.5 rounded-full ' + (okc ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'); }
+				if (capsule) { capsule.innerText = data.configured ? 'تنظیم شده' : 'تنظیم نشده'; capsule.className = 'bw-settings-badge ' + (data.configured ? 'is-ok' : 'is-bad'); }
+				bwSettingsBadge('settings-header-xui', data.cron_stale ? 'ثنایی: داده قدیمی' : (data.configured ? 'ثنایی: تنظیم شده' : 'ثنایی: تنظیم نشده'), data.configured && !data.cron_stale ? 'ok' : 'bad');
 				if (typeof updateTopbarXuiStatus === 'function') updateTopbarXuiStatus(data.cron_stale ? 'bad' : (data.configured ? 'ok' : 'bad'), data.cron_stale ? 'ثنایی: داده قدیمی' : (data.configured ? 'ثنایی: تنظیم شده' : 'ثنایی: تنظیم نشده'));
+				const fmt = function(v) { return v ? new Date(v).toLocaleString('fa-IR') : 'هنوز انجام نشده'; };
 				const mc = document.getElementById('xui-mirror-count'); if (mc) mc.innerText = data.mirror_count ?? 0;
 				const pc = document.getElementById('xui-pending-count'); if (pc) pc.innerText = data.pending_count ?? 0;
-				const st = document.getElementById('xui-sync-status');
-				if (st) st.innerText = data.last_sync_at ? ('آخرین همگام‌سازی: ' + new Date(data.last_sync_at).toLocaleString('fa-IR') + ' — ' + (data.last_sync_status || '')) : 'هنوز همگام‌سازی انجام نشده است.';
-				const nc = document.getElementById('xui-new-client-status');
-				if (nc) nc.innerText = 'آخرین چک مصرف ثنایی (هر ۱ دقیقه): ' + (data.last_usage_check_at ? new Date(data.last_usage_check_at).toLocaleString('fa-IR') : 'هنوز انجام نشده') + ' · آخرین چک کلاینت جدید: ' + (data.last_check_at ? new Date(data.last_check_at).toLocaleString('fa-IR') : 'هنوز انجام نشده') + (data.last_new_client ? ' · آخرین کلاینت جدید: ' + data.last_new_client + (data.last_new_at ? ' (' + new Date(data.last_new_at).toLocaleString('fa-IR') + ')' : '') : '') + (data.cron_stale ? ' · داده قدیمی (ثنایی پاسخ نمی‌دهد)' : '') + (data.cron_last_error ? ' · آخرین خطای کرون: ' + data.cron_last_error : '');
-				const lg = document.getElementById('xui-sync-log');
-				if (lg) lg.innerHTML = (data.sync_log || []).map(function(l) { return '<p class="text-[10px] ' + (l.level === 'error' ? 'text-red-500' : l.level === 'warn' ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-zinc-400') + '">' + xuiEsc(l.client_email || '') + ' ' + xuiEsc(l.message || l.event || '') + '</p>'; }).join('');
-				markXuiSettingsClean();
-			} catch (e) {}
+				const setMetric = function(id, value) { const el = document.getElementById(id); if (el) el.innerText = value; };
+				setMetric('settings-xui-last-sync', data.last_sync_at ? fmt(data.last_sync_at) + (data.last_sync_status ? ' — ' + data.last_sync_status : '') : 'هنوز انجام نشده');
+				setMetric('settings-xui-last-usage', fmt(data.last_usage_check_at));
+				setMetric('settings-xui-last-new', fmt(data.last_check_at) + (data.last_new_client ? ' — ' + data.last_new_client : ''));
+				setMetric('settings-xui-cron', data.cron_stale ? 'داده قدیمی؛ ' + (data.cron_fail_count || 0) + ' خطای پیاپی' : 'سالم');
+				setMetric('settings-xui-last-error', data.cron_last_error ? data.cron_last_error + (data.cron_last_error_at ? ' (' + fmt(data.cron_last_error_at) + ')' : '') : 'خطایی ثبت نشده');
+				const st = document.getElementById('xui-sync-status'); if (st) st.innerText = data.last_sync_at ? ('آخرین همگام‌سازی: ' + fmt(data.last_sync_at) + ' — ' + (data.last_sync_status || '')) : 'هنوز همگام‌سازی انجام نشده است.';
+				const nc = document.getElementById('xui-new-client-status'); if (nc) nc.innerText = 'آخرین چک مصرف ثنایی (هر ۱ دقیقه): ' + fmt(data.last_usage_check_at) + ' · آخرین چک کلاینت جدید: ' + fmt(data.last_check_at) + (data.last_new_client ? ' · آخرین کلاینت جدید: ' + data.last_new_client + (data.last_new_at ? ' (' + fmt(data.last_new_at) + ')' : '') : '') + (data.cron_stale ? ' · داده قدیمی (ثنایی پاسخ نمی‌دهد)' : '') + (data.cron_last_error ? ' · آخرین خطای کرون: ' + data.cron_last_error : '');
+				window.bwSettingsState.syncLog = Array.isArray(data.sync_log) ? data.sync_log : [];
+				bwSettingsRenderLog(); bwSettingsRenderCleanOptions(data.clean_ip_options || []); bwSettingsSyncSecretState(); bwSettingsUpdateDirty();
+				return data;
+			} catch (e) {
+				if (seq !== window.bwSettingsState.xuiSeq) return null;
+				if (banner) { banner.className = 'bw-settings-banner show'; const t = document.getElementById('settings-xui-error-text'); if (t) t.innerText = 'دریافت وضعیت ثنایی ناموفق بود: ' + ((e && e.message) || 'خطا در ارتباط با سرور'); }
+				bwSettingsBadge('settings-header-xui', 'ثنایی: نامشخص', 'bad');
+				return null;
+			} finally { if (seq === window.bwSettingsState.xuiSeq && loading) loading.className = 'bw-settings-loading'; }
 		}
 		async function saveXuiSettings() {
 			const btn = document.getElementById('xui-save-btn');
-			const status = document.getElementById('xui-settings-status');
-			btn.disabled = true;
+			const errors = bwSettingsValidateXui();
+			if (errors.length) { bwSettingsSetText('xui-settings-status', 'فرم خطا دارد؛ موارد مشخص‌شده را اصلاح کنید.', 'error'); return false; }
+			const clearParts = [];
+			if (window.bwSettingsState.pendingClearToken) clearParts.push('توکن ذخیره‌شده ثنایی');
+			if (window.bwSettingsState.pendingClearPassword) clearParts.push('رمز ذخیره‌شده ثنایی');
+			if (clearParts.length && !(await customConfirm(clearParts.join(' و ') + ' حذف شود؟ این حذف با همین ذخیره انجام می‌شود.'))) return false;
+			window.bwSettingsState.saving = true; if (btn) { btn.disabled = true; btn.innerText = 'در حال ذخیره…'; }
+			bwSettingsSetText('xui-settings-status', 'در حال ذخیره تنظیمات ثنایی…');
 			try {
 				const res = await fetch('/api/xui/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
 					panel_url: document.getElementById('xui-panel-url').value.trim(),
@@ -18214,52 +18741,81 @@ window.fillPatternihaValues = function() {
 					username: document.getElementById('xui-username').value.trim(),
 					auto_provision: document.getElementById('xui-auto-provision').checked,
 					external_sub: document.getElementById('xui-external-sub').checked,
-					countries_count: (function() { const raw = document.getElementById('xui-countries-count').value.trim(); return raw === '' ? 0 : Math.max(-1, parseInt(raw) || 0); })(),
+					countries_count: (function() { const raw = String(document.getElementById('xui-countries-count').value || '').trim(); return raw === '' ? 0 : Math.max(-1, parseInt(raw) || 0); })(),
 					clean_ips: document.getElementById('xui-clean-ips').value,
 					public_host: window.location.host,
 					api_token: document.getElementById('xui-api-token').value.trim(),
-					password: document.getElementById('xui-password').value
+					password: document.getElementById('xui-password').value,
+					clear_token: !!window.bwSettingsState.pendingClearToken,
+					clear_password: !!window.bwSettingsState.pendingClearPassword
 				}) });
-				const data = await res.json();
-				if (res.ok && data.success) { status.innerText = '✅ تنظیمات پنل ثنایی ذخیره شد.'; showToast('تنظیمات پنل ثنایی ذخیره شد', 'success'); document.getElementById('xui-api-token').value = ''; document.getElementById('xui-password').value = ''; markXuiSettingsClean(); loadXuiSettings(); return true; }
-				else { status.innerText = '❌ ' + (data.error || 'خطا در ذخیره'); return false; }
-			} catch (e) { status.innerText = '❌ خطا در ارتباط با سرور'; return false; }
-			finally { btn.disabled = false; }
+				const data = await res.json().catch(function() { return null; });
+				if (res.ok && data && data.success) {
+					document.getElementById('xui-api-token').value = ''; document.getElementById('xui-password').value = '';
+					window.bwSettingsState.pendingClearToken = false; window.bwSettingsState.pendingClearPassword = false;
+					bwSettingsErrorSummary([]); markXuiSettingsClean();
+					bwSettingsSetText('xui-settings-status', 'تنظیمات پنل ثنایی ذخیره شد.', 'ok'); showToast('تنظیمات پنل ثنایی ذخیره شد', 'success');
+					await loadXuiSettings(true);
+					return true;
+				}
+				const message = (data && data.error) || 'خطا در ذخیره تنظیمات ثنایی';
+				bwSettingsSetText('xui-settings-status', message, 'error'); bwSettingsErrorSummary([{ message: message }]); bwSettingsTab('xui');
+				return false;
+			} catch (e) {
+				bwSettingsSetText('xui-settings-status', 'خطا در ارتباط با سرور', 'error'); bwSettingsErrorSummary([{ message: 'خطا در ارتباط با سرور' }]);
+				return false;
+			} finally { window.bwSettingsState.saving = false; if (btn) btn.innerText = 'ذخیره تنظیمات ثنایی'; bwSettingsUpdateDirty(); }
 		}
 		async function applyCleanIpsToLinked() {
 			const btn = document.getElementById('xui-clean-ips-apply-btn');
-			const status = document.getElementById('xui-clean-ips-status');
-			btn.disabled = true; const oldText = btn.innerText; btn.innerText = 'در حال اعمال…';
+			const clean = bwSettingsValidateCleanIps(true);
+			if (clean.message) { bwSettingsSetText('xui-clean-ips-status', clean.message, 'error'); bwSettingsErrorSummary([{ message: clean.message }]); return false; }
+			if (!clean.parsed.list.length) { bwSettingsSetText('xui-clean-ips-status', 'لیست آی‌پی تمیز خالی است.', 'error'); return false; }
+			btn.disabled = true; const oldText = btn.innerText; btn.innerText = 'در حال اعمال فقط لیست…';
+			bwSettingsSetText('xui-clean-ips-status', 'در حال ذخیره و اعمال فقط لیست آی‌پی تمیز…');
 			try {
 				const res = await fetch('/api/xui/clean-ips/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clean_ips: document.getElementById('xui-clean-ips').value }) });
-				const data = await res.json();
-				if (res.ok && data.success) {
-					status.innerText = '✅ لیست آی‌پی تمیز روی ' + data.updated + ' کاربر متصل به ثنایی اعمال شد.';
+				const data = await res.json().catch(function() { return null; });
+				if (res.ok && data && data.success) {
+					if (Array.isArray(data.clean_ips)) document.getElementById('xui-clean-ips').value = data.clean_ips.join('\\n');
+					if (window.xuiSettingsCleanSnapshot) window.xuiSettingsCleanSnapshot['xui-clean-ips'] = document.getElementById('xui-clean-ips').value;
+					bwSettingsValidateCleanIps(false); bwSettingsUpdateDirty();
+					const p = data.propagation || {};
+					const propagation = p.skipped && !p.ok && !p.queued && !p.failed ? 'انتشار اکسترنال ساب برای ' + p.skipped + ' کاربر لازم نبود یا خاموش بود.' : 'اکسترنال ساب: ' + (p.ok || 0) + ' تأییدشده، ' + (p.queued || 0) + ' در صف، ' + (p.failed || 0) + ' ناموفق، ' + (p.skipped || 0) + ' بدون نیاز.';
+					bwSettingsSetText('xui-clean-ips-status', 'فقط لیست آی‌پی تمیز روی ' + data.updated + ' از ' + (data.total_linked ?? data.updated) + ' کاربر متصل به ثنایی اعمال شد. ' + propagation + (isXuiSettingsDirty() ? ' بقیه تغییرات فرم هنوز ذخیره‌نشده‌اند.' : ''), 'ok');
 					showToast('آی‌پی تمیز روی ' + data.updated + ' کاربر اعمال شد', 'success');
-				} else status.innerText = '❌ ' + (data.error || 'خطا در اعمال لیست');
-			} catch (e) { status.innerText = '❌ خطا در ارتباط با سرور'; }
+					return true;
+				}
+				const message = (data && data.error) || 'خطا در اعمال لیست آی‌پی تمیز';
+				bwSettingsSetText('xui-clean-ips-status', message, 'error'); bwSettingsErrorSummary([{ message: message }]);
+				return false;
+			} catch (e) { bwSettingsSetText('xui-clean-ips-status', 'خطا در ارتباط با سرور', 'error'); return false; }
 			finally { btn.disabled = false; btn.innerText = oldText; }
 		}
 		async function testXuiConnection() {
 			const btn = document.getElementById('xui-test-btn');
-			const status = document.getElementById('xui-settings-status');
-			btn.disabled = true; status.innerText = 'در حال تست اتصال...';
+			const urlErrors = bwSettingsValidateXui(true).filter(function(e) { return e.id === 'xui-panel-url' || e.id === 'xui-sub-url' || e.id === 'xui-api-token' || e.id === 'xui-password'; });
+			if (urlErrors.length) { bwSettingsSetText('xui-settings-status', 'برای تست، خطاهای اتصال فرم را اصلاح کنید.', 'error'); return false; }
+			btn.disabled = true; bwSettingsSetText('xui-settings-status', 'در حال تست اتصال با مقادیر ذخیره‌نشده همین فرم…');
 			try {
-				// v1.21.0: test unsaved form values (blank secret = stored).
 				const res = await fetch('/api/xui/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
 					panel_url: document.getElementById('xui-panel-url').value.trim(),
 					sub_url: document.getElementById('xui-sub-url').value.trim(),
 					username: document.getElementById('xui-username').value.trim(),
 					api_token: document.getElementById('xui-api-token').value.trim(),
-					password: document.getElementById('xui-password').value
+					password: document.getElementById('xui-password').value,
+					clear_token: !!window.bwSettingsState.pendingClearToken,
+					clear_password: !!window.bwSettingsState.pendingClearPassword
 				}) });
-				const data = await res.json();
-				const okc = !!(res.ok && data.success);
-				status.innerText = okc ? ('اتصال برقرار است. تعداد کلاینت‌ها: ' + data.count) : (data.error || 'اتصال ناموفق');
+				const data = await res.json().catch(function() { return null; });
+				const okc = !!(res.ok && data && data.success);
+				bwSettingsSetText('xui-settings-status', okc ? ('اتصال با مقادیر همین فرم برقرار است. تعداد کلاینت‌ها: ' + data.count) : ((data && data.error) || 'اتصال ناموفق'), okc ? 'ok' : 'error');
 				const capsule = document.getElementById('xui-conn-capsule');
-				if (capsule) { capsule.innerText = okc ? 'متصل' : 'قطع'; capsule.className = 'text-[10px] font-black px-2 py-0.5 rounded-full ' + (okc ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'); }
+				if (capsule) { capsule.innerText = okc ? 'متصل' : 'قطع'; capsule.className = 'bw-settings-badge ' + (okc ? 'is-ok' : 'is-bad'); }
+				bwSettingsBadge('settings-header-xui', okc ? 'ثنایی: متصل' : 'ثنایی: قطع', okc ? 'ok' : 'bad');
 				if (typeof updateTopbarXuiStatus === 'function') updateTopbarXuiStatus(okc ? 'ok' : 'bad', okc ? 'ثنایی: متصل' : 'ثنایی: قطع');
-			} catch (e) { status.innerText = '❌ خطا در ارتباط با سرور'; }
+				return okc;
+			} catch (e) { bwSettingsSetText('xui-settings-status', 'خطا در ارتباط با سرور', 'error'); return false; }
 			finally { btn.disabled = false; }
 		}
 		// ---- persisted sync job popup (v1.10.0): single + overall ----
@@ -18562,11 +19118,13 @@ window.fillPatternihaValues = function() {
 			if (typeof window.addEventListener === 'function') window.addEventListener('focus', function() { refreshSyncJobDisplay(); });
 		}
 		async function syncXuiLocalNow() {
+			if (typeof isXuiSettingsDirty === 'function' && isXuiSettingsDirty() && typeof showToast === 'function') showToast('همگام‌سازی با تنظیمات ذخیره‌شده ثنایی انجام می‌شود، نه تغییرات ذخیره‌نشده فرم.', 'error');
 			try { return await startSyncJobRequest('all', '', ''); }
 			catch (e) { ssSetStatus('خطا'); ssShowSummary((e && e.message) || 'خطا در همگام‌سازی', true); if (typeof showToast === 'function') showToast('خطا در همگام‌سازی', 'error'); return null; }
 		}
 		async function reconcileXuiNow() { return syncXuiLocalNow(); }
 		async function syncExternalLinksNow() {
+			if (typeof isXuiSettingsDirty === 'function' && isXuiSettingsDirty() && typeof showToast === 'function') showToast('همگام‌سازی لینک‌ها با تنظیمات ذخیره‌شده ثنایی انجام می‌شود، نه تغییرات ذخیره‌نشده فرم.', 'error');
 			try { return await startSyncJobRequest('external_links', '', ''); }
 			catch (e) { ssSetStatus('خطا'); ssShowSummary((e && e.message) || 'خطا در همگام‌سازی لینک‌های ساب', true); if (typeof showToast === 'function') showToast('خطا در همگام‌سازی لینک‌های ساب', 'error'); return null; }
 		}
@@ -19439,14 +19997,17 @@ window.fillPatternihaValues = function() {
 			if (saved === 'xui') setTimeout(function() { switchUsersSourceTab('xui'); }, 0);
 		})();
 	async function saveSettings() {
-	// v1.21.0: really save unsaved Sanaei settings; on failure keep
-	// the modal open instead of claiming success.
 	if (typeof isXuiSettingsDirty === 'function' && isXuiSettingsDirty()) {
 		const saved = await saveXuiSettings();
-		if (!saved) { showToast('❌ تنظیمات ثنایی ذخیره نشد؛ خطا را بررسی کنید.', 'error'); return false; }
+		if (!saved) { showToast('تنظیمات ثنایی ذخیره نشد؛ خطا را بررسی کنید.', 'error'); return false; }
+	}
+	if (typeof bwSettingsPasswordDirty === 'function' && bwSettingsPasswordDirty()) {
+		bwSettingsTab('security');
+		showToast('تنظیمات ثنایی ذخیره شد؛ رمز واردشده هنوز تغییر نکرده است.', 'error');
+		return true;
 	}
 	await toggleSettingsModal(false, true);
-	showToast('✅ تنظیمات با موفقیت ذخیره شد.');
+	showToast('تنظیمات با موفقیت ذخیره شد.', 'success');
 	return true;
 }
 window.toggleUserProxyMode = function(isSocksMode) {
@@ -19649,13 +20210,13 @@ async function testUserSocksProxy() {
 	}
 }
 		async function exportUsersBackup() {
-			// Server snapshot only (v1.9.1): all users + links + settings
-			// with checksum. On failure show the error; never fall back
-			// to exporting just the current page.
+			const btn = document.getElementById('settings-backup-btn');
+			if (btn) { btn.disabled = true; btn.innerText = 'در حال ساخت پشتیبان…'; }
+			bwSettingsSetText('settings-backup-status', 'در حال ساخت نسخه پشتیبان کامل از سرور…');
 			try {
 				const res = await fetch('/api/backup');
-				const data = await res.json().catch(() => null);
-				if (!res.ok || !data || !data.success) { alert('❌ تهیه نسخه پشتیبان ناموفق بود: ' + ((data && data.error) || ('HTTP ' + res.status))); return; }
+				const data = await res.json().catch(function() { return null; });
+				if (!res.ok || !data || !data.success) { bwSettingsSetText('settings-backup-status', 'تهیه نسخه پشتیبان ناموفق بود: ' + ((data && data.error) || ('HTTP ' + res.status)), 'error'); return false; }
 				const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
 				const downloadAnchor = document.createElement('a');
 				const now = new Date();
@@ -19664,95 +20225,141 @@ async function testUserSocksProxy() {
 				downloadAnchor.setAttribute('download', 'blue_worker_backup_' + window.location.hostname + '_' + dateTimeStr + '.json');
 				document.body.appendChild(downloadAnchor);
 				downloadAnchor.click();
-				setTimeout(() => { URL.revokeObjectURL(downloadAnchor.href); downloadAnchor.remove(); }, 1000);
-				showToast('نسخه پشتیبان کامل ساخته شد: ' + data.counts.users + ' کاربر، ' + data.counts.xui_links + ' لینک ثنایی', 'success');
-			} catch (err) {
-				alert('❌ خطا در تهیه نسخه پشتیبان؛ فایلی ساخته نشد.');
-			}
+				setTimeout(function() { URL.revokeObjectURL(downloadAnchor.href); downloadAnchor.remove(); }, 1000);
+				const counts = data.counts || {};
+				bwSettingsSetText('settings-backup-status', 'نسخه پشتیبان ساخته و دانلود شد: ' + (counts.users ?? (data.users || []).length) + ' کاربر، ' + (counts.xui_links ?? (data.xui_links || []).length) + ' لینک ثنایی، ' + (counts.settings ?? Object.keys(data.settings || {}).length) + ' تنظیم غیرمحرمانه. رازها داخل فایل نیستند.', 'ok');
+				showToast('نسخه پشتیبان کامل ساخته شد', 'success');
+				return true;
+			} catch (err) { bwSettingsSetText('settings-backup-status', 'خطا در تهیه نسخه پشتیبان؛ فایلی ساخته نشد.', 'error'); return false; }
+			finally { if (btn) { btn.disabled = false; btn.innerText = 'ساخت و دانلود پشتیبان'; } }
 		}
 		function triggerImportBackup() { document.getElementById('backup-file-input').click(); }
-		async function importUsersBackup(event) {
-			const file = event.target.files[0];
-			if (!file) return;
-			const reader = new FileReader();
-			reader.onload = async function(e) {
-				const importBtn = document.querySelector('button[onclick="triggerImportBackup()"]');
-				try {
-					const parsedData = JSON.parse(e.target.result);
-					const backup = Array.isArray(parsedData) ? { users: parsedData } : parsedData;
-					if (!backup || !Array.isArray(backup.users)) { alert('❌ فایل پشتیبان نامعتبر است!'); return; }
-					// Legacy VIP_PROXY placeholders: refill from current VIP lists.
-					if (!cachedVipList || cachedVipList.length === 0) { await initVipCache(); }
-					for (const u of backup.users) {
-						if (!u || !u.user_socks5 || typeof u.user_socks5 !== 'string' || !u.user_socks5.trim().startsWith('[')) continue;
-						try {
-							let arr = JSON.parse(u.user_socks5); let changed = false;
-							arr = arr.map(item => {
-								let proxyStr = typeof item === 'object' && item !== null ? item.proxy : item;
-								let countryCode = typeof item === 'object' && item !== null ? item.country : 'UN';
-								if (proxyStr !== 'VIP_PROXY') return item;
-								changed = true;
-								let candidates = (countryCode !== 'UN' && cachedVipProxies[countryCode]) || [];
-								if (!candidates.length && cachedVipList && cachedVipList.length) {
-									countryCode = cachedVipList[Math.floor(Math.random() * cachedVipList.length)];
-									candidates = cachedVipProxies[countryCode] || [];
-								}
-								return { proxy: candidates.length ? candidates[Math.floor(Math.random() * candidates.length)] : '', country: countryCode };
-							});
-							if (changed) u.user_socks5 = JSON.stringify(arr);
-						} catch (err) {}
-					}
-					let restoreSettings = false;
-					if (backup.settings && Object.keys(backup.settings).length > 0) {
-						restoreSettings = await customConfirm('⚙️ فایل پشتیبان شامل تنظیمات پنل است. تنظیمات هم بازگردانی شوند؟');
-					}
-					const overwrite = await customConfirm('کاربران و لینک‌های تکراری با داده فایل بازنویسی شوند؟\\n«لغو» یعنی فقط موارد جدید اضافه شوند.');
-					if (importBtn) { importBtn.disabled = true; importBtn.innerText = '⏳ در حال بازیابی...'; }
-					const res = await fetch('/api/backup/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ backup, overwrite: !!overwrite, restore_settings: !!restoreSettings }) });
-					const data = await res.json().catch(() => null);
-					if (!data || (data.users_restored === undefined && !data.success)) { alert('❌ بازیابی ناموفق بود: ' + ((data && data.error) || ('HTTP ' + res.status))); return; }
-					const summary = 'کاربر: ' + data.users_restored + ' بازیابی، ' + data.users_skipped + ' رد شده، ' + data.users_failed + ' ناموفق\\n'
-						+ 'لینک ثنایی: ' + data.links_restored + ' بازیابی، ' + data.links_skipped + ' رد شده، ' + data.links_failed + ' ناموفق\\n'
-						+ 'تنظیمات: ' + data.settings_restored + ' بازیابی، ' + data.settings_skipped + ' رد شده'
-						+ ((data.errors && data.errors.length) ? '\\nخطاها:\\n' + data.errors.slice(0, 10).join('\\n') : '');
-					alert((data.success ? '✅ بازیابی انجام شد.\\n' : '⚠️ بازیابی با خطا انجام شد.\\n') + summary);
-					if (data.users_restored > 0 || data.links_restored > 0 || data.settings_restored > 0) setTimeout(() => { window.location.reload(); }, 1500);
-				} catch (err) {
-					alert('❌ خطا در خواندن یا پردازش فایل پشتیبان!');
-				} finally {
-					if (importBtn) { importBtn.disabled = false; importBtn.innerText = '📥 بازیابی'; }
-					event.target.value = '';
+		function bwSettingsRestoreDropKey(event) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); triggerImportBackup(); } }
+		function bwSettingsRestoreDrag(event, on) { event.preventDefault(); const el = document.getElementById('settings-restore-drop'); if (el) el.className = 'bw-settings-drop' + (on ? ' dragging' : ''); }
+		function bwSettingsRestoreDrop(event) { event.preventDefault(); bwSettingsRestoreDrag(event, false); const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0]; if (file) bwSettingsPreviewRestoreFile(file); }
+		function bwSettingsClearRestore() {
+			window.bwSettingsState.restoreBackup = null; window.bwSettingsState.restoreFileName = '';
+			const preview = document.getElementById('settings-restore-preview'); if (preview) preview.hidden = true;
+			const input = document.getElementById('backup-file-input'); if (input) input.value = '';
+			const report = document.getElementById('settings-restore-report'); if (report) report.innerHTML = '';
+			bwSettingsSetText('settings-restore-status', '');
+		}
+		async function bwSettingsPreviewRestoreFile(file) {
+			if (!file) return false;
+			bwSettingsSetText('settings-restore-status', 'در حال خواندن و بررسی فایل پشتیبان…');
+			try {
+				const text = await file.text();
+				const parsedData = JSON.parse(text);
+				const backup = Array.isArray(parsedData) ? { users: parsedData } : parsedData;
+				if (!backup || !Array.isArray(backup.users)) { bwSettingsSetText('settings-restore-status', 'فایل پشتیبان نامعتبر است؛ آرایه کاربران پیدا نشد.', 'error'); return false; }
+				if (!cachedVipList || cachedVipList.length === 0) { await initVipCache(); }
+				for (const u of backup.users) {
+					if (!u || !u.user_socks5 || typeof u.user_socks5 !== 'string' || !u.user_socks5.trim().startsWith('[')) continue;
+					try {
+						let arr = JSON.parse(u.user_socks5); let changed = false;
+						arr = arr.map(function(item) {
+							let proxyStr = typeof item === 'object' && item !== null ? item.proxy : item;
+							let countryCode = typeof item === 'object' && item !== null ? item.country : 'UN';
+							if (proxyStr !== 'VIP_PROXY') return item;
+							changed = true;
+							let candidates = (countryCode !== 'UN' && cachedVipProxies[countryCode]) || [];
+							if (!candidates.length && cachedVipList && cachedVipList.length) { countryCode = cachedVipList[Math.floor(Math.random() * cachedVipList.length)]; candidates = cachedVipProxies[countryCode] || []; }
+							return { proxy: candidates.length ? candidates[Math.floor(Math.random() * candidates.length)] : '', country: countryCode };
+						});
+						if (changed) u.user_socks5 = JSON.stringify(arr);
+					} catch (err) {}
 				}
-			};
-			reader.readAsText(file);
+				window.bwSettingsState.restoreBackup = backup;
+				window.bwSettingsState.restoreFileName = file.name || '';
+				const links = Array.isArray(backup.xui_links) ? backup.xui_links : backup.users.flatMap(function(u) { return u && Array.isArray(u.xui_links) ? u.xui_links : []; });
+				const settings = backup.settings && typeof backup.settings === 'object' && !Array.isArray(backup.settings) ? backup.settings : {};
+				const set = function(id, value) { const el = document.getElementById(id); if (el) el.innerText = value; };
+				set('settings-restore-version', backup.version ? 'v' + backup.version : 'نامشخص');
+				set('settings-restore-date', backup.exported_at ? new Date(backup.exported_at).toLocaleString('fa-IR') : 'نامشخص');
+				set('settings-restore-users', backup.users.length);
+				set('settings-restore-links', links.length);
+				set('settings-restore-settings-count', Object.keys(settings).length);
+				set('settings-restore-checksum', backup.checksum ? 'دارد' : 'ندارد');
+				const overwrite = document.getElementById('settings-restore-overwrite'); if (overwrite) overwrite.checked = false;
+				const restoreSettings = document.getElementById('settings-restore-settings'); if (restoreSettings) { restoreSettings.checked = false; restoreSettings.disabled = !Object.keys(settings).length; }
+				const preview = document.getElementById('settings-restore-preview'); if (preview) preview.hidden = false;
+				const report = document.getElementById('settings-restore-report'); if (report) report.innerHTML = '';
+				bwSettingsSetText('settings-restore-status', 'پیش‌نمایش فایل آماده است؛ گزینه‌های بازیابی را انتخاب و شروع کنید.', 'ok');
+				return true;
+			} catch (err) { bwSettingsSetText('settings-restore-status', 'خطا در خواندن یا پردازش فایل پشتیبان.', 'error'); return false; }
+		}
+		async function importUsersBackup(event) {
+			const file = event && event.target && event.target.files && event.target.files[0];
+			if (!file) return false;
+			const ok = await bwSettingsPreviewRestoreFile(file);
+			if (event.target) event.target.value = '';
+			return ok;
+		}
+		async function bwSettingsRunRestore() {
+			const backup = window.bwSettingsState.restoreBackup;
+			if (!backup) { bwSettingsSetText('settings-restore-status', 'اول فایل پشتیبان را انتخاب کنید.', 'error'); return false; }
+			const btn = document.getElementById('settings-restore-btn');
+			const overwrite = !!((document.getElementById('settings-restore-overwrite') || {}).checked);
+			const restoreSettings = !!((document.getElementById('settings-restore-settings') || {}).checked);
+			if (btn) { btn.disabled = true; btn.innerText = 'در حال بازیابی…'; }
+			bwSettingsSetText('settings-restore-status', 'در حال بازیابی اتمیک روی سرور…');
+			try {
+				const res = await fetch('/api/backup/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ backup: backup, overwrite: overwrite, restore_settings: restoreSettings }) });
+				const data = await res.json().catch(function() { return null; });
+				if (!data || (data.users_restored === undefined && !data.success)) { bwSettingsSetText('settings-restore-status', 'بازیابی ناموفق بود: ' + ((data && data.error) || ('HTTP ' + res.status)), 'error'); return false; }
+				const rows = [
+					'کاربر: ' + data.users_restored + ' بازیابی، ' + data.users_skipped + ' رد شده، ' + data.users_failed + ' ناموفق',
+					'لینک ثنایی: ' + data.links_restored + ' بازیابی، ' + data.links_skipped + ' رد شده، ' + data.links_failed + ' ناموفق',
+					'تنظیمات: ' + data.settings_restored + ' بازیابی، ' + data.settings_skipped + ' رد شده'
+				];
+				if (data.errors && data.errors.length) rows.push('خطاها: ' + data.errors.slice(0, 10).join('؛ '));
+				const report = document.getElementById('settings-restore-report');
+				if (report) report.innerHTML = rows.map(function(row) { return '<div class="bw-settings-log-row">' + bwSettingsEsc(row) + '</div>'; }).join('');
+				bwSettingsSetText('settings-restore-status', data.success ? 'بازیابی انجام شد.' : 'بازیابی با خطا انجام شد؛ گزارش را بررسی کنید.', data.success ? 'ok' : 'error');
+				if (data.users_restored > 0 || data.links_restored > 0 || data.settings_restored > 0) setTimeout(function() { window.location.reload(); }, 2500);
+				return !!data.success;
+			} catch (err) { bwSettingsSetText('settings-restore-status', 'خطا در ارتباط با سرور هنگام بازیابی.', 'error'); return false; }
+			finally { if (btn) { btn.disabled = false; btn.innerText = 'شروع بازیابی'; } }
 		}
 		async function changeAdminPassword() {
-			const currentPwd = document.getElementById('change-pwd-current').value.trim();
-			const newPwd = document.getElementById('change-pwd-new').value.trim();
+			const currentEl = document.getElementById('change-pwd-current');
+			const newEl = document.getElementById('change-pwd-new');
+			const repeatEl = document.getElementById('change-pwd-repeat');
+			const currentPwd = currentEl.value.trim(); const newPwd = newEl.value.trim(); const repeatPwd = repeatEl.value.trim();
 			const btn = document.getElementById('change-pwd-btn');
-			if (!currentPwd || !newPwd) { alert('⚠️ وارد کردن رمز عبور فعلی و جدید الزامی است!'); return; }
-			if (newPwd.length < 8) { alert('⚠️ رمز عبور جدید باید حداقل ۸ کاراکتر باشد!'); return; }
-			btn.disabled = true;
-			btn.innerText = 'در حال تغییر...';
-			try {
-				const response = await fetch('/api/change-password', {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ current_password: currentPwd, new_password: newPwd })
-				});
-				const data = await response.json();
-				if (response.ok && data.success) {
-					alert('✅ رمز عبور با موفقیت تغییر کرد.');
-					document.getElementById('change-pwd-current').value = '';
-					document.getElementById('change-pwd-new').value = '';
-					toggleSettingsModal(false);
-				} else { alert('❌ خطا: ' + (data.error || 'عملیات ناموفق بود')); }
-			} catch (err) {
-				alert('خطا در برقراری ارتباط با سرور');
-			} finally {
-				btn.disabled = false;
-				btn.innerText = 'تغییر رمز عبور';
+			const errors = [];
+			['change-pwd-current','change-pwd-new','change-pwd-repeat'].forEach(function(id) { bwSettingsFieldError(id, ''); });
+			if (!currentPwd) errors.push({ id: 'change-pwd-current', message: 'رمز عبور فعلی را وارد کنید.' });
+			if (!newPwd) errors.push({ id: 'change-pwd-new', message: 'رمز عبور جدید را وارد کنید.' });
+			else if (newPwd.length < 8) errors.push({ id: 'change-pwd-new', message: 'رمز عبور جدید باید حداقل ۸ کاراکتر باشد.' });
+			if (!repeatPwd) errors.push({ id: 'change-pwd-repeat', message: 'تکرار رمز عبور جدید را وارد کنید.' });
+			else if (newPwd && repeatPwd !== newPwd) errors.push({ id: 'change-pwd-repeat', message: 'تکرار رمز با رمز جدید یکی نیست.' });
+			if (errors.length) {
+				errors.forEach(function(e) { bwSettingsFieldError(e.id, e.message); });
+				bwSettingsErrorSummary(errors); bwSettingsTab('security');
+				const first = document.getElementById(errors[0].id); if (first && first.focus) first.focus();
+				bwSettingsSetText('settings-password-status', 'فرم تغییر رمز خطا دارد.', 'error'); bwSettingsUpdateDirty();
+				return false;
 			}
+			bwSettingsErrorSummary([]);
+			btn.disabled = true; btn.innerText = 'در حال تغییر…';
+			bwSettingsSetText('settings-password-status', 'در حال تغییر رمز عبور…');
+			try {
+				const response = await fetch('/api/change-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ current_password: currentPwd, new_password: newPwd }) });
+				const data = await response.json().catch(function() { return null; });
+				if (response.ok && data && data.success) {
+					currentEl.value = ''; newEl.value = ''; repeatEl.value = '';
+					bwSettingsResetSecretVisibility(); bwSettingsUpdateDirty();
+					bwSettingsSetText('settings-password-status', 'رمز عبور تغییر کرد؛ سشن‌های دیگر باطل و برای این مرورگر سشن تازه ساخته شد.', 'ok');
+					showToast('رمز عبور با موفقیت تغییر کرد', 'success');
+					return true;
+				}
+				const message = (data && data.error) || 'عملیات تغییر رمز ناموفق بود';
+				bwSettingsSetText('settings-password-status', message, 'error'); bwSettingsErrorSummary([{ message: message }]);
+				if (/فعلی/.test(message)) bwSettingsFieldError('change-pwd-current', message);
+				return false;
+			} catch (err) { bwSettingsSetText('settings-password-status', 'خطا در برقراری ارتباط با سرور', 'error'); return false; }
+			finally { btn.disabled = false; btn.innerText = 'تغییر رمز عبور'; bwSettingsUpdateDirty(); }
 		}
 		async function logoutAdmin() {
 			if (await customConfirm('آیا می‌خواهید از پـنـل خارج شوید؟ ⚠️ ')) {
@@ -19765,8 +20372,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.29.0';
+		const CURRENT_VERSION = '1.30.0';
 		const CHANGELOG = {
+			'1.30.0': 'مرحله پنجم بازطراحی پنل، پاپ‌آپ تنظیمات: قاب تخت سیاه‌وسفید چهارتبی عمومی و ظاهر و ثنایی و همگام‌سازی و امنیت و پشتیبان و سیستم و ابزارها، سربرگ وضعیت نسخه و ثنایی و توکن کلودفلر و ریجن و تغییرات ذخیره‌نشده، فوتر ثابت ذخیره تنظیمات ثنایی، برچسب فوری و محل ذخیره هر کنترل، شانزده قابلیت افزوده شامل تم و سیاه‌سفید و آپدیت دستی و توکن و ریجن و ری‌استارت و نصب اپ و کپی آدرس و خروج و پروکسی تلگرام و سینک لینک ساب و بازکردن ثنایی و حذف راز ذخیره‌شده و آی‌پی پیشنهادی و نمایش رمز و مصرف کلودفلر و D1، حذف برگشت‌پذیر راز ثنایی و تست دقیق مقادیر ذخیره‌نشده، وضعیت و لاگ ساخت‌یافته سینک، تغییر رمز با تکرار و خطای داخل فرم، پشتیبان و بازیابی با پیش‌نمایش و گزارش، لود مستقل بخش‌ها و محافظ ترتیب درخواست؛ قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
 			'1.29.0': 'مرحله چهارم بازطراحی پنل، پاپ‌آپ کلاینت ثنایی: قاب تخت سیاه‌وسفید با سربرگ وضعیت و بج اتصال و نشان داده قدیمی، سه تب مشخصات و مصرف و اینباند و کانفیگ‌ها و اتصال لوکال و عملیات، نمایش فقط‌خواندنی بدون ورودی و چک‌باکس جعلی، متریک حجم و آپلود و دانلود و زمان و محدودیت IP، اینباندهای خود کلاینت و کانفیگ برچسب‌دار با QR و کپی همه، یازده قابلیت افزوده شامل سینک تکی و رفرش کلاینت و ادیت و تنظیمات سریع و کانفیگ تست کاربر لوکال و وضعیت اکسترنال ساب و تاریخچه سینک و ساخت دستی میرور و بازکردن پنل ثنایی، وصل و قطع و جابه‌جایی اتصال با حفظ حسابداری مصرف و برداشتن اکسترنال ساب هنگام قطع، بازشدن فوری با داده کارت و محافظ ترتیب درخواست؛ قانون فقط‌خواندنی ثنایی بدون هیچ استثنای تازه',
 			'1.28.0': 'مرحله سوم بازطراحی پنل، بخش کاربران ثنایی و کارت هر کلاینت: بخش ثنایی داخل همان قاب تخت سیاه‌وسفید کاربران، سربرگ با شمارش و بازه نتیجه و چیپ فیلتر و جستجوی ایمیل و کامنت و Sub ID و اینباند، فیلتر کامل وضعیت و لینک لوکال، نوار تازگی داده با نشان داده قدیمی و در حال به‌روزرسانی، کارت تخت هم‌ابعاد برای همه عرض‌ها با وضعیت متنی و علت انقضا و متریک حجم و آپلود و دانلود و زمان و محدودیت IP و اینباند و کامنت و وضعیت سینک، مشاهده کلاینت و همگام‌سازی فقط برای وصل به لوکال، اسکلت لودینگ و حالت‌های جدا و صفحه‌بندی یکدست؛ اسنپ‌شات و کرون مصرف و پاپ‌آپ کلاینت و قانون فقط‌خواندنی ثنایی بدون تغییر',
@@ -19824,56 +20432,39 @@ async function testUserSocksProxy() {
 const UPDATE_FIX = "constsCURRENT_VERSION='d.d.d'";
 		window.autoUpdateStatusCache = false;
 		async function checkAutoUpdateSetup() {
-			try {
-				const res = await fetch('/api/auto-update-setup', {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ action: 'check' })
-				});
-				const data = await res.json();
-				window.autoUpdateStatusCache = data.auto_update;
-				const toggle = document.getElementById('auto-update-toggle');
-				if (toggle) toggle.checked = data.auto_update;
-				return data;
-			} catch(e) { return null; }
+			const res = await fetch('/api/auto-update-setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'check' }) });
+			const data = await res.json().catch(function() { return null; });
+			if (!res.ok || !data) throw new Error((data && data.error) || ('HTTP ' + res.status));
+			window.autoUpdateStatusCache = data.auto_update;
+			const toggle = document.getElementById('auto-update-toggle'); if (toggle) toggle.checked = !!data.auto_update;
+			return data;
 		}
 		async function handleAutoUpdateToggle(el) {
 			const isChecked = el.checked;
 			el.disabled = true;
+			bwSettingsSetText('settings-system-status', isChecked ? 'در حال فعال‌سازی آپدیت خودکار…' : 'در حال خاموش‌کردن آپدیت خودکار…');
 			try {
 				if (isChecked) {
-					const status = await checkAutoUpdateSetup();
+					const status = await checkAutoUpdateSetup().catch(function() {});
 					if (status && !status.has_token) {
 						el.checked = false;
 						window.pendingCoreAction = 'enable_auto_update';
+						bwSettingsSetText('settings-system-status', 'برای آپدیت خودکار اول توکن کلودفلر را ثبت کنید.', 'error');
 						toggleTokenModal(true);
 					} else {
-						const res = await fetch('/api/auto-update-setup', {
-							method: 'POST',
-							headers: { 'Content-Type': 'application/json' },
-							body: JSON.stringify({ action: 'enable' })
-						});
-						const data = await res.json();
-						if (res.ok && data.success) {
-							showToast('✅ آپدیت خودکار فعال شد.');
-							window.autoUpdateStatusCache = true;
-							el.checked = true;
-						} else { el.checked = false; alert('❌ ' + (data.error || 'خطا در فعال‌سازی')); }
+						const res = await fetch('/api/auto-update-setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'enable' }) });
+						const data = await res.json().catch(function() { return null; });
+						if (res.ok && data && data.success) { showToast('آپدیت خودکار فعال شد.', 'success'); window.autoUpdateStatusCache = true; el.checked = true; bwSettingsSetText('settings-system-status', 'آپدیت خودکار فوری فعال شد.', 'ok'); const s = document.getElementById('settings-auto-update-status'); if (s) s.innerText = 'روشن'; }
+						else { el.checked = false; bwSettingsSetText('settings-system-status', (data && data.error) || 'خطا در فعال‌سازی آپدیت خودکار', 'error'); }
 					}
 				} else {
-					const res = await fetch('/api/auto-update-setup', {
-						method: 'POST',
-						headers: { 'Content-Type': 'application/json' },
-						body: JSON.stringify({ action: 'disable' })
-					});
-					if (res.ok) {
-						showToast('✅ آپدیت خودکار غیرفعال شد.');
-						window.autoUpdateStatusCache = false;
-					} else { el.checked = true; }
+					const res = await fetch('/api/auto-update-setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'disable' }) });
+					const data = await res.json().catch(function() { return null; });
+					if (res.ok && data && data.success) { showToast('آپدیت خودکار غیرفعال شد.', 'success'); window.autoUpdateStatusCache = false; bwSettingsSetText('settings-system-status', 'آپدیت خودکار فوری خاموش شد.', 'ok'); const s = document.getElementById('settings-auto-update-status'); if (s) s.innerText = 'خاموش'; }
+					else { el.checked = true; bwSettingsSetText('settings-system-status', (data && data.error) || 'خطا در خاموش‌کردن آپدیت خودکار', 'error'); }
 				}
-			} finally {
-				el.disabled = false;
-			}
+			} catch (e) { el.checked = !isChecked; bwSettingsSetText('settings-system-status', 'خطا در ارتباط با سرور برای آپدیت خودکار', 'error'); }
+			finally { el.disabled = false; }
 		}
 		function compareVersions(a, b) {
 			const pa = String(a).split('.').map(n => parseInt(n, 10) || 0);
@@ -19886,23 +20477,23 @@ const UPDATE_FIX = "constsCURRENT_VERSION='d.d.d'";
 		// Manual only: never auto-check, never auto-popup an update announcement.
 		async function checkForUpdates(isManual = false) {
 			if (!isManual) return;
-			const btn = document.getElementById('update-toggle');
+			const btn = document.getElementById('update-toggle'); const settingsBtn = document.getElementById('settings-update-check-btn');
 			try {
-				if (btn) btn.classList.add('animate-pulse');
+				if (btn) btn.classList.add('animate-pulse'); if (settingsBtn) settingsBtn.disabled = true; if (typeof bwSettingsSetText === 'function') bwSettingsSetText('settings-system-status', 'در حال بررسی دستی آپدیت…');
 				const res = await fetchWithFallbackUI('Source.js?t=' + Date.now());
 				if (!res.ok) throw new Error('Network response was not ok');
 				const text = await res.text();
 				const match = text.match(/CURRENT_VERSION.*?['"]([0-9]+\.[0-9]+\.[0-9]+)['"]/i);
 				const latestVersion = match ? match[1] : null;
 				if (latestVersion && compareVersions(latestVersion, CURRENT_VERSION) > 0) {
-					toggleUpdateModal(true, latestVersion);
+					if (typeof bwSettingsSetText === 'function') bwSettingsSetText('settings-system-status', 'نسخه جدید v' + latestVersion + ' در دسترس است؛ تغییرات در پنجره آپدیت نمایش داده می‌شود.', 'ok'); toggleUpdateModal(true, latestVersion);
 				} else {
-					alert('شما در حال استفاده از آخرین نسخه (v' + CURRENT_VERSION + ') هستید.');
+					if (typeof bwSettingsSetText === 'function') bwSettingsSetText('settings-system-status', 'شما در حال استفاده از آخرین نسخه (v' + CURRENT_VERSION + ') هستید.', 'ok'); alert('شما در حال استفاده از آخرین نسخه (v' + CURRENT_VERSION + ') هستید.');
 				}
 			} catch (err) {
-				alert('خطا لطفا از طریق ربات اقدام کنید');
+				if (typeof bwSettingsSetText === 'function') bwSettingsSetText('settings-system-status', 'بررسی آپدیت ناموفق بود.', 'error'); alert('خطا لطفا از طریق ربات اقدام کنید');
 			} finally {
-				if (btn) btn.classList.remove('animate-pulse');
+				if (btn) btn.classList.remove('animate-pulse'); if (settingsBtn) settingsBtn.disabled = false;
 			}
 		}
 		function toggleTokenModal(show) {
@@ -19917,7 +20508,11 @@ const UPDATE_FIX = "constsCURRENT_VERSION='d.d.d'";
 					if (titleEl) titleEl.innerText = 'تأیید توکن برای تغییر ریجن';
 					if (msgEl) msgEl.innerText = 'برای مشاهده و تغییر ریجن پنل (Placement)، ابتدا باید توکن کلودفلر خود را وارد کنید.';
 					if (btn) btn.innerText = 'ثبت توکن و ورود به بخش ریجن';
-				} else if (window.pendingCoreAction === 'enable_auto_update') {
+				} else if (window.pendingCoreAction === 'save_token') {
+				if (titleEl) titleEl.innerText = 'ثبت یا تغییر توکن کلودفلر';
+				if (msgEl) msgEl.innerText = 'توکن بررسی و روی پنل ذخیره می‌شود؛ وضعیت آپدیت خودکار با این ثبت تغییر نمی‌کند.';
+				if (btn) btn.innerText = 'بررسی و ثبت توکن';
+			} else if (window.pendingCoreAction === 'enable_auto_update') {
 					if (titleEl) titleEl.innerText = 'تأیید توکن کلودفلر';
 					if (msgEl) msgEl.innerText = 'برای فعال‌سازی آپدیت خودکار، لطفاً توکن کلودفلر خود را وارد کنید.';
 					if (btn) btn.innerText = 'ثبت توکن و فعال‌سازی';
@@ -19980,6 +20575,21 @@ const UPDATE_FIX = "constsCURRENT_VERSION='d.d.d'";
 				});
 				return;
 			}
+			if (window.pendingCoreAction === 'save_token') {
+				btn.disabled = true; btn.innerText = 'در حال بررسی توکن…';
+				try {
+					const res = await fetch('/api/auto-update-setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save_token', token: token }) });
+					const data = await res.json().catch(function() { return null; });
+					if (res.ok && data && data.success) {
+						window.pendingCoreAction = null; toggleTokenModal(false);
+						showToast('توکن کلودفلر ثبت شد.', 'success');
+						bwSettingsSetText('settings-system-status', 'توکن کلودفلر ثبت شد؛ آپدیت خودکار تغییر نکرد.', 'ok');
+						bwSettingsLoadSystem(true);
+					} else alert('خطا در بررسی توکن: ' + ((data && data.error) || 'ناشناخته'));
+				} catch (e) { alert('خطا در ارتباط با سرور'); }
+				finally { btn.disabled = false; btn.innerText = 'بررسی و ثبت توکن'; }
+				return;
+			}
 			toggleTokenModal(false);
 			if (window.pendingCoreAction === 'enable_auto_update') {
 				try {
@@ -19990,7 +20600,7 @@ const UPDATE_FIX = "constsCURRENT_VERSION='d.d.d'";
 					});
 					const data = await res.json();
 					if (res.ok && data.success) {
-						showToast('✅ آپدیت خودکار با موفقیت فعال شد.');
+						showToast('✅ آپدیت خودکار با موفقیت فعال شد.'); if (typeof bwSettingsLoadSystem === 'function') bwSettingsLoadSystem(true);
 						window.autoUpdateStatusCache = true;
 						const toggle = document.getElementById('auto-update-toggle');
 						if (toggle) toggle.checked = true;

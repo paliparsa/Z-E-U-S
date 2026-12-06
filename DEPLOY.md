@@ -346,6 +346,31 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.30.0 redesign step 5: settings popup.
+Flat black/white four-tab frame (general/appearance, Sanaei/sync,
+security/backup, system/tools) with version/Sanaei/Cloudflare-token/
+region/dirty header and one sticky Sanaei-save footer. Immediate
+controls are labeled with where they are stored; the Sanaei form
+stays unsaved until the footer save. Sixteen added capabilities:
+theme, grayscale, manual update check/changelog/apply, Cloudflare
+token status/register/change (save-only, auto-update untouched),
+current region, restart, PWA install, copy panel address, logout,
+Telegram proxy, external-sub link sync, open Sanaei, delete stored
+Sanaei secret, suggested clean IPs, show/hide passwords, current
+version plus Cloudflare/D1 usage. Browser-preference reset touches
+only list UI, refresh rate and grayscale. Pending secret clear is
+reversible until save and connection test honors it without saving;
+secrets are never displayed. Equal Sanaei status metrics, both sync
+actions through the progress popup, structured/filterable/copyable
+sync log, password change with repeat and inline errors (other
+sessions revoked, fresh session for this browser), backup counts
+with secret-exclusion note, restore drop/preview/options/inline
+report with existing checksum/atomic server restore. Settings opens
+immediately; Sanaei/token/region load independently with section
+errors/retry and a request-order guard. Child update/token/region/
+Telegram/PWA popups share the flat frame. Sanaei read-only rules
+unchanged: no client mutation, only dedicated externalLinks.
+
 1.29.0 redesign step 4: Sanaei client popup.
 Flat black/white frame/header with textual status, mirror/linked/
 unlinked badge and stale-data marker; explicit read-only note and
