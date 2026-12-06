@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.25.0";
+const BLUE_WORKER_VERSION = "1.25.1";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -3415,10 +3415,19 @@ const Router = {
 						const status = String(url.searchParams.get("status") || "all");
 						const sort = String(url.searchParams.get("sort") || "newest");
 						const where = [], binds = [];
+						// v1.25.1: filter/sort use the same expired meaning as the
+						// user card (volume, request limit, or time expiry from
+						// creation / first connection). One shared SQL expression
+						// feeds the list, the filtered total and pagination; the
+						// expiry sort uses the calculated expiry instant, with
+						// unlimited and not-started users last. Read-only GET.
+						const expiryStartMsSql = "(CASE WHEN start_on_first_connect = 1 THEN first_connection_time WHEN created_at IS NOT NULL THEN CAST(ROUND((julianday(created_at) - 2440587.5) * 86400000) AS INTEGER) END)";
+						const expiryAtMsSql = "(CASE WHEN expiry_days IS NOT NULL AND expiry_days > 0 AND " + expiryStartMsSql + " IS NOT NULL THEN " + expiryStartMsSql + " + expiry_days * 86400000 END)";
+						const expiredSql = "((limit_gb IS NOT NULL AND limit_gb > 0 AND COALESCE(used_gb, 0) >= limit_gb) OR (limit_req IS NOT NULL AND limit_req > 0 AND COALESCE(used_req, 0) >= limit_req) OR (" + expiryAtMsSql + " IS NOT NULL AND " + expiryAtMsSql + " < ?))";
 						if (q) { where.push("(username LIKE ? OR uuid LIKE ?)"); binds.push("%" + q + "%", "%" + q + "%"); }
-						if (status === "active") where.push("is_active = 1 AND (limit_gb IS NULL OR used_gb < limit_gb)");
+						if (status === "active") { where.push("COALESCE(is_active, 1) <> 0 AND NOT " + expiredSql); binds.push(Date.now()); }
 						else if (status === "inactive") where.push("is_active = 0");
-						else if (status === "expired") where.push("(is_active = 0 OR (limit_gb IS NOT NULL AND used_gb >= limit_gb))");
+						else if (status === "expired") { where.push(expiredSql); binds.push(Date.now()); }
 						else if (status === "online" || status === "offline") {
 							const onlineNames = [...GLOBAL_ACTIVE_IPS.keys()];
 							if (status === "online") {
@@ -3427,7 +3436,7 @@ const Router = {
 							} else if (onlineNames.length) { where.push("username NOT IN (" + onlineNames.map(() => "?").join(",") + ")"); binds.push(...onlineNames); }
 						}
 						const whereSql = where.length ? " WHERE " + where.join(" AND ") : "";
-						const orderSql = sort === "name" ? "username ASC" : sort === "usage-desc" ? "used_gb DESC" : sort === "usage-asc" ? "used_gb ASC" : sort === "expiry-asc" ? "created_at ASC" : "id DESC";
+						const orderSql = sort === "name" ? "username ASC" : sort === "usage-desc" ? "used_gb DESC" : sort === "usage-asc" ? "used_gb ASC" : sort === "expiry-asc" ? "(" + expiryAtMsSql + " IS NULL) ASC, " + expiryAtMsSql + " ASC, username ASC" : "id DESC";
 						const statsIncluded = url.searchParams.get("stats") !== "0";
 						// One combined aggregate (filtered total + global stats);
 						// heavy stats only when the client asks (max ~1/min).
@@ -18467,9 +18476,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.25.0';
+		const CURRENT_VERSION = '1.25.1';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.25.1': 'یکی‌شدن فیلتر و مرتب‌سازی کاربران لوکال با وضعیت واقعی کارت‌ها: فعال یعنی روشن دستی و منقضی‌نشده، منقضی یعنی اتمام حجم یا درخواست یا زمان، غیرفعال یعنی خاموش دستی؛ شمارش و صفحه‌بندی با همان تعریف و مرتب‌سازی انقضا بر اساس زمان انقضای واقعی با نامحدود و شروع‌نشده در آخر لیست',
 			'1.25.0': 'یکدست‌سازی همه مودال‌های پنل: سیستم مشترک باز و بسته شدن، Escape و کلیک پس‌زمینه با هشدار تغییرات ذخیره‌نشده، قفل اسکرول پشت مودال، فوکوس و گردش Tab داخل مودال و برگشت فوکوس، دسترس‌پذیری و ظاهر سیاه‌وسفید و bottom-sheet موبایل هماهنگ، بدون تغییر منطق ذخیره و سینک و حجم و ثنایی',
 			'1.24.0': 'کوچک‌تر شدن کل پنل: حذف زوم ۱٫۲۵ و مقیاس یکدست فونت و فاصله در دسکتاپ، تبلت، موبایل، مودال‌ها و پاپ‌آپ‌ها، با حفظ دکمه‌های لمسی ۴۴ پیکسلی و ابعاد یکدست کارت‌های لوکال',
 			'1.23.0': 'اصلاح کامل لینک‌های اکسترنال ساب: لینک مطلوب واحد با توکن و مقایسه دقیق، تشخیص خودکار لینک‌های قدیمی و صف ماندگار، پردازش ترتیبی آروم با کول‌داون ریت‌لیمیت، دکمه جدا همگام‌سازی لینک‌های ساب و پاپ‌آپ جزئیات دانه‌دانه هر کلاینت',

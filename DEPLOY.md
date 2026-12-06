@@ -346,6 +346,16 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.25.1 local filter/sort fix: the local users filter now
+uses the same expired meaning as the user card — volume,
+request limit, or time expiry from creation / first
+connection. Active = manually on and not expired, expired =
+really expired, inactive = manually off; the filtered total
+and pagination share that definition, and the expiry sort
+orders by the calculated expiry instant with unlimited and
+not-started users last. No quota, sync or Sanaei logic
+changes and no writes in the list GET.
+
 1.25.0 unified modals: every dashboard modal shares one
 open/close manager (stack, Escape and backdrop close for the top
 modal only, unsaved-changes warning for settings/user forms,
