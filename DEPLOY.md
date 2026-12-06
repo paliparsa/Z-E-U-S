@@ -81,8 +81,8 @@ Do not paste tokens into chat or commit them; GitHub secrets only.
 
 ## Versioning
 
-Versions were renumbered from 1 (current: **v1.6.0** = generation 1, sixth
-update, fix counter 0). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
+Versions were renumbered from 1 (current: **v1.6.1** = generation 1, sixth
+update, fix counter 1). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
 fix = patch+1 (`1.4.0 -> 1.4.1`), big rewrite = major+1 (`1.x -> 2.0.0`).
 `CURRENT_VERSION` in `Source.js` is the single source of truth; keep
 `package.json` version in sync. Update checks are manual only (update button);
@@ -164,3 +164,18 @@ and the stop button. The 3x-ui settings section is redesigned into
 connection / sync-behavior / status / collapsible-log sections with
 a red/green connection capsule and mirror/pending counts; all
 setting keys, ids and handlers preserved.
+1.6.1 external-sub verification + progress accuracy: adding the local
+subscription to a 3x-ui client (POST
+{panelBase+webBasePath}/panel/api/clients/{email}/externalLinks, full
+replacement set) now fetches the client's current externalLinks first
+and preserves them, aborting if that fetch fails instead of wiping
+other links; after the POST (and after the client-update fallback) it
+reads the client back and only logs external_sub_added when the entry
+is present and enabled, external_sub_added_unverified when the panel
+does not expose externalLinks on read, and falls through to the
+fallback when the read-back shows it missing/disabled. Failure logs
+carry the exact endpoint + HTTP status. Manual-sync progress uses a
+server totalWork estimate (active clients + cleanup candidates) with
+per-round processed/total/phase/currentClient, percent =
+processed/totalWork capped at 99 while pending, phase weights, ETA
+and a smooth bar transition.

@@ -626,7 +626,7 @@ function obfuscateSourceForUpdate(sourceCode) {
 	const fixRegex = new RegExp("(?:const|let|var)\\s+UPDATE_" + "FIX\\s*=\\s*(['\"])([^'\"]+)\\1");
 	const verMatch = code.match(verRegex);
 	const fixMatch = code.match(fixRegex);
-	const versionStr = verMatch ? verMatch[2] : "1.6.0";
+	const versionStr = verMatch ? verMatch[2] : "1.6.1";
 	const updateFixStr = fixMatch ? fixMatch[2] : "constsCURRENT_VERSION='d.d.d'";
 	const xorKey1 = 198;
 	const xorKey2 = 124;
@@ -3408,10 +3408,11 @@ const XuiService = {
             await this.login(cfg);
             r = await doFetch();
         }
-        if (r.status >= 300 && r.status < 400) throw new Error("پنل ثنایی ریدایرکت داد (" + r.status + ")؛ آدرس پنل را بررسی کنید");
+        const endpoint = (opts.method || "GET") + " /panel/api" + path;
+        if (r.status >= 300 && r.status < 400) throw new Error(endpoint + " -> HTTP " + r.status + " ریدایرکت؛ آدرس پنل را بررسی کنید");
         let data;
-        try { data = await r.json(); } catch (_) { throw new Error("پاسخ غیرمنتظره از پنل ثنایی (" + r.status + ")"); }
-        if (!r.ok || !data || data.success === false) throw new Error("خطای پنل ثنایی: " + String((data && data.msg) || r.status).slice(0, 200));
+        try { data = await r.json(); } catch (_) { throw new Error(endpoint + " -> HTTP " + r.status + " پاسخ غیرمنتظره از پنل ثنایی"); }
+        if (!r.ok || !data || data.success === false) throw new Error(endpoint + " -> HTTP " + r.status + ": " + String((data && data.msg) || r.status).slice(0, 200));
         return data.obj;
     },
     normalizeClient(item, inboundMap) {
@@ -3900,12 +3901,13 @@ const XuiService = {
         if (protos.includes("wireguard") && !client.privateKey && !client.password) client.password = this.randomSecret();
         return client;
     },
-    async getClientRaw(env, email) {
+    async getClientRaw(env, email, throwOnError = false) {
         try {
             const obj = await this.request(env, "/clients/get/" + encodeURIComponent(email));
             const raw = (obj && obj.client && typeof obj.client === "object") ? obj.client : obj;
             if (raw && raw.email) return { raw, inboundIds: Array.isArray(obj.inboundIds) ? obj.inboundIds.map(Number) : (Array.isArray(raw.inboundIds) ? raw.inboundIds.map(Number) : []) };
-        } catch (_) {}
+            if (throwOnError) throw new Error("GET /panel/api/clients/get/" + encodeURIComponent(email) + " -> پاسخ بدون کلاینت");
+        } catch (e) { if (throwOnError) throw e; }
         return null;
     },
     async findClient(env, email, force = true) {
@@ -4066,9 +4068,9 @@ const XuiService = {
     async getSyncSettings(env) {
         // countries: 0/empty = curated 12-country default; -1 = ALL
         // available countries; positive = explicit numeric limit.
-        const out = { autoProvision: true, externalSub: true, countries: 0, publicHost: "", lastSyncAt: 0, lastSyncStatus: "", externalUnsupportedUntil: 0, cleanIp: "", reconcileCursor: "" };
+        const out = { autoProvision: true, externalSub: true, countries: 0, publicHost: "", lastSyncAt: 0, lastSyncStatus: "", externalUnsupportedUntil: 0, cleanIp: "", reconcileCursor: "", externalFallbackV154: false, externalReverifyV161: false };
         try {
-            const rows = await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('xui_auto_provision','xui_external_sub','xui_countries_count','xui_countries_all_migrated','xui_public_host','xui_last_sync_at','xui_last_sync_status','xui_external_sub_unsupported_until','xui_clean_ip','xui_reconcile_cursor','xui_external_fallback_v154')").all();
+            const rows = await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('xui_auto_provision','xui_external_sub','xui_countries_count','xui_countries_all_migrated','xui_public_host','xui_last_sync_at','xui_last_sync_status','xui_external_sub_unsupported_until','xui_clean_ip','xui_reconcile_cursor','xui_external_fallback_v154','xui_external_reverify_v161')").all();
             let rawCountries = null, countriesMigrated = false;
             for (const r of (rows.results || [])) {
                 if (r.key === "xui_auto_provision") out.autoProvision = r.value !== "0";
@@ -4082,6 +4084,7 @@ const XuiService = {
                 if (r.key === "xui_clean_ip") out.cleanIp = String(r.value || "").trim();
                 if (r.key === "xui_reconcile_cursor") out.reconcileCursor = String(r.value || "");
                 if (r.key === "xui_external_fallback_v154") out.externalFallbackV154 = r.value === "1";
+                if (r.key === "xui_external_reverify_v161") out.externalReverifyV161 = r.value === "1";
             }
             if (rawCountries !== null) {
                 const parsed = parseInt(rawCountries);
@@ -4098,6 +4101,21 @@ const XuiService = {
                 await this.setSetting(env, "xui_external_sub_unsupported_until", "0");
                 try { await env.DB.prepare("UPDATE xui_links SET external_sub_state = ?, external_sub_retry_at = ? WHERE external_sub_state = ?").bind("", 0, "legacy").run(); } catch (_) {}
                 await this.setSetting(env, "xui_external_fallback_v154", "1");
+            }
+            if (!out.externalReverifyV161) {
+                // v1.6.1: links marked added before read-back verification
+                // existed may not actually be present on the 3x-ui client.
+                // Clear that stale marker once so the normal batched,
+                // active-only reconcile re-adds and verifies each one.
+                let cleared = false;
+                try {
+                    await env.DB.prepare("UPDATE xui_links SET external_sub_url = '', external_sub_state = '', external_sub_retry_at = 0 WHERE external_sub_url <> '' OR external_sub_state IN ('added', 'added_unverified')").run();
+                    cleared = true;
+                } catch (_) {}
+                if (cleared) {
+                    await this.setSetting(env, "xui_external_reverify_v161", "1");
+                    out.externalReverifyV161 = true;
+                }
             }
             if (!countriesMigrated) {
                 await this.setSetting(env, "xui_countries_all_migrated", "1");
@@ -4350,71 +4368,91 @@ const XuiService = {
         if (!sync.externalSub) return false;
         const value = this.localSubUrl(host, username);
         if (!value) { await this.logSync(env, "warn", "external_sub_no_host", client.email, username, "دامنه عمومی پنل هنوز مشخص نیست"); return false; }
-        // Already added in a previous sync: never re-check/re-POST.
+        // Already added (and verified, or accepted as unverified) in a
+        // previous sync: never re-check/re-POST.
         if (link && link.external_sub_url === value) return false;
         // Negative cache: legacy panel without externalLinks support is
         // retried at most once a day (or after a client update clears it).
         if (sync.externalUnsupportedUntil && Date.now() < sync.externalUnsupportedUntil) return false;
         if (link && Number(link.external_sub_retry_at) > Date.now()) return false;
-        if (counts && (counts.externalAttempts || 0) >= 10) { counts.pending = (counts.pending || 0) + 1; return false; }
-        if (counts) counts.externalAttempts = (counts.externalAttempts || 0) + 1;
-        let existing = Array.isArray(client.externalLinks) ? client.externalLinks : null;
-        let rawClient = (client._raw && typeof client._raw === "object") ? client._raw : null;
+        if (counts && (counts.externalAttempts || 0) >= 10) { counts.pending = (counts.pending || 0) + 1; counts.pendingExternal = (counts.pendingExternal || 0) + 1; if (!counts.currentClient) counts.currentClient = client.email; return false; }
+        if (counts) { counts.externalAttempts = (counts.externalAttempts || 0) + 1; counts.phase = "اکسترنال ساب"; counts.currentClient = client.email; }
+        const extEndpoint = "POST /panel/api/clients/" + encodeURIComponent(client.email) + "/externalLinks";
+        const updEndpoint = "POST /panel/api/clients/update/" + encodeURIComponent(client.email);
+        const failWithRetry = async (detail) => {
+            const retry = await this.noteRetry(env, client.email, "external_sub", detail);
+            try { await env.DB.prepare("UPDATE xui_links SET external_sub_state = ?, external_sub_retry_at = ? WHERE client_email = ?").bind("failed", retry.next, client.email).run(); } catch (_) {}
+            if (link) link.external_sub_retry_at = retry.next;
+            await this.logSync(env, "warn", "external_sub_failed", client.email, username, detail);
+            return false;
+        };
+        // The externalLinks POST is a FULL replacement set, so always fetch
+        // the client's current links first and preserve them. If that fetch
+        // fails we abort instead of posting a set containing only ours and
+        // wiping the client's other external links.
+        let rawClient = null;
         let rawInboundIds = Array.isArray(client.inboundIds) ? client.inboundIds : [];
-        if (existing === null) {
-            const got = await this.getClientRaw(env, client.email).catch(() => null);
-            if (got) {
-                rawClient = got.raw;
-                if (got.inboundIds && got.inboundIds.length) rawInboundIds = got.inboundIds;
-                existing = Array.isArray(got.raw.externalLinks) ? got.raw.externalLinks : [];
-            } else {
-                existing = rawClient && Array.isArray(rawClient.externalLinks) ? rawClient.externalLinks : [];
-            }
+        let existing = null;
+        try {
+            const got = await this.getClientRaw(env, client.email, true);
+            rawClient = got.raw;
+            if (got.inboundIds && got.inboundIds.length) rawInboundIds = got.inboundIds;
+            if (Array.isArray(got.raw.externalLinks)) existing = got.raw.externalLinks;
+        } catch (e) {
+            return failWithRetry(String((e && e.message) || e) + " | aborted before " + extEndpoint + " to preserve existing externalLinks");
         }
+        if (existing === null) existing = Array.isArray(client.externalLinks) ? client.externalLinks : [];
         const norm = (e) => {
             const o = { kind: String(e.kind || "link"), value: String(e.value || ""), remark: String(e.remark || ""), enable: e.enable !== false, expiryTime: Number(e.expiryTime) || 0 };
             if (e.namePrefix) o.namePrefix = String(e.namePrefix);
             return o;
         };
-        const kept = existing.map(norm).filter((e) => e.value && e.value !== value && !(e.kind === "subscription" && e.remark === "Blue Worker"));
-        const markAdded = async (via) => {
-            try { await env.DB.prepare("UPDATE xui_links SET external_sub_url = ?, external_sub_state = ?, external_sub_retry_at = 0 WHERE client_email = ?").bind(value, "added", client.email).run(); } catch (_) {}
-            if (link) { link.external_sub_url = value; link.external_sub_state = "added"; link.external_sub_retry_at = 0; }
-            await this.logSync(env, "info", "external_sub_added", client.email, username, value + (via ? " (" + via + ")" : ""));
+        const markAdded = async (via, verified) => {
+            const state = verified ? "added" : "added_unverified";
+            try { await env.DB.prepare("UPDATE xui_links SET external_sub_url = ?, external_sub_state = ?, external_sub_retry_at = 0 WHERE client_email = ?").bind(value, state, client.email).run(); } catch (_) {}
+            if (link) { link.external_sub_url = value; link.external_sub_state = state; link.external_sub_retry_at = 0; }
+            await this.logSync(env, "info", verified ? "external_sub_added" : "external_sub_added_unverified", client.email, username,
+                value + (via ? " (" + via + ")" : "") + (verified ? " [verified read-back]" : " [read-back does not expose externalLinks]"));
         };
-        if (existing.some((e) => String(e.value || "") === value)) {
+        // Already present and enabled: done. Present but disabled falls
+        // through so the POST below re-enables it.
+        if (existing.some((e) => String(e.value || "") === value && e.enable !== false)) {
             try { await env.DB.prepare("UPDATE xui_links SET external_sub_url = ?, external_sub_state = ?, external_sub_retry_at = 0 WHERE client_email = ?").bind(value, "added", client.email).run(); } catch (_) {}
             if (link) { link.external_sub_url = value; link.external_sub_state = "added"; }
             return false;
         }
-        const entry = { kind: "subscription", value, remark: "Blue Worker", enable: true, expiryTime: client.expiryTime > 0 ? client.expiryTime : 0 };
+        const kept = existing.map(norm).filter((e) => e.value && e.value !== value && !(e.kind === "subscription" && e.remark === "Blue Worker"));
+        const entry = { kind: "subscription", value, remark: "Blue Worker", enable: true, expiryTime: 0, namePrefix: "" };
         const links = kept.concat([entry]);
+        // Read back after a write: 'verified' = present + enabled,
+        // 'missing' = field exposed but our entry absent/disabled,
+        // 'unverified' = panel does not expose externalLinks on read.
+        const verifyReadBack = async () => {
+            const got = await this.getClientRaw(env, client.email).catch(() => null);
+            if (!got || !Array.isArray(got.raw.externalLinks)) return "unverified";
+            return got.raw.externalLinks.some((e) => String(e.value || "") === value && e.enable !== false) ? "verified" : "missing";
+        };
         const unsupported = (m) => /404|405|not found|legacy|unknown|unsupported|مسیر|نامعتبر|پشتیبانی نمی/i.test(String(m || ""));
         let primaryError = "";
         try {
             await this.request(env, "/clients/" + encodeURIComponent(client.email) + "/externalLinks", { method: "POST", body: { externalLinks: links } });
-            await markAdded("");
+            const verdict = await verifyReadBack();
+            if (verdict === "missing") throw new Error(extEndpoint + " -> HTTP 200 but read-back GET /panel/api/clients/get/" + encodeURIComponent(client.email) + " shows externalLinks missing/disabled");
+            XUI_CACHE.clients = null;
+            await markAdded("", verdict === "verified");
             return true;
         } catch (e) { primaryError = String((e && e.message) || e); }
         // Fallback: some panels have no dedicated externalLinks endpoint but
         // accept externalLinks inside the client update payload.
         let fallbackError = "";
         try {
-            if (!rawClient) {
-                const got = await this.getClientRaw(env, client.email).catch(() => null);
-                if (got) { rawClient = got.raw; if (got.inboundIds && got.inboundIds.length) rawInboundIds = got.inboundIds; }
-            }
-            if (!rawClient || !rawClient.email) throw new Error("کلاینت برای آپدیت پیدا نشد");
+            if (!rawClient || !rawClient.email) throw new Error(updEndpoint + " -> کلاینت برای آپدیت پیدا نشد");
             const qs = rawInboundIds.length ? "?inboundIds=" + rawInboundIds.join(",") : "";
             await this.request(env, "/clients/update/" + encodeURIComponent(client.email) + qs, { method: "POST", body: { ...rawClient, externalLinks: links, inboundIds: rawInboundIds } });
-            // Verify when the panel lets us read the client back: an update
-            // that silently drops externalLinks is not a success.
-            const verify = await this.getClientRaw(env, client.email).catch(() => null);
-            if (verify && Array.isArray(verify.raw.externalLinks) && !verify.raw.externalLinks.some((e) => String(e.value || "") === value)) {
-                throw new Error("externalLinks در آپدیت کلاینت ذخیره نشد (پشتیبانی نمی‌شود)");
-            }
+            const verdict = await verifyReadBack();
+            if (verdict === "missing") throw new Error(updEndpoint + " -> HTTP 200 but read-back shows externalLinks missing/disabled (پشتیبانی نمی‌شود)");
             XUI_CACHE.clients = null;
-            await markAdded("via client update");
+            await markAdded("via client update", verdict === "verified");
             return true;
         } catch (e) { fallbackError = String((e && e.message) || e); }
         const detail = "externalLinks: " + primaryError + " | update: " + fallbackError;
@@ -4426,11 +4464,7 @@ const XuiService = {
             await this.logSync(env, "warn", "external_sub_legacy", client.email, username, "اکسترنال ساب پشتیبانی نمی‌شود؛ " + detail);
             return false;
         }
-        const retry = await this.noteRetry(env, client.email, "external_sub", detail);
-        try { await env.DB.prepare("UPDATE xui_links SET external_sub_state = ?, external_sub_retry_at = ? WHERE client_email = ?").bind("failed", retry.next, client.email).run(); } catch (_) {}
-        if (link) link.external_sub_retry_at = retry.next;
-        await this.logSync(env, "warn", "external_sub_failed", client.email, username, detail);
-        return false;
+        return failWithRetry(detail);
     },
     isOwnConfigLink(link, host, user) {
         const l = String(link || "");
@@ -4508,7 +4542,7 @@ const XuiService = {
         // external-sub attempts and ~20s per run; the rest continues on
         // the next cron minute. Conflicts/errors back off exponentially
         // (xui_retry) instead of retrying every minute.
-        const counts = { created: 0, linked: 0, skipped: 0, updated: 0, renamed: 0, deleted: 0, unlinked: 0, externalAdded: 0, externalAttempts: 0, proxiesAdded: 0, topups: 0, topupAttempts: 0, pending: 0, pendingProvision: 0, pendingRepair: 0, skippedInactive: 0, deletedInactive: 0, processed: 0, errors: 0, clients: 0 };
+        const counts = { created: 0, linked: 0, skipped: 0, updated: 0, renamed: 0, deleted: 0, unlinked: 0, externalAdded: 0, externalAttempts: 0, proxiesAdded: 0, topups: 0, topupAttempts: 0, pending: 0, pendingProvision: 0, pendingRepair: 0, pendingExternal: 0, skippedInactive: 0, deletedInactive: 0, processed: 0, totalWork: 0, total: 0, phase: "آپدیت", currentClient: "", errors: 0, clients: 0 };
         // No module-level promise is cached/shared between requests
         // (handle_cross_request_promise_resolution): the in-flight guard
         // is the DB lock below (settings token+timestamp, stale expiry).
@@ -4546,6 +4580,18 @@ const XuiService = {
                 const usersByName = new Map(userRows.map((u) => [u.username, u]));
                 const linksByUser = new Map();
                 for (const l of linkRows) { if (!linksByUser.has(l.username)) linksByUser.set(l.username, []); linksByUser.get(l.username).push(l); }
+                // Progress denominator (v1.6.1): active clients plus, on a
+                // manual sync, the inactive managed mirrors cleanup will
+                // delete. Returned every round so the UI percent is
+                // processed/totalWork against a stable estimate.
+                {
+                    const clientByEmail0 = new Map(clients.map((c) => [c.email, c]));
+                    const cleanupCandidates = (opts.cleanupInactive && clients.length > 0)
+                        ? linkRows.filter((l) => l.managed && clientByEmail0.has(l.client_email) && !this.clientIsActive(clientByEmail0.get(l.client_email))).length : 0;
+                    counts.totalWork = clients.filter((c) => this.clientIsActive(c)).length + cleanupCandidates;
+                    counts.total = counts.totalWork;
+                    counts.phase = cleanupCandidates ? "پاک‌سازی" : "آپدیت";
+                }
                 // deletions / renames (skip when list is empty: likely an
                 // outage or partial response, never mass-delete mirrors)
                 if (clients.length > 0) {
@@ -4607,6 +4653,9 @@ const XuiService = {
                         linksByUser.set(link.username, siblings.filter((l) => l.id !== link.id));
                         const li = linkRows.indexOf(link); if (li >= 0) linkRows.splice(li, 1);
                         counts.deletedInactive++;
+                        counts.processed++;
+                        counts.phase = "پاک‌سازی";
+                        counts.currentClient = link.client_email;
                         await this.logSync(env, "info", "mirror_deleted_inactive", link.client_email, link.username, "کلاینت ثنایی غیرفعال/منقضی است؛ آینه لوکال در همگام‌سازی دستی پاک شد");
                     }
                 }
@@ -4650,8 +4699,8 @@ const XuiService = {
                 let provisions = 0;
                 for (let ci = 0; ci < clients.length; ci++) {
                     const client = clients[ci];
-                    if (Date.now() > deadline) { counts.pending += clients.length - ci; break; }
-                    counts.processed++;
+                    if (Date.now() > deadline) { counts.pending += clients.slice(ci).filter((c) => this.clientIsActive(c)).length; counts.currentClient = client.email; break; }
+                    counts.currentClient = client.email;
                     try {
                         let link = byEmail.get(client.email) || (client.subId ? bySubId.get(client.subId) : null);
                         if (!this.clientIsActive(client)) {
@@ -4677,7 +4726,8 @@ const XuiService = {
                             }
                             continue;
                         }
-                        if (!link) {
+                        counts.processed++;
+                        if (!link) { counts.phase = "ساخت";
                             if (!sync.autoProvision) { counts.skipped++; continue; }
                             const retry = retryByEmail.get(client.email);
                             // Backoff only blocks known provision conflicts;
@@ -4714,7 +4764,7 @@ const XuiService = {
                         }
                         {
                             const u = usersByName.get(link.username);
-                            if (u) await this.topUpMirrorProxies(env, client, link, u, sync, counts);
+                            if (u) { const pxBefore = counts.proxiesAdded; await this.topUpMirrorProxies(env, client, link, u, sync, counts); if (counts.proxiesAdded > pxBefore || counts.pendingRepair) counts.phase = "پروکسی"; }
                         }
                         const user = usersByName.get(link.username);
                         if (user) await this.syncUser(env, user, true, clients, linksByUser.get(link.username) || [link]);
@@ -4732,6 +4782,7 @@ const XuiService = {
                         await this.logSync(env, "error", "reconcile_client_error", client.email, "", String((e && e.message) || e));
                     }
                 }
+                counts.phase = counts.pendingProvision ? "ساخت" : counts.pendingRepair ? "پروکسی" : counts.pendingExternal ? "اکسترنال ساب" : counts.pending ? "آپدیت" : (counts.deletedInactive && !counts.updated ? "پاک‌سازی" : "آپدیت");
                 if (lastRoutineEmail) await this.setSetting(env, "xui_reconcile_cursor", lastRoutineEmail);
                 await this.setSetting(env, "xui_last_sync_at", Date.now());
                 await this.setSetting(env, "xui_last_sync_status", "ok created=" + counts.created + " linked=" + counts.linked + " updated=" + counts.updated + " deleted=" + counts.deleted + " deletedInactive=" + counts.deletedInactive + " proxiesAdded=" + counts.proxiesAdded + " pending=" + counts.pending + " errors=" + counts.errors);
@@ -8170,7 +8221,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-8 text-center flex flex-col items-center gap-4 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.6.0</span>
+			<span>v1.6.1</span>
 		</div>
 		<div class="p-4 bg-zinc-50 dark:bg-zinc-900/20 text-zinc-500 rounded-full mb-2">
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -8231,7 +8282,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.6.0</span>
+			<span>v1.6.1</span>
 		</div>
 		<h2 class="text-xl font-bold mb-2 text-center text-zinc-600 dark:text-zinc-400">تنظیم رمز عبور جدید</h2>
 		<p class="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">این اولین ورود شما به پـنـل مدیریت است. لطفاً رمز عبور خود را تعیین کنید.</p>
@@ -8320,7 +8371,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.6.0</span>
+			<span>v1.6.1</span>
 		</div>
 		<div id="login-section">
 			<h2 class="text-xl font-bold mb-6 text-center text-zinc-600 dark:text-zinc-400">ورود به پـنـل مدیریت</h2>
@@ -8646,7 +8697,7 @@ const HTML_TEMPLATES = {
 			<div class="flex flex-row justify-between items-center w-full md:w-auto gap-2">
 				<h1 class="text-lg font-bold flex items-center gap-2 flex-shrink-0" dir="ltr">
 					⚡️ BLUE WORKER
-					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.6.0</span>
+					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.6.1</span>
 				</h1>
 				<div class="flex items-center gap-2">
 					<div class="flex items-center gap-2 sm:gap-3 bg-gray-100 dark:bg-zinc-800/60 px-3 py-1.5 rounded-full border border-gray-200 dark:border-amoled-border/80 shadow-sm flex-shrink-0" dir="ltr">
@@ -8846,9 +8897,13 @@ const HTML_TEMPLATES = {
 				<span id="xui-sync-percent" class="text-xs font-black text-gray-800 dark:text-zinc-100" dir="ltr">0%</span>
 			</div>
 			<div class="w-full h-2.5 rounded-full bg-gray-200 dark:bg-zinc-800 overflow-hidden">
-				<div id="xui-sync-progress-bar" class="h-full rounded-full bg-green-600 transition-all duration-300" style="width:0%"></div>
+				<div id="xui-sync-progress-bar" class="h-full rounded-full bg-green-600" style="width:0%;transition:width .7s ease-out"></div>
 			</div>
 			<p id="xui-sync-counters" class="text-[11px] text-gray-500 dark:text-zinc-400 mt-2"></p>
+			<div class="flex items-center justify-between gap-2 mt-1">
+				<span id="xui-sync-current" class="text-[11px] text-gray-500 dark:text-zinc-400 truncate" dir="ltr"></span>
+				<span id="xui-sync-eta" class="text-[11px] text-gray-500 dark:text-zinc-400 whitespace-nowrap"></span>
+			</div>
 		</div>
 		<div id="loading-state" class="text-center py-12">
 			<span class="text-gray-500 dark:text-gray-400">در حال بارگذاری کاربران...</span>
@@ -14178,7 +14233,9 @@ window.fillPatternihaValues = function() {
 			const status = document.getElementById('xui-sync-status');
 			if (status) status.innerText = 'در حال توقف همگام‌سازی...';
 		}
+		const xuiSyncPhaseWeights = { 'پاک‌سازی': 10, 'ساخت': 40, 'پروکسی': 25, 'اکسترنال ساب': 15, 'آپدیت': 10 };
 		function xuiSyncPhaseLabel(data, round) {
+			if (data.phase) return data.phase;
 			if (round === 1 && (data.deletedInactive || 0) > 0) return 'پاک‌سازی';
 			if ((data.pendingProvision || 0) > 0) return 'ساخت';
 			if ((data.pendingRepair || 0) > 0) return 'پروکسی';
@@ -14187,7 +14244,7 @@ window.fillPatternihaValues = function() {
 			if ((data.externalAdded || 0) > 0) return 'اکسترنال ساب';
 			return 'آپدیت';
 		}
-		function xuiSyncRenderProgress(agg, percent, phase) {
+		function xuiSyncRenderProgress(agg, percent, phase, currentClient, etaText) {
 			const panel = document.getElementById('xui-sync-progress');
 			if (panel) panel.classList.remove('hidden');
 			const bar = document.getElementById('xui-sync-progress-bar');
@@ -14197,7 +14254,20 @@ window.fillPatternihaValues = function() {
 			const ph = document.getElementById('xui-sync-phase');
 			if (ph) ph.innerText = phase;
 			const counters = document.getElementById('xui-sync-counters');
-			if (counters) counters.innerText = 'ساخته ' + agg.created + ' · پاک‌سازی غیرفعال ' + agg.deletedInactive + ' · پروکسی +' + agg.proxiesAdded + ' · اکسترنال ساب ' + agg.externalAdded + ' · در صف ' + agg.pending;
+			if (counters) counters.innerText = 'ساخته ' + agg.created + ' · پاک‌سازی غیرفعال ' + agg.deletedInactive + ' · پروکسی +' + agg.proxiesAdded + ' · اکسترنال ساب ' + agg.externalAdded + ' · در صف ' + agg.pending + (agg.totalWork ? ' · انجام‌شده ' + Math.min(agg.processedTotal || 0, agg.totalWork) + '/' + agg.totalWork : '');
+			const cur = document.getElementById('xui-sync-current');
+			if (cur) cur.innerText = currentClient || '';
+			const eta = document.getElementById('xui-sync-eta');
+			if (eta) eta.innerText = etaText || '';
+		}
+		function xuiSyncEtaText(startedAt, processedTotal, totalWork, pending) {
+			if (!pending) return '';
+			const elapsed = Date.now() - startedAt;
+			if (elapsed < 1000 || processedTotal <= 0) return 'در حال برآورد زمان...';
+			const remainingWork = Math.max(pending, (totalWork || 0) - processedTotal);
+			const etaMs = elapsed / processedTotal * remainingWork;
+			const sec = Math.max(1, Math.round(etaMs / 1000));
+			return sec < 60 ? ('حدود ' + sec + ' ثانیه مانده') : ('حدود ' + Math.ceil(sec / 60) + ' دقیقه مانده');
 		}
 		async function syncXuiLocalNow() {
 			const btns = [document.getElementById('xui-sync-now-btn'), document.getElementById('xui-reconcile-btn')].filter(Boolean);
@@ -14210,6 +14280,8 @@ window.fillPatternihaValues = function() {
 			let stopped = false;
 			let processedTotal = 0;
 			let maxPercent = 0;
+			let totalWork = 0;
+			const syncStartedAt = Date.now();
 			xuiSyncRenderProgress(agg, 0, 'پاک‌سازی');
 			try {
 				for (let round = 1; round <= 30; round++) {
@@ -14222,13 +14294,20 @@ window.fillPatternihaValues = function() {
 					agg.deletedInactive += data.deletedInactive || 0;
 					agg.proxiesAdded += data.proxiesAdded || 0; agg.externalAdded += data.externalAdded || 0;
 					agg.pending = data.pending || 0;
+					if (!totalWork && (data.totalWork || data.total)) totalWork = data.totalWork || data.total;
+					agg.totalWork = totalWork;
 					processedTotal += (typeof data.processed === 'number') ? data.processed : Math.max(0, (data.clients || 0) - agg.pending);
-					const denom = processedTotal + agg.pending;
-					let percent = denom > 0 ? Math.round(processedTotal / denom * 100) : 100;
-					if (!agg.pending) percent = 100;
+					agg.processedTotal = processedTotal;
+					// Percent against the server totalWork estimate; never a fake
+					// 100 while work is still pending (capped at 99).
+					const phase = agg.pending ? xuiSyncPhaseLabel(data, round) : 'کامل شد';
+					const phaseWeight = xuiSyncPhaseWeights[phase] || 10;
+					let percent = totalWork > 0 ? Math.round(Math.min(processedTotal, totalWork) / totalWork * 100) : (agg.pending ? Math.min(99, phaseWeight) : 100);
+					if (agg.pending) percent = Math.min(99, percent);
+					else percent = 100;
 					percent = Math.max(maxPercent, Math.min(100, percent));
 					maxPercent = percent;
-					xuiSyncRenderProgress(agg, percent, agg.pending ? xuiSyncPhaseLabel(data, round) : 'کامل شد');
+					xuiSyncRenderProgress(agg, percent, phase, data.currentClient || '', xuiSyncEtaText(syncStartedAt, processedTotal, totalWork, agg.pending));
 					const progress = (data.created || 0) + (data.linked || 0) + (data.proxiesAdded || 0) + (data.ipsNormalized || 0) + (data.deleted || 0) + (data.deletedInactive || 0) + (data.externalAdded || 0);
 					if (window.xuiSyncStopRequested) { stopped = true; break; }
 					if (!agg.pending || !progress) break;
@@ -15101,8 +15180,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.6.0';
+		const CURRENT_VERSION = '1.6.1';
 		const CHANGELOG = {
+			'1.6.1': 'تأیید خواندن اکسترنال ساب بعد از افزودن، بازبینی یک‌باره افزوده‌های قبلی و حفظ لینک‌های موجود، نوار پیشرفت دقیق‌تر با زمان تقریبی',
 			'1.6.0': 'پاک‌سازی آینه‌های غیرفعال در همگام‌سازی دستی، نوار پیشرفت همگام‌سازی و بازطراحی تنظیمات پنل ثنایی',
 			'1.5.4': 'رفع ارور همگام‌سازی، سینک فقط اشتراک‌های فعال، دکمه توقف همگام‌سازی، آپدیت مطمئن آینه‌های قبلی و مسیر جایگزین اکسترنال ساب',
 			'1.5.3': 'ادامه ساخت خودکار آینه‌ها، تعمیر پروکسی و آی‌پی تمیز خودکار، صفحه‌بندی ۱۰تایی و دکمه همگام‌سازی ثنایی و لوکال',
