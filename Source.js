@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.25.6";
+const BLUE_WORKER_VERSION = "1.26.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -11430,6 +11430,140 @@ const HTML_TEMPLATES = {
 			.bw-icon-btn svg,.bw-tool-btn svg{width:23px;height:23px;flex-basis:23px}
 			.bw-icon-action svg{width:21px;height:21px}
 		}
+
+		/* v1.26.0 redesign step 1: local users section + user card.
+		   One flat black/white frame and one card template for every
+		   width; no glass/blur/shadow, red/green only for status.
+		   Scoped under .bw-local-frame so the Sanaei section and the
+		   local-card popup keep their current look until their step. */
+		.bw-local-frame{--bw-surface:#fff;--bw-surface-2:#fafafa;--bw-border:#e4e4e7;--bw-text:#09090b;--bw-muted:#71717a;--bw-invert:#000;--bw-invert-text:#fff;box-sizing:border-box;max-width:100%;min-width:0;background:var(--bw-surface);border:1px solid var(--bw-border);border-radius:var(--bw-radius);padding:.75rem;margin-bottom:1rem}
+		html.dark .bw-local-frame{--bw-surface:#000;--bw-surface-2:#0a0a0a;--bw-border:#262626;--bw-text:#fff;--bw-muted:#a1a1aa;--bw-invert:#fff;--bw-invert-text:#000}
+		.bw-local-frame .bw-tabs,.bw-local-frame .bw-controls,.bw-local-frame .bw-pagination,.bw-local-frame .bw-empty{background:transparent;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:0;padding:0;margin-bottom:.75rem}
+		.bw-local-frame .bw-tabs{border-bottom:1px solid var(--bw-border);padding-bottom:.75rem}
+		.bw-local-frame .bw-sync-all{background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border)}
+		.bw-local-frame .bw-sync-all:hover{background:var(--bw-surface-2)}
+		.bw-local-frame .bw-list-head{margin-bottom:.75rem}
+		.bw-local-frame .bw-tool-btn{width:auto;height:auto;min-width:44px;min-height:44px;padding:0 .8rem;gap:.45rem;background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);box-shadow:none;font-size:.78rem;font-weight:900;white-space:nowrap}
+		.bw-local-frame .bw-tool-btn:hover{background:var(--bw-surface-2);transform:none}
+		.bw-local-frame .bw-tool-btn svg{width:18px;height:18px;flex:0 0 18px}
+		.bw-local-frame .bw-tool-btn.bw-tool-primary{background:var(--bw-invert);color:var(--bw-invert-text);border-color:var(--bw-invert)}
+		html.dark .bw-local-frame .bw-tool-btn{background:var(--bw-surface);color:var(--bw-text);border-color:var(--bw-border)}
+		html.dark .bw-local-frame .bw-tool-btn.bw-tool-primary{background:var(--bw-invert);color:var(--bw-invert-text);border-color:var(--bw-invert)}
+		.bw-local-frame .bw-tool-group{display:inline-flex;align-items:stretch;gap:.35rem;flex-wrap:wrap}
+		.bw-local-frame .bw-placement-btn{position:static;transform:none;min-width:44px;min-height:44px;height:auto;padding:0 .7rem;border-radius:var(--bw-control-radius);background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);box-shadow:none;font-size:.78rem;font-weight:900;gap:.4rem}
+		.bw-local-frame .bw-search-clear{position:absolute;inset-inline-end:.35rem;top:50%;transform:translateY(-50%);min-width:44px;min-height:44px;border:0;background:transparent;color:var(--bw-muted);font-size:1rem;font-weight:900;cursor:pointer;display:none;align-items:center;justify-content:center}
+		.bw-local-frame .bw-search-clear.bw-show{display:inline-flex}
+		.bw-local-frame .bw-search input{padding-inline-end:3.2rem}
+		.bw-local-frame .bw-control-label{display:flex;flex-direction:column;gap:.3rem;flex:1 1 9rem;min-width:0}
+		.bw-local-frame .bw-control-label>span{font-size:.68rem;font-weight:900;color:var(--bw-muted)}
+		.bw-local-frame .bw-control-label .bw-select{flex:none;width:100%}
+		.bw-local-meta{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;min-height:44px;margin-bottom:.5rem}
+		.bw-local-meta .bw-result-count{font-size:.75rem;font-weight:900;color:var(--bw-muted)}
+		.bw-filter-chip{display:inline-flex;align-items:center;gap:.35rem;min-height:44px;padding:0 .7rem;border-radius:9999px;border:1px solid var(--bw-border);background:var(--bw-surface-2);color:var(--bw-text);font-size:.72rem;font-weight:900;cursor:pointer}
+		.bw-manual-hint{display:none;font-size:.72rem;font-weight:900;color:var(--bw-muted)}
+		.bw-manual-hint.bw-show{display:inline-flex}
+		.bw-updating{display:none;font-size:.72rem;font-weight:900;color:var(--bw-muted)}
+		.bw-updating.bw-show{display:inline-flex}
+		#tg-header-online-dot:not(.hidden){display:inline-block;width:8px;height:8px;border-radius:9999px;background:#16a34a;flex:0 0 8px}
+		.bw-select-all{display:inline-flex;align-items:center;gap:.45rem;min-height:44px;padding:0 .7rem;border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);font-size:.75rem;font-weight:900;color:var(--bw-text);cursor:pointer;background:var(--bw-surface)}
+		.bw-local-frame input[type="checkbox"]{width:20px;height:20px;accent-color:#000!important;cursor:pointer;flex:0 0 20px}
+		html.dark .bw-local-frame input[type="checkbox"]{accent-color:#fff!important}
+		.bw-local-frame :focus-visible{outline:2px solid var(--bw-invert);outline-offset:2px}
+		.bw-users-list{display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem;align-items:stretch;width:100%;max-width:100%;min-width:0}
+		.bw-local-frame .bw-user-card{filter:none;display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"rail" "identity" "metrics" "meta" "footer";gap:.65rem;height:100%;min-width:0;max-width:100%;box-sizing:border-box;background:var(--bw-surface);border:1px solid var(--bw-border);border-radius:var(--bw-radius);padding:var(--bw-card-padding);color:var(--bw-text)}
+		.bw-local-frame .bw-user-card.bw-selected{outline:2px solid var(--bw-invert);outline-offset:-2px;background:var(--bw-surface-2)}
+		.bw-card-rail{grid-area:rail;display:flex;align-items:center;gap:.5rem;min-width:0}
+		.bw-drag-handle{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;border-radius:var(--bw-control-radius);color:var(--bw-muted);font-weight:900;cursor:grab;user-select:none;touch-action:none}
+		.bw-drag-handle.bw-drag-off{opacity:.35;cursor:default}
+		.bw-card-identity{grid-area:identity;display:flex;flex-direction:column;gap:.45rem;min-width:0}
+		.bw-identity-row{display:flex;align-items:center;gap:.5rem;min-width:0;flex-wrap:wrap}
+		.bw-status-dot{width:10px;height:10px;border-radius:9999px;flex:0 0 10px;background:#a1a1aa}
+		.bw-status-dot.bw-on{background:#16a34a}
+		.bw-status-dot.bw-off{background:#dc2626}
+		.bw-username{font-size:.95rem;font-weight:900;color:var(--bw-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+		.bw-flags-slot{min-height:28px;display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;min-width:0;overflow:hidden}
+		.bw-sync-state{font-size:.72rem;font-weight:900;color:var(--bw-muted);min-height:1.1rem}
+		.bw-card-metrics{grid-area:metrics;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;align-items:stretch;min-width:0}
+		.bw-metric{display:flex;flex-direction:column;gap:.35rem;min-width:0;border:1px solid var(--bw-border);border-radius:16px;padding:.6rem;background:var(--bw-surface-2)}
+		.bw-metric-head{display:flex;align-items:center;justify-content:space-between;gap:.4rem;min-height:44px}
+		.bw-metric-label{font-size:.72rem;font-weight:900;color:var(--bw-muted)}
+		.bw-metric-reset{min-width:44px;min-height:44px;padding:0 .6rem;border-radius:12px;border:1px solid var(--bw-border);background:var(--bw-surface);color:var(--bw-text);font-size:.7rem;font-weight:900;cursor:pointer}
+		.bw-metric-value{font-size:.92rem;font-weight:900;color:var(--bw-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-metric-sub{font-size:.72rem;font-weight:700;color:var(--bw-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-metric-track{height:6px;border-radius:9999px;background:var(--bw-border);overflow:hidden;margin-top:auto}
+		.bw-metric-fill{height:100%;border-radius:9999px;background:var(--bw-invert);transition:width .5s ease}
+		.bw-metric-fill.bw-danger-fill{background:#dc2626}
+		.bw-split-rows{display:flex;flex-direction:column;gap:.2rem;border-top:1px solid var(--bw-border);padding-top:.4rem;font-size:.72rem}
+		.bw-split-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+		.bw-split-row span:first-child{color:var(--bw-muted);font-weight:700}
+		.bw-split-row span:last-child{color:var(--bw-text);font-weight:900;white-space:nowrap}
+		.bw-card-meta{grid-area:meta;display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;min-height:44px;min-width:0;border-top:1px solid var(--bw-border);padding-top:.6rem}
+		.bw-meta-label{font-size:.72rem;font-weight:900;color:var(--bw-muted)}
+		.bw-config-count{display:inline-flex;align-items:center;gap:.35rem}
+		.bw-warn-btn{min-width:44px;min-height:44px;border:0;background:transparent;color:#dc2626;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+		.bw-warn-btn svg{width:18px;height:18px}
+		.bw-card-footer{grid-area:footer;display:flex;flex-direction:column;gap:.6rem;min-width:0;border-top:1px solid var(--bw-border);padding-top:.65rem;margin-top:auto}
+		.bw-footer-main{display:grid;grid-template-columns:minmax(0,1fr);gap:.5rem}
+		.bw-sub-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+		.bw-icon-group{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+		.bw-icon-group .bw-danger{margin-inline-start:auto}
+		.bw-local-frame .bw-card-btn,.bw-local-frame .bw-sub-btn{background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border)}
+		.bw-local-frame .bw-card-btn-primary{background:var(--bw-invert);color:var(--bw-invert-text);border-color:var(--bw-invert)}
+		.bw-local-frame .bw-icon-action{background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border)}
+		.bw-local-frame .bw-icon-action:hover{background:var(--bw-surface-2);transform:none}
+		.bw-local-frame .bw-icon-action.bw-danger{color:#dc2626;border-color:#fecaca;background:#fef2f2}
+		html.dark .bw-local-frame .bw-icon-action.bw-danger{color:#f87171;border-color:rgba(248,113,113,.4);background:rgba(153,27,27,.25)}
+		.bw-local-frame .bw-sync-slot{height:44px;flex:none}
+		.bw-local-frame .bw-last-sync{height:auto;min-height:1.1rem;font-size:.72rem;font-weight:700;color:var(--bw-muted);text-align:center;margin:0}
+		.bw-drag-ghost{opacity:.35}
+		.bw-drag-chosen{outline:2px solid var(--bw-invert);outline-offset:-2px}
+		.bw-users-list.bw-order-saving{opacity:.65;pointer-events:none}
+		.bw-skeleton{display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem}
+		.bw-skeleton-card{border:1px solid var(--bw-border);border-radius:var(--bw-radius);padding:var(--bw-card-padding);display:flex;flex-direction:column;gap:.65rem;background:var(--bw-surface)}
+		.bw-skeleton-line{height:14px;border-radius:9999px;background:var(--bw-border);animation:bwSkeletonPulse 1.2s ease-in-out infinite}
+		.bw-skeleton-line.bw-w40{width:40%}
+		.bw-skeleton-line.bw-w70{width:70%}
+		.bw-skeleton-line.bw-w100{width:100%}
+		@keyframes bwSkeletonPulse{0%,100%{opacity:.45}50%{opacity:1}}
+		.bw-local-error{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:16px;padding:.7rem .9rem;margin-bottom:.75rem;font-size:.8rem;font-weight:900}
+		html.dark .bw-local-error{background:rgba(153,27,27,.25);border-color:rgba(248,113,113,.4);color:#f87171}
+		.bw-local-frame .bw-empty{border:1px dashed var(--bw-border);border-radius:var(--bw-radius);padding:2rem 1.25rem;text-align:center}
+		.bw-empty-title{font-size:1rem;font-weight:900;color:var(--bw-text);margin-bottom:.5rem}
+		.bw-empty-text{font-size:.82rem;font-weight:700;color:var(--bw-muted);margin-bottom:1rem}
+		.bw-empty-actions{display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap}
+		.bw-bulk-bar{background:#000!important;color:#fff;border:1px solid #000!important;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none;padding-bottom:calc(1rem + env(safe-area-inset-bottom))}
+		html.dark .bw-bulk-bar{background:#fff!important;color:#000;border-color:#fff!important}
+		.bw-bulk-bar .bw-bulk-btn{background:transparent;color:inherit;border:1px solid currentColor}
+		.bw-bulk-bar .bw-bulk-btn.bw-danger{color:#f87171;border-color:#f87171;background:transparent}
+		html.dark .bw-bulk-bar .bw-bulk-btn.bw-danger{color:#dc2626;border-color:#dc2626}
+		.bw-bulk-bar #bulk-selected-count{color:inherit!important}
+		@media (min-width:640px) and (max-width:1024px){
+			.bw-users-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+			.bw-skeleton{grid-template-columns:repeat(2,minmax(0,1fr))}
+		}
+		@media (min-width:1025px){
+			.bw-local-frame .bw-user-card{grid-template-columns:3.2rem minmax(11rem,1fr) minmax(0,2.4fr);grid-template-areas:"rail identity metrics" "rail meta footer";grid-template-rows:auto 1fr;min-height:282px}
+			.bw-card-rail{flex-direction:column;justify-content:flex-start}
+			.bw-card-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+			.bw-card-meta{border-top:0;padding-top:0;align-content:flex-start}
+			.bw-card-footer{border-top:0;padding-top:0}
+			.bw-footer-main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+			.bw-sub-group{grid-template-columns:repeat(4,minmax(0,1fr))}
+		}
+		@media (min-width:1280px){.bw-local-frame .bw-user-card{min-height:304px}}
+		@media (min-width:1440px){.bw-local-frame .bw-user-card{min-height:312px}}
+		@media (max-width:1024px){
+			.bw-local-frame{overflow-x:hidden}
+			.bw-local-frame .bw-user-card *{min-width:0;max-width:100%}
+			.bw-footer-main{grid-template-columns:minmax(0,1fr)}
+		}
+		@media (max-width:639px){
+			.bw-local-frame{padding:.6rem}
+			.bw-local-frame .bw-tool-btn{flex:1 1 40%;justify-content:center}
+			.bw-local-frame .bw-tool-group{flex:1 1 100%}
+			.bw-local-frame .bw-tool-group .bw-tool-btn{flex:1 1 auto}
+		}
+		@media (prefers-reduced-motion:reduce){.bw-skeleton-line,.bw-metric-fill{animation:none!important;transition:none!important}}
 	</style>
 </head>
 <body class="bg-gray-100 dark:bg-amoled-bg text-gray-900 dark:text-zinc-100 min-h-screen transition-colors duration-200">
@@ -11567,190 +11701,95 @@ const HTML_TEMPLATES = {
 	</div>
 </div>
 </div>
-		<div id="users-source-tabs" class="bw-list-scope bw-tabs">
-			<button type="button" id="tab-btn-local-users" onclick="switchUsersSourceTab('local')" class="bw-tab-btn bw-tab-active">کاربران لوکال <span id="local-users-count" class="opacity-70 font-bold"></span></button>
-			<button type="button" id="tab-btn-xui-users" onclick="switchUsersSourceTab('xui')" class="bw-tab-btn bw-tab-idle">کاربران ثنایی <span id="xui-users-count" class="opacity-70 font-bold"></span></button>
-			<button type="button" id="xui-sync-now-btn" onclick="syncXuiLocalNow()" class="bw-sync-all">همگام‌سازی ثنایی و لوکال</button>
-			<button type="button" id="xui-external-links-sync-btn" onclick="syncExternalLinksNow()" class="bw-sync-all">همگام‌سازی لینک‌های ساب</button>
-		</div>
-		<div id="loading-state" class="text-center py-12">
-			<span class="text-gray-500 dark:text-gray-400">در حال بارگذاری کاربران...</span>
-		</div>
-		<div id="local-users-controls" class="bw-list-scope bw-controls">
-			<div class="bw-search">
-				<input type="text" id="search-input" oninput="filterAndRenderUsers()" placeholder="جستجوی نام کاربری یا UUID...">
-				<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+		<div id="users-source-tabs" class="bw-list-scope bw-local-frame">
+			<div class="bw-tabs" role="tablist" aria-label="منبع کاربران">
+				<button type="button" id="tab-btn-local-users" onclick="switchUsersSourceTab('local')" class="bw-tab-btn bw-tab-active" role="tab" aria-selected="true">کاربران لوکال <span id="local-users-count" class="opacity-70 font-bold"></span></button>
+				<button type="button" id="tab-btn-xui-users" onclick="switchUsersSourceTab('xui')" class="bw-tab-btn bw-tab-idle" role="tab" aria-selected="false">کاربران ثنایی <span id="xui-users-count" class="opacity-70 font-bold"></span></button>
+				<button type="button" id="xui-sync-now-btn" onclick="syncXuiLocalNow()" class="bw-sync-all">همگام‌سازی ثنایی و لوکال</button>
+				<button type="button" id="xui-external-links-sync-btn" onclick="syncExternalLinksNow()" class="bw-sync-all">همگام‌سازی لینک‌های ساب</button>
 			</div>
-				<select id="filter-status" onchange="filterAndRenderUsers()" class="bw-select">
-					<option value="all">همه</option>
-					<option value="active">فعال</option>
-					<option value="inactive">غیرفعال</option>
-					<option value="online">آنلاین</option>
-					<option value="offline">آفلاین</option>
-					<option value="expired">منقضی</option>
-				</select>
-				<select id="sort-users" onchange="filterAndRenderUsers()" class="bw-select">
-					<option value="newest">جدیدترین</option>
-					<option value="name">نام کاربری (الفبا)</option>
-					<option value="usage-desc">بیشترین مصرف</option>
-					<option value="usage-asc">کمترین مصرف</option>
-					<option value="expiry-asc">کمترین زمان باقی‌مانده</option>
-					<option value="manual">ترتیب دستی</option>
-				</select>
-		</div>
-		<div id="local-users-header" class="bw-list-scope bw-list-head">
-			<h2 class="bw-list-title">لیست کاربران</h2>
-			<div class="bw-tools">
-				<div class="bw-tool-wrap">
-					<button onclick="createDirectUser(this)" title="افزودن کاربر مستقیم (بدون پروکسی)" class="bw-tool-btn">
-						
-						<svg id="direct-add-icon" class="w-6 h-6 transition-transform duration-300 group-hover:rotate-12 drop-shadow-[0_0_6px_rgba(63,63,70,0.8)] relative z-10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
-							<circle cx="12" cy="12" r="10"></circle>
-							<path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-							<path d="M2 12h20"></path>
-						</svg>
+			<div id="local-users-controls" class="bw-controls">
+				<div class="bw-search">
+					<input type="text" id="search-input" oninput="filterAndRenderUsers()" placeholder="جستجوی نام کاربری یا UUID..." aria-label="جستجوی نام کاربری یا UUID">
+					<button type="button" id="search-clear-btn" onclick="bwClearLocalSearch()" class="bw-search-clear" title="پاک‌کردن جستجو" aria-label="پاک‌کردن جستجو">×</button>
+					<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+				</div>
+				<label class="bw-control-label"><span>وضعیت</span>
+					<select id="filter-status" onchange="filterAndRenderUsers()" class="bw-select" aria-label="فیلتر وضعیت">
+						<option value="all">همه</option>
+						<option value="active">فعال</option>
+						<option value="inactive">غیرفعال</option>
+						<option value="online">آنلاین</option>
+						<option value="offline">آفلاین</option>
+						<option value="expired">منقضی</option>
+					</select>
+				</label>
+				<label class="bw-control-label"><span>مرتب‌سازی</span>
+					<select id="sort-users" onchange="filterAndRenderUsers()" class="bw-select" aria-label="مرتب‌سازی کاربران">
+						<option value="newest">جدیدترین</option>
+						<option value="name">نام کاربری (الفبا)</option>
+						<option value="usage-desc">بیشترین مصرف</option>
+						<option value="usage-asc">کمترین مصرف</option>
+						<option value="expiry-asc">کمترین زمان باقی‌مانده</option>
+						<option value="manual">ترتیب دستی</option>
+					</select>
+				</label>
+			</div>
+			<div id="local-users-header" class="bw-list-head">
+				<div>
+					<h2 class="bw-list-title">لیست کاربران</h2>
+					<div class="bw-local-meta">
+						<span id="local-result-count" class="bw-result-count" aria-live="polite"></span>
+						<span id="local-filter-chips"></span>
+						<span id="local-manual-hint" class="bw-manual-hint">با دسته، کارت را جابه‌جا کنید</span>
+						<span id="local-updating" class="bw-updating" aria-live="polite">در حال به‌روزرسانی…</span>
+					</div>
+					<label class="bw-select-all" title="انتخاب همه کاربران این صفحه">
+						<input type="checkbox" id="select-all-users" onchange="toggleSelectAllUsers(this)" aria-label="انتخاب همه کاربران این صفحه">
+						<span>همه این صفحه</span>
+					</label>
+				</div>
+				<div class="bw-tools" aria-label="ابزارهای ساخت کاربر">
+					<span class="bw-tool-group">
+						<button type="button" onclick="createDirectUser(this)" title="افزودن کاربر مستقیم (بدون پروکسی)" class="bw-tool-btn">
+							<svg id="direct-add-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path><path d="M2 12h20"></path></svg>
+							<span>مستقیم</span>
+						</button>
+						<button type="button" onclick="openPlacementModal()" title="تغییر لوکیشن کانفیگ ها" class="bw-placement-btn">
+							<span id="placement-flag-emoji" aria-hidden="true"></span>
+							<span>لوکیشن</span>
+						</button>
+					</span>
+					<button type="button" onclick="openRocketModal(this)" title="افزودن کاربر تک لوکیشن" class="bw-tool-btn">
+						<svg id="rocket-add-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"></path><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"></path></svg>
+						<span>تک‌لوکیشن</span>
 					</button>
-					<button onclick="openPlacementModal()" title="تغییر لوکیشن کانفیگ ها" dir="ltr" class="bw-placement-btn">
-						<span>
-							<svg class="w-[19px] h-[19px] flex-shrink-0 transition-transform duration-300 group-hover/cap:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
-						</span>
-						<span>
-							<span id="placement-flag-emoji" class="w-full h-full flex items-center justify-center select-none -translate-x-0.5">
-								<svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-							</span>
-						</span>
+					<button type="button" onclick="quickCreateUser(this)" title="افزودن کاربر مولتی لوکیشن" class="bw-tool-btn">
+						<svg id="quick-add-icon" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+						<span>مولتی‌لوکیشن</span>
+					</button>
+					<button type="button" onclick="openTgProxyModal()" title="پروکسی تلگرام" class="bw-tool-btn">
+						<svg fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.94-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.37.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .24z"/></svg>
+						<span>پروکسی تلگرام</span>
+						<span id="tg-header-online-dot" class="hidden" aria-hidden="true"></span>
+					</button>
+					<button type="button" onclick="openCreateModal()" title="افزودن کاربر" class="bw-tool-btn bw-tool-primary">
+						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
+						<span>افزودن کاربر</span>
 					</button>
 				</div>
-				<button onclick="openRocketModal(this)" title="افزودن کاربر تک لوکیشن" class="bw-tool-btn">
-					
-					<svg id="rocket-add-icon" class="w-6 h-6 transition-transform duration-300 group-hover:-translate-y-1 group-hover:translate-x-1 drop-shadow-[0_0_6px_rgba(82,82,91,0.8)] relative z-10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
-						<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path>
-						<path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path>
-						<path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"></path>
-						<path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"></path>
-					</svg>
-				</button>
-				<button onclick="quickCreateUser(this)" title="افزودن کاربر مولتی لوکیشن" class="bw-tool-btn">
-					
-					<svg id="quick-add-icon" class="w-6 h-6 transition-transform duration-300 group-hover:rotate-12 drop-shadow-[0_0_6px_rgba(24,24,27,0.8)] relative z-10" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-				</button>
-				<button onclick="openTgProxyModal()" title="پروکسی تلگرام" class="bw-tool-btn">
-					
-					<svg class="w-6 h-6 transition-transform duration-300 group-hover:rotate-12 drop-shadow-[0_0_6px_rgba(63,63,70,0.8)] relative z-10" fill="currentColor" viewBox="0 0 24 24">
-						<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.94-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.37.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .24z"/>
-					</svg>
-					<span id="tg-header-online-dot" class="hidden absolute -bottom-0.5 -right-0.5 flex h-3 w-3 z-20">
-						<span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" style="animation-duration: 1s;"></span>
-						<span class="relative inline-flex rounded-full h-3 w-3 bg-green-500 border-2 border-white dark:border-amoled-card" style="animation: pulse 1s cubic-bezier(0.4, 0, 0.6, 1) infinite;"></span>
-					</span>
-				</button>
-				<button onclick="openCreateModal()" title="افزودن کاربر" class="bw-tool-btn bw-tool-primary">
-					<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
-				</button>
 			</div>
-		</div>
-		<div id="users-table-container" class="bw-list-scope bw-table-wrap hidden">
-			<table class="bw-users-table">
-				<thead class="bw-thead hidden md:table-header-group">
-					<tr class="text-center [&>th]:bg-white [&>th]:dark:bg-amoled-card/60 drop-shadow-sm">
-						<th class="py-3 px-1.5 w-10 text-center rounded-r-xl border-y border-r border-gray-200 dark:border-amoled-border align-middle">
-							<div class="flex flex-col items-center justify-center h-full">
-								<input type="checkbox" id="select-all-users" title="انتخاب همه کاربران این صفحه" onchange="toggleSelectAllUsers(this)" class="w-4 h-4 rounded border-2 border-gray-300 dark:border-zinc-700 text-green-600 bg-white dark:bg-zinc-900 checked:bg-green-600 checked:border-green-600 focus:ring-green-500/50 focus:ring-offset-0 transition-all duration-200 cursor-pointer hover:scale-105 active:scale-95" style="filter: none !important; accent-color: #16a34a !important;">
-								<span class="text-[9px] font-black text-gray-500 dark:text-zinc-400 whitespace-nowrap">همه این صفحه</span>
-							</div>
-						</th>
-						<th class="py-3 px-2 border-y border-gray-200 dark:border-amoled-border align-middle">
-							<div class="flex flex-col items-center justify-center gap-1.5">
-								<svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
-								<span>اطلاعات</span>
-							</div>
-						</th>
-						<th class="py-3 px-2 border-y border-gray-200 dark:border-amoled-border align-middle">
-							<div class="flex flex-col items-center justify-center gap-1.5">
-								<svg class="w-4 h-4 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
-								<span>عملیات</span>
-							</div>
-						</th>
-						<th class="py-3 px-2 border-y border-gray-200 dark:border-amoled-border align-middle">
-							<div class="flex flex-col items-center justify-center gap-1.5">
-								<svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg>
-								<span>پروتکل</span>
-							</div>
-						</th>
-						<th class="py-3 px-2 border-y border-gray-200 dark:border-amoled-border align-middle">
-							<div class="flex flex-col items-center justify-center gap-1.5">
-								<svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg>
-								<span>لینک ساب</span>
-							</div>
-						</th>
-						<th class="py-3 px-2 border-y border-gray-200 dark:border-amoled-border w-1 whitespace-nowrap align-middle">
-							<div class="flex flex-col items-center justify-center gap-1.5">
-								<svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01"></path></svg>
-								<div class="flex items-center justify-center gap-1">
-									<span>تعداد کانفیگ‌ها</span>
-									<button type="button" onclick="openConfigCountWarning();" class="text-red-500 hover:text-red-400 transition-transform hover:scale-125 cursor-pointer inline-flex items-center" title="راهنما">
-										<svg class="w-4 h-4 animate-pulse drop-shadow-[0_0_6px_rgba(239,68,68,0.8)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-									</button>
-								</div>		
-							</div>
-						</th>
-						<th class="py-3 px-2 border-y border-gray-200 dark:border-amoled-border align-middle">
-							<div class="flex flex-col items-center justify-center gap-1.5">
-								<svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
-								<span>پورت</span>
-							</div>
-						</th>
-						<th class="py-3 px-2 border-y border-gray-200 dark:border-amoled-border w-[115px] align-middle">
-							<div class="flex flex-col items-center justify-center gap-1.5">
-								<svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path></svg>
-								<span>حجم</span>
-							</div>
-						</th>
-						<th class="py-3 px-2 border-y border-gray-200 dark:border-amoled-border w-[115px] align-middle">
-							<div class="flex flex-col items-center justify-center gap-1.5">
-								<svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path></svg>
-								<span>ریکوئست</span>
-							</div>
-						</th>
-						<th class="py-3 px-2 border-y border-gray-200 dark:border-amoled-border w-[115px] align-middle">
-							<div class="flex flex-col items-center justify-center gap-1.5">
-								<svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-								<span>زمان</span>
-							</div>
-						</th>
-						<th class="py-3 px-2 rounded-l-xl border-y border-l border-gray-200 dark:border-amoled-border w-[115px] align-middle">
-							<div class="flex flex-col items-center justify-center gap-1.5">
-								<svg class="w-4 h-4 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.906 14.142 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0"></path></svg>
-								<div class="flex items-center justify-center gap-1">
-									<span>متصل</span>
-									<button type="button" onclick="openOnlineCounterWarning();" class="text-red-500 hover:text-red-400 transition-transform hover:scale-110 cursor-pointer inline-flex items-center" title="هشدار">
-										<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
-									</button>
-								</div>
-							</div>
-						</th>
-					</tr>
-				</thead>
-				<tbody id="users-tbody" class="text-sm"></tbody>
-			</table>
-		</div>
-		<div id="users-pagination" class="bw-list-scope bw-pagination hidden">
-			<button type="button" id="users-page-prev" onclick="changeUsersPage(-1)" class="bw-page-btn">قبلی</button>
-			<span id="users-page-info" class="bw-page-info"></span>
-			<button type="button" id="users-page-next" onclick="changeUsersPage(1)" class="bw-page-btn">بعدی</button>
-		</div>
-		<div id="empty-state" class="bw-list-scope bw-empty hidden">
-			<p class="text-red-600 dark:text-red-400 font-bold text-lg flex items-center justify-center flex-wrap gap-2 leading-loose">
-				<span>کاربری وجود ندارد. برای ساخت کاربر روی</span>
-				<span class="inline-flex items-center justify-center p-1.5 rounded-full bg-green-50 dark:bg-green-950/30 border border-green-600 dark:border-green-700/60 text-green-700 dark:text-green-400 shadow-sm"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg></span>
-				<span>کلیک کنید یا از دکمه‌های</span>
-				<span class="inline-flex items-center justify-center p-1.5 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-500 text-zinc-600 dark:text-zinc-400 shadow-sm"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path><path d="M2 12h20"></path></svg></span>
-				<span>،</span>
-				<span class="inline-flex items-center justify-center p-1.5 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-500 text-zinc-600 dark:text-zinc-400 shadow-sm"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"></path><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"></path></svg></span>
-				<span>و</span>
-				<span class="inline-flex items-center justify-center p-1.5 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-500 text-zinc-600 dark:text-zinc-400 shadow-sm"><svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span>
-				<span>برای ایجاد سریع استفاده کنید.</span>
-			</p>
+			<div id="local-list-error" class="bw-local-error hidden" role="alert"></div>
+			<div id="loading-state" aria-live="polite"></div>
+			<div id="users-table-container" class="hidden">
+				<div id="users-tbody" class="bw-users-list" role="list" aria-label="کاربران لوکال"></div>
+			</div>
+			<div id="users-pagination" class="bw-pagination hidden">
+				<button type="button" id="users-page-prev" onclick="changeUsersPage(-1)" class="bw-page-btn">قبلی</button>
+				<span id="users-page-info" class="bw-page-info" tabindex="-1"></span>
+				<button type="button" id="users-page-next" onclick="changeUsersPage(1)" class="bw-page-btn">بعدی</button>
+			</div>
+			<div id="empty-state" class="bw-empty hidden"></div>
 		</div>
 		<div id="xui-users-section" class="bw-list-scope hidden">
 			<div class="bw-controls">
@@ -13216,29 +13255,29 @@ const HTML_TEMPLATES = {
 		</button>
 	</div>
 </div>
-	<div id="bulk-actions-bar" class="bw-bulk-bar fixed bottom-4 left-1/2 -translate-x-1/2 z-[40] bg-white dark:bg-zinc-900/90 border border-gray-200 dark:border-amoled-border/80 px-6 py-4 rounded-md shadow-2xl flex flex-wrap items-center justify-between gap-4 w-[95%] max-w-4xl transition-all duration-300 transform translate-y-28 opacity-0 pointer-events-none ">
+	<div id="bulk-actions-bar" aria-hidden="true" inert class="bw-bulk-bar fixed bottom-4 left-1/2 -translate-x-1/2 z-[40] px-6 py-4 rounded-md flex flex-wrap items-center justify-between gap-4 w-[95%] max-w-4xl transition-all duration-300 transform translate-y-28 opacity-0 pointer-events-none ">
 		<div class="flex items-center gap-2">
 			<span class="w-3 h-3 bg-black rounded-full animate-pulse shadow-sm shadow-zinc-500/50"></span>
 			<span id="bulk-selected-count" class="text-sm font-bold text-gray-800 dark:text-zinc-200">۰ کاربر انتخاب شده</span>
 			<button type="button" id="bulk-clear-btn" onclick="clearBulkSelection()" class="bw-bulk-btn">پاک‌کردن انتخاب</button>
 		</div>
 		<div class="flex flex-wrap gap-2 justify-end">
-			<button onclick="bulkToggleStatus(1)" class="bw-bulk-btn">
+			<button type="button" onclick="bulkToggleStatus(1)" class="bw-bulk-btn">
 				<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg> فعال‌سازی
 			</button>
-			<button onclick="bulkToggleStatus(0)" class="bw-bulk-btn">
+			<button type="button" onclick="bulkToggleStatus(0)" class="bw-bulk-btn">
 				<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg> غیرفعال‌سازی
 			</button>
-			<button onclick="bulkReset('volume')" class="bw-bulk-btn">
+			<button type="button" onclick="bulkReset('volume')" class="bw-bulk-btn">
 				<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path></svg> ریست حجم
 			</button>
-			<button onclick="bulkReset('req')" class="bw-bulk-btn">
+			<button type="button" onclick="bulkReset('req')" class="bw-bulk-btn">
 				<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg> ریست ریکوئست
 			</button>
-			<button onclick="bulkReset('time')" class="bw-bulk-btn">
+			<button type="button" onclick="bulkReset('time')" class="bw-bulk-btn">
 				<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg> ریست زمان
 			</button>
-			<button onclick="bulkDelete()" class="bw-bulk-btn bw-danger">
+			<button type="button" onclick="bulkDelete()" class="bw-bulk-btn bw-danger">
 				<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg> حذف گروهی
 			</button>
 		</div>
@@ -13673,6 +13712,12 @@ ${COMMON_TOAST_HTML}
 			document.querySelectorAll('input[name="select-user"]').forEach(cb => { cb.checked = false; });
 			updateBulkActionsBar();
 		}
+		function bwSyncCardSelectionClasses() {
+			document.querySelectorAll('.bw-user-card[data-username]').forEach(card => {
+				const nm = card.getAttribute('data-username');
+				if (window.selectedUsernames && window.selectedUsernames.has(nm)) card.classList.add('bw-selected'); else card.classList.remove('bw-selected');
+			});
+		}
 		function updateBulkActionsBar() {
 			const bar = document.getElementById('bulk-actions-bar');
 			const countSpan = document.getElementById('bulk-selected-count');
@@ -13680,14 +13725,21 @@ ${COMMON_TOAST_HTML}
 			const selectedCount = window.selectedUsernames.size;
 			if (countSpan) countSpan.innerText = selectedCount + ' کاربر انتخاب شده';
 			const checkboxes = document.querySelectorAll('input[name="select-user"]');
-			if (selectAllCheckbox) selectAllCheckbox.checked = checkboxes.length > 0 && Array.from(checkboxes).every(cb => cb.checked);
+			if (selectAllCheckbox) {
+				const checkedCount = Array.from(checkboxes).filter(cb => cb.checked).length;
+				selectAllCheckbox.checked = checkboxes.length > 0 && checkedCount === checkboxes.length;
+				selectAllCheckbox.indeterminate = checkedCount > 0 && checkedCount < checkboxes.length;
+			}
+			if (typeof bwSyncCardSelectionClasses === 'function') bwSyncCardSelectionClasses();
 			if (!bar) return;
 			if (selectedCount > 0) {
 				bar.classList.remove('opacity-0', 'pointer-events-none', 'translate-y-28');
 				bar.classList.add('opacity-100', 'pointer-events-auto', 'translate-y-0');
+				if (bar.removeAttribute) bar.removeAttribute('aria-hidden'); bar.inert = false;
 			} else {
 				bar.classList.remove('opacity-100', 'pointer-events-auto', 'translate-y-0');
 				bar.classList.add('opacity-0', 'pointer-events-none', 'translate-y-28');
+				if (bar.setAttribute) bar.setAttribute('aria-hidden', 'true'); bar.inert = true;
 			}
 		}
 		// v1.21.0 bulk runner: real work for EVERY selected username
@@ -15251,7 +15303,7 @@ async function executeRocketCreate() {
 			}
 		}
 		async function restartCore() { await handleCoreAction('restart'); }
-		const DEFAULT_USERS_LOADING_HTML = '<span class="text-gray-500 dark:text-gray-400">در حال بارگذاری کاربران...</span>';
+		const DEFAULT_USERS_LOADING_HTML = '<div class="bw-skeleton" aria-hidden="true">' + '<div class="bw-skeleton-card"><div class="bw-skeleton-line bw-w40"></div><div class="bw-skeleton-line bw-w100"></div><div class="bw-skeleton-line bw-w70"></div></div>'.repeat(3) + '</div><span class="sr-only">در حال بارگذاری کاربران...</span>';
 		// v1.17.0: persist list UI (tab/search/filter/sort/page for
 		// BOTH lists) in localStorage; restore on panel refresh.
 		function clampListPage(page, totalPages) {
@@ -15316,11 +15368,16 @@ async function executeRocketCreate() {
 			const loadingState = document.getElementById('loading-state');
 			const tableContainer = document.getElementById('users-table-container');
 			const emptyState = document.getElementById('empty-state');
+			const errBanner = document.getElementById('local-list-error');
+			if (errBanner) errBanner.classList.add('hidden');
 			if (!silent) {
 				loadingState.innerHTML = DEFAULT_USERS_LOADING_HTML;
 				loadingState.classList.remove('hidden');
 				tableContainer.classList.add('hidden');
 				emptyState.classList.add('hidden');
+			} else if (window.allUsers && window.allUsers.length) {
+				clearTimeout(window._localUpdatingTimer);
+				window._localUpdatingTimer = setTimeout(function() { const u = document.getElementById('local-updating'); if (u) u.classList.add('bw-show'); }, 400);
 			}
 			try {
 				const _q = (document.getElementById('search-input') || {}).value || '';
@@ -15356,13 +15413,19 @@ async function executeRocketCreate() {
 				if (err && err.name === 'AbortError') return;
 				if (reqSeq !== window.loadUsersSeq) return;
 				const _hasUsers = window.allUsers && window.allUsers.length;
-				if (!silent || !_hasUsers) {
-					loadingState.innerHTML = '<span class="text-red-500 font-bold">خطا در دریافت کاربران</span> <button type="button" onclick="loadUsers()" class="px-3 py-1.5 bg-black text-white dark:bg-white dark:text-black rounded-lg text-xs font-black cursor-pointer">تلاش دوباره</button>';
+				if (_hasUsers) {
+					const banner = document.getElementById('local-list-error');
+					if (banner) { banner.innerHTML = '<span>خطا در دریافت کاربران؛ داده قبلی نمایش داده می‌شود (داده قدیمی).</span> <button type="button" onclick="loadUsers()" class="bw-filter-chip">تلاش دوباره</button>'; banner.classList.remove('hidden'); }
+					tableContainer.classList.remove('hidden');
+				} else {
+					loadingState.innerHTML = '<div class="bw-empty"><p class="bw-empty-title">خطا در دریافت کاربران</p><p class="bw-empty-text">اتصال یا سرور پاسخ نداد.</p><div class="bw-empty-actions"><button type="button" onclick="loadUsers()" class="bw-filter-chip">تلاش دوباره</button></div></div>';
 					loadingState.classList.remove('hidden');
-					if (!_hasUsers) tableContainer.classList.add('hidden');
+					tableContainer.classList.add('hidden');
 				}
 				if (typeof showToast === 'function') showToast('خطا در دریافت کاربران؛ دوباره تلاش کنید', 'error');
 			} finally {
+				clearTimeout(window._localUpdatingTimer);
+				const _upd = document.getElementById('local-updating'); if (_upd) _upd.classList.remove('bw-show');
 				if (window.loadUsersAbortController === abortController) {
 					window.loadUsersAbortController = null;
 					window.loadUsersInFlight = false;
@@ -15377,9 +15440,17 @@ async function executeRocketCreate() {
 					if (errorText.toLowerCase().includes('d1') && (errorText.toLowerCase().includes('limit') || errorText.toLowerCase().includes('exceeded'))) {
 						errorText = 'سهمیه دیتابیس شما تمام شده و ساعت 3:30 درست میشه';
 					}
-					document.getElementById('loading-state').innerHTML = '<span class="text-red-500 font-bold px-4 py-2 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg inline-block">❌ ' + errorText + '</span>';
-					document.getElementById('loading-state').classList.remove('hidden');
-					document.getElementById('users-table-container').classList.add('hidden');
+					const safeErr = String(errorText).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+					if (window.allUsers && window.allUsers.length) {
+						const banner = document.getElementById('local-list-error');
+						if (banner) { banner.innerHTML = '<span>' + safeErr + '؛ داده قبلی نمایش داده می‌شود (داده قدیمی).</span> <button type="button" onclick="loadUsers()" class="bw-filter-chip">تلاش دوباره</button>'; banner.classList.remove('hidden'); }
+						document.getElementById('loading-state').classList.add('hidden');
+						document.getElementById('users-table-container').classList.remove('hidden');
+					} else {
+						document.getElementById('loading-state').innerHTML = '<div class="bw-empty"><p class="bw-empty-title">' + safeErr + '</p><div class="bw-empty-actions"><button type="button" onclick="loadUsers()" class="bw-filter-chip">تلاش دوباره</button></div></div>';
+						document.getElementById('loading-state').classList.remove('hidden');
+						document.getElementById('users-table-container').classList.add('hidden');
+					}
 					document.getElementById('empty-state').classList.add('hidden');
 					return;
 				}
@@ -15417,7 +15488,7 @@ async function executeRocketCreate() {
 				const serverTime = data.serverTime || Date.now();
 				window.lastServerTime = serverTime;
 				const totalUsersCount = (data.totalUsers !== undefined && data.totalUsers !== null ? data.totalUsers : (window.lastTotalUsersCount || users.length));
-				if (data.totalUsers !== undefined && data.totalUsers !== null) window.lastTotalUsersCount = data.totalUsers;
+				if (data.totalUsers !== undefined && data.totalUsers !== null) { window.lastTotalUsersCount = data.totalUsers; window.usersTotalAll = data.totalUsers; }
 				window.usersTotal = (data.total !== undefined ? data.total : users.length);
 				window.usersTotalPages = data.totalPages || 1;
 				window.usersPage = clampListPage(data.page || window.usersPage || 1, window.usersTotalPages || 1);
@@ -15480,7 +15551,7 @@ async function executeRocketCreate() {
 				updateUsersPagination();
 			} catch (err) {
 				const _ls = document.getElementById('loading-state');
-				_ls.innerHTML = '<span class="text-red-500 font-bold">خطا در پردازش اطلاعات کاربران</span> <button type="button" onclick="loadUsers()" class="px-3 py-1.5 bg-black text-white dark:bg-white dark:text-black rounded-lg text-xs font-black cursor-pointer">تلاش دوباره</button>';
+				_ls.innerHTML = '<div class="bw-empty"><p class="bw-empty-title">خطا در پردازش اطلاعات کاربران</p><div class="bw-empty-actions"><button type="button" onclick="loadUsers()" class="bw-filter-chip">تلاش دوباره</button></div></div>';
 				_ls.classList.remove('hidden');
 			}
 		}
@@ -15489,10 +15560,14 @@ async function executeRocketCreate() {
 			if (!box) return;
 			const totalPages = window.usersTotalPages || 1;
 			window.usersPage = clampListPage(window.usersPage || 1, totalPages);
-			if (window.usersSourceTab === 'xui') { box.classList.add('hidden'); box.classList.remove('flex'); return; }
+			if (window.usersSourceTab === 'xui' || totalPages <= 1) { box.classList.add('hidden'); box.classList.remove('flex'); if (typeof bwUpdateLocalListMeta === 'function') bwUpdateLocalListMeta(); return; }
 			box.classList.remove('hidden'); box.classList.add('flex');
 			const info = document.getElementById('users-page-info');
-			if (info) info.innerText = 'صفحه ' + (window.usersPage || 1) + ' از ' + totalPages + ' (' + (window.usersTotal || 0) + ' کاربر)';
+			const pageSize = window.usersPageSize || 10;
+			const rangeFrom = (window.usersTotal || 0) ? ((window.usersPage || 1) - 1) * pageSize + 1 : 0;
+			const rangeTo = Math.min(window.usersTotal || 0, (window.usersPage || 1) * pageSize);
+			if (info) info.innerText = 'صفحه ' + (window.usersPage || 1) + ' از ' + totalPages + ' · ' + rangeFrom + ' تا ' + rangeTo + ' از ' + (window.usersTotal || 0) + ' کاربر';
+			if (typeof bwUpdateLocalListMeta === 'function') bwUpdateLocalListMeta();
 			const prev = document.getElementById('users-page-prev');
 			const next = document.getElementById('users-page-next');
 			if (prev) prev.disabled = (window.usersPage || 1) <= 1;
@@ -15503,6 +15578,8 @@ async function executeRocketCreate() {
 			if (next === window.usersPage) return;
 			window.usersPage = next;
 			saveListUiState();
+			const listEl = document.getElementById('users-table-container');
+			if (listEl && typeof listEl.scrollIntoView === 'function') listEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
 			loadUsers(true);
 		}
 		window._usersFilterTimer = null;
@@ -15511,6 +15588,7 @@ async function executeRocketCreate() {
 			// debounce typing and restart from page 1 on filter changes.
 			if (resetPage) window.usersPage = 1;
 			saveListUiState();
+			if (typeof bwUpdateLocalListMeta === 'function') bwUpdateLocalListMeta();
 			if (typeof bwEnsureUsersSortable === 'function') bwEnsureUsersSortable();
 			if (window._usersFilterTimer) clearTimeout(window._usersFilterTimer);
 			window._usersFilterTimer = setTimeout(function() { loadUsers(true); }, 300);
@@ -15518,6 +15596,41 @@ async function executeRocketCreate() {
 		function bwEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 		function qChip(label, on) {
 			return '<span class="bw-chip' + (on ? ' bw-chip-on' : '') + '">' + String(label == null ? '' : label).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;') + '</span>';
+		}
+		function bwClearLocalSearch() {
+			const input = document.getElementById('search-input');
+			if (input) input.value = '';
+			filterAndRenderUsers();
+		}
+		function bwClearLocalFilters() {
+			const q = document.getElementById('search-input'); if (q) q.value = '';
+			const st = document.getElementById('filter-status'); if (st) st.value = 'all';
+			filterAndRenderUsers();
+		}
+		function bwUpdateLocalListMeta() {
+			const q = ((document.getElementById('search-input') || {}).value || '').trim();
+			const st = (document.getElementById('filter-status') || {}).value || 'all';
+			const clearBtn = document.getElementById('search-clear-btn');
+			if (clearBtn) { if (q) clearBtn.classList.add('bw-show'); else clearBtn.classList.remove('bw-show'); }
+			const hint = document.getElementById('local-manual-hint');
+			if (hint) { if (bwUsersManualSortActive()) hint.classList.add('bw-show'); else hint.classList.remove('bw-show'); }
+			const countEl = document.getElementById('local-result-count');
+			if (countEl) {
+				const total = window.usersTotal || 0;
+				const pageSize = window.usersPageSize || 10;
+				const from = total ? ((window.usersPage || 1) - 1) * pageSize + 1 : 0;
+				const to = Math.min(total, (window.usersPage || 1) * pageSize);
+				countEl.innerText = total ? (from + ' تا ' + to + ' از ' + total + ' کاربر') : '';
+			}
+			const chipsEl = document.getElementById('local-filter-chips');
+			if (chipsEl) {
+				const labels = { active: 'فعال', inactive: 'غیرفعال', online: 'آنلاین', offline: 'آفلاین', expired: 'منقضی' };
+				let chips = '';
+				if (q) chips += '<button type="button" class="bw-filter-chip" onclick="bwClearLocalSearch()" title="حذف جستجو">جستجو: ' + bwEsc(q) + ' ×</button>';
+				if (st !== 'all') chips += '<button type="button" class="bw-filter-chip" onclick="bwClearLocalFilters()" title="حذف فیلتر">' + bwEsc(labels[st] || st) + ' ×</button>';
+				if (q || st !== 'all') chips += '<button type="button" class="bw-filter-chip" onclick="bwClearLocalFilters()">پاک‌کردن همه</button>';
+				chipsEl.innerHTML = chips;
+			}
 		}
 		function bwUsersManualSortActive() {
 			const el = document.getElementById('sort-users');
@@ -15528,6 +15641,7 @@ async function executeRocketCreate() {
 		}
 		async function bwSaveUsersManualOrder(newOrder, previousOrder, tbodyEl) {
 			window._usersOrderSaving = true;
+			if (tbodyEl && tbodyEl.classList) { tbodyEl.classList.add('bw-order-saving'); if (tbodyEl.setAttribute) tbodyEl.setAttribute('aria-busy', 'true'); }
 			if (window.usersSortable && typeof window.usersSortable.option === 'function') { try { window.usersSortable.option('disabled', true); } catch (e) {} }
 			if (typeof showToast === 'function') showToast('در حال ذخیره ترتیب کاربران…', 'success');
 			try {
@@ -15555,6 +15669,7 @@ async function executeRocketCreate() {
 				return false;
 			} finally {
 				window._usersOrderSaving = false;
+				if (tbodyEl && tbodyEl.classList) { tbodyEl.classList.remove('bw-order-saving'); if (tbodyEl.removeAttribute) tbodyEl.removeAttribute('aria-busy'); }
 				if (window.usersSortable && typeof window.usersSortable.option === 'function') { try { window.usersSortable.option('disabled', false); } catch (e) {} }
 			}
 		}
@@ -15566,7 +15681,8 @@ async function executeRocketCreate() {
 			window.usersSortable = new Sortable(tbodyEl, {
 				handle: '.drag-handle',
 				animation: 250,
-				ghostClass: "opacity-30",
+				ghostClass: "bw-drag-ghost",
+				chosenClass: "bw-drag-chosen",
 				delay: 200,
 				delayOnTouchOnly: true,
 				touchStartThreshold: 5,
@@ -15602,7 +15718,7 @@ async function executeRocketCreate() {
 			// Tab separation: periodic local refresh must never unhide the
 			// local list while the Sanaei tab is active (and vice versa).
 			if (window.usersSourceTab === 'xui') {
-				['local-users-controls', 'local-users-header', 'users-table-container', 'empty-state', 'loading-state', 'users-pagination'].forEach(function(id) { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
+				['local-users-controls', 'local-users-header', 'users-table-container', 'empty-state', 'loading-state', 'users-pagination', 'local-list-error'].forEach(function(id) { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
 				return;
 			}
 			const loadingState = document.getElementById('loading-state');
@@ -15613,20 +15729,15 @@ async function executeRocketCreate() {
 					loadingState.classList.add('hidden');
 					emptyState.classList.remove('hidden');
 					tableContainer.classList.add('hidden');
-					emptyState.querySelector('p').className = 'text-red-600 dark:text-red-400 font-bold text-lg flex items-center justify-center flex-wrap gap-2 leading-loose';
-					if (window.allUsers && window.allUsers.length > 0) {
-						emptyState.querySelector('p').innerHTML = 'کاربری با مشخصات جستجو شده یافت نشد.';
+					const _q = ((document.getElementById('search-input') || {}).value || '').trim();
+					const _st = (document.getElementById('filter-status') || {}).value || 'all';
+					const _hasAny = (window.usersTotalAll !== undefined && window.usersTotalAll !== null) ? window.usersTotalAll > 0 : (window.lastTotalUsersCount || 0) > 0;
+					if (_q || _st !== 'all' || _hasAny) {
+						emptyState.innerHTML = '<p class="bw-empty-title">نتیجه‌ای برای جستجو یا فیلتر نیست</p><p class="bw-empty-text">کاربری با مشخصات جستجو شده یافت نشد.</p><div class="bw-empty-actions"><button type="button" onclick="bwClearLocalFilters()" class="bw-filter-chip">پاک‌کردن فیلترها</button></div>';
 					} else {
-						emptyState.querySelector('p').innerHTML = '<span>کاربری وجود ندارد. برای ساخت کاربر روی</span>' +
-							'<span class="inline-flex items-center justify-center p-1.5 rounded-full bg-green-50 dark:bg-green-950/30 border border-green-600 dark:border-green-700/60 text-green-700 dark:text-green-400 shadow-sm"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg></span>' +
-							'<span>کلیک کنید یا از دکمه‌های</span>' +
-							'<span class="inline-flex items-center justify-center p-1.5 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-500 text-zinc-600 dark:text-zinc-400 shadow-sm"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path><path d="M2 12h20"></path></svg></span>' +
-							'<span>،</span>' +
-							'<span class="inline-flex items-center justify-center p-1.5 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-500 text-zinc-600 dark:text-zinc-400 shadow-sm"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"></path><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"></path></svg></span>' +
-							'<span>و</span>' +
-							'<span class="inline-flex items-center justify-center p-1.5 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-500 text-zinc-600 dark:text-zinc-400 shadow-sm"><svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span>' +
-							'<span>برای ایجاد سریع استفاده کنید.</span>';
+						emptyState.innerHTML = '<p class="bw-empty-title">هنوز کاربری ساخته نشده</p><p class="bw-empty-text">برای شروع یک کاربر بسازید.</p><div class="bw-empty-actions"><button type="button" onclick="openCreateModal()" class="bw-filter-chip">افزودن کاربر</button><button type="button" onclick="createDirectUser(this)" class="bw-filter-chip">کاربر مستقیم</button><button type="button" onclick="quickCreateUser(this)" class="bw-filter-chip">مولتی‌لوکیشن</button></div>';
 					}
+					if (typeof bwUpdateLocalListMeta === 'function') bwUpdateLocalListMeta();
 			} else {
 				loadingState.classList.add('hidden');
 				emptyState.classList.add('hidden');
@@ -15664,140 +15775,87 @@ async function executeRocketCreate() {
 					const usedGb = user.used_gb || 0;
 					const formattedUsed = usedGb < 1 ? (usedGb * 1024).toFixed(0) + ' MB' : usedGb.toFixed(2) + ' GB';
 					const usedReq = user.used_req || 0;
-					let reqHtml = '';
-					if (user.limit_req) {
-						const reqPercent = Math.min((usedReq / user.limit_req) * 100, 100);
-						const reqHue = 120 - (reqPercent * 1.2);
-						reqHtml = '<div class="flex flex-col gap-1.5 w-full min-w-[65px] max-w-[90px] mx-auto select-none">' +
-							'<div class="relative flex flex-row items-center justify-between text-[9px] text-gray-500 dark:text-gray-400 font-medium whitespace-nowrap">' +
-								'<span class="text-gray-800 dark:text-zinc-200 leading-none font-bold z-10" dir="ltr">' + usedReq.toLocaleString() + '</span>' +
-								'<button data-user="' + encodeURIComponent(user.username) + '" data-action="req" onclick="resetUserData(this.dataset.user, this.dataset.action)" title="ریست" class="absolute left-1/2 -translate-x-1/2 w-3.5 h-3.5 flex items-center justify-center bg-zinc-50 dark:bg-zinc-900/30 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 rounded-md border border-zinc-200 dark:border-zinc-800 transition shadow-sm cursor-pointer z-20"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></button>' +
-								'<span class="leading-none font-bold z-10" dir="ltr">' + user.limit_req.toLocaleString() + '</span>' +
-							'</div>' +
-							'<div class="w-full h-1.5 bg-gray-300 dark:bg-black rounded-full overflow-hidden shadow-inner">' +
-								'<div class="h-full rounded-full transition-all duration-500" style="width: ' + reqPercent + '%; background-color: hsl(' + reqHue + ', 80%, 45%)"></div>' +
-							'</div>' +
-						'</div>';
-					} else {
-						reqHtml = '<div class="flex flex-col gap-1.5 w-full min-w-[65px] max-w-[90px] mx-auto select-none">' +
-							'<div class="relative flex flex-row items-center justify-between text-[9px] text-gray-500 dark:text-gray-400 font-medium whitespace-nowrap">' +
-								'<span class="text-gray-800 dark:text-zinc-200 leading-none font-bold z-10" dir="ltr">' + usedReq.toLocaleString() + '</span>' +
-								'<button data-user="' + encodeURIComponent(user.username) + '" data-action="req" onclick="resetUserData(this.dataset.user, this.dataset.action)" title="ریست" class="absolute left-1/2 -translate-x-1/2 w-3.5 h-3.5 flex items-center justify-center bg-zinc-50 dark:bg-zinc-900/30 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 rounded-md border border-zinc-200 dark:border-zinc-800 transition shadow-sm cursor-pointer z-20"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></button>' +
-								'<span class="leading-none text-[12px] font-bold z-10">∞</span>' +
-							'</div>' +
-							'<div class="w-full h-1.5 bg-gray-300 dark:bg-black rounded-full overflow-hidden shadow-inner">' +
-								'<div class="w-full h-full bg-black rounded-full transition-all duration-500"></div>' +
-							'</div>' +
-						'</div>';
-					}
 					const fmtVolGb = function(v) { v = Math.max(0, Number(v) || 0); if (v < 1) { const mb = v * 1024; return (mb < 10 ? mb.toFixed(1) : mb.toFixed(0)) + ' MB'; } return v.toFixed(2) + ' GB'; };
 					const splitLocalGb = (user.local_used_gb !== undefined && user.local_used_gb !== null) ? (Number(user.local_used_gb) || 0) : Math.max(0, usedGb - (Number(user.xui_used_gb) || 0));
 					const splitXuiGb = Number(user.xui_used_gb) || 0;
-					const splitRow = function(label, val) { return '<div class="flex items-center justify-between gap-2"><span class="text-gray-500 dark:text-zinc-400 font-bold">' + label + '</span><span class="text-gray-900 dark:text-zinc-100 font-black" dir="ltr">' + val + '</span></div>'; };
-					const splitHtml = '<div class="flex flex-col gap-0.5 w-full mt-1 pt-1 border-t border-gray-200 dark:border-amoled-border text-[9px] leading-tight select-none">'
-						+ splitRow('کل حجم', user.limit_gb ? fmtVolGb(user.limit_gb) : '∞')
+					const splitRow = function(label, val) { return '<div class="bw-split-row"><span>' + label + '</span><span dir="ltr">' + val + '</span></div>'; };
+					const splitHtml = '<div class="bw-split-rows">'
+						+ splitRow('کل حجم', user.limit_gb ? fmtVolGb(user.limit_gb) : 'نامحدود')
 						+ splitRow('مصرف لوکال', fmtVolGb(splitLocalGb))
 						+ splitRow('مصرف ثنایی', fmtVolGb(splitXuiGb))
-						+ splitRow('باقی‌مانده', user.limit_gb ? fmtVolGb(Math.max(0, user.limit_gb - usedGb)) : '∞')
+						+ splitRow('باقی‌مانده', user.limit_gb ? fmtVolGb(Math.max(0, user.limit_gb - usedGb)) : 'نامحدود')
 						+ '</div>';
+					const resetBtn = function(action, label) { return '<button type="button" data-user="' + encodeURIComponent(user.username) + '" data-action="' + action + '" onclick="resetUserData(this.dataset.user, this.dataset.action)" title="ریست ' + label + '" aria-label="ریست ' + label + ' کاربر" class="bw-metric-reset">ریست</button>'; };
+					const metricBar = function(percent, danger) { return '<div class="bw-metric-track"><div class="bw-metric-fill' + (danger ? ' bw-danger-fill' : '') + '" style="width:' + Math.max(0, Math.min(100, percent)) + '%"></div></div>'; };
 					let volumeHtml = '';
 					if (user.limit_gb) {
 						const limitPercent = Math.min((usedGb / user.limit_gb) * 100, 100);
-						const limitHue = 120 - (limitPercent * 1.2);
-						const formattedLimit = user.limit_gb < 1 ? (user.limit_gb * 1024).toFixed(0) + 'MB' : user.limit_gb + 'GB';
-						const formattedUsedClean = usedGb < 1 ? (usedGb * 1024).toFixed(0) + 'MB' : usedGb.toFixed(2) + 'GB';
-						volumeHtml = '<div class="flex flex-col gap-1.5 w-full min-w-[118px] max-w-[150px] mx-auto select-none">' +
-							'<div class="relative flex flex-row items-center justify-between text-[9px] text-gray-500 dark:text-gray-400 font-medium whitespace-nowrap">' +
-								'<span class="text-gray-800 dark:text-zinc-200 leading-none font-bold z-10" dir="ltr">' + formattedUsedClean + '</span>' +
-								'<button data-user="' + encodeURIComponent(user.username) + '" data-action="volume" onclick="resetUserData(this.dataset.user, this.dataset.action)" title="ریست" class="absolute left-1/2 -translate-x-1/2 w-3.5 h-3.5 flex items-center justify-center bg-zinc-50 dark:bg-zinc-900/30 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 rounded-md border border-zinc-200 dark:border-zinc-800 transition shadow-sm cursor-pointer z-20"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></button>' +
-								'<span class="leading-none font-bold z-10" dir="ltr">' + formattedLimit + '</span>' +
-							'</div>' +
-							'<div class="w-full h-1.5 bg-gray-300 dark:bg-black rounded-full overflow-hidden shadow-inner">' +
-								'<div class="h-full rounded-full transition-all duration-500" style="width: ' + limitPercent + '%; background-color: hsl(' + limitHue + ', 80%, 45%)"></div>' +
-							'</div>' +
-						'</div>';
+						volumeHtml = '<div class="bw-metric"><div class="bw-metric-head"><span class="bw-metric-label">حجم</span>' + resetBtn('volume', 'حجم') + '</div>'
+							+ '<div class="bw-metric-value" dir="ltr">' + fmtVolGb(usedGb) + ' / ' + fmtVolGb(user.limit_gb) + '</div>'
+							+ '<div class="bw-metric-sub">مصرف از کل حجم</div>' + metricBar(limitPercent, limitPercent >= 90) + splitHtml + '</div>';
 					} else {
-						const formattedUsedClean = usedGb < 1 ? (usedGb * 1024).toFixed(0) + 'MB' : usedGb.toFixed(2) + 'GB';
-						volumeHtml = '<div class="flex flex-col gap-1.5 w-full min-w-[118px] max-w-[150px] mx-auto select-none">' +
-							'<div class="relative flex flex-row items-center justify-between text-[9px] text-gray-500 dark:text-gray-400 font-medium whitespace-nowrap">' +
-								'<span class="text-gray-800 dark:text-zinc-200 leading-none font-bold z-10" dir="ltr">' + formattedUsedClean + '</span>' +
-								'<button data-user="' + encodeURIComponent(user.username) + '" data-action="volume" onclick="resetUserData(this.dataset.user, this.dataset.action)" title="ریست" class="absolute left-1/2 -translate-x-1/2 w-3.5 h-3.5 flex items-center justify-center bg-zinc-50 dark:bg-zinc-900/30 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 rounded-md border border-zinc-200 dark:border-zinc-800 transition shadow-sm cursor-pointer z-20"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></button>' +
-								'<span class="leading-none text-[12px] font-bold z-10">∞</span>' +
-							'</div>' +
-							'<div class="w-full h-1.5 bg-gray-300 dark:bg-black rounded-full overflow-hidden shadow-inner">' +
-								'<div class="w-full h-full bg-black rounded-full transition-all duration-500"></div>' +
-							'</div>' +
-						'</div>';
+						volumeHtml = '<div class="bw-metric"><div class="bw-metric-head"><span class="bw-metric-label">حجم</span>' + resetBtn('volume', 'حجم') + '</div>'
+							+ '<div class="bw-metric-value" dir="ltr">' + fmtVolGb(usedGb) + '</div>'
+							+ '<div class="bw-metric-sub">نامحدود</div>' + metricBar(100, false) + splitHtml + '</div>';
 					}
-					volumeHtml = volumeHtml.replace(/<\\/div>$/, splitHtml + '</div>');
 					let expiryHtml = '';
 					if (user.expiry_days) {
-						const expiryHue = daysPercent * 1.2;
-						const remainingLabel = isTimerPending ? '<span class="text-zinc-600 dark:text-zinc-400 leading-none font-bold text-[8px] z-10" dir="rtl" title="شمارش پس از اولین اتصال آغاز می‌شود">' + daysRemaining + ' روز (اولین اتصال)</span>' : '<span class="text-gray-800 dark:text-zinc-200 leading-none font-bold z-10" dir="rtl">' + daysRemaining + ' روز</span>';
-						expiryHtml = '<div class="flex flex-col gap-1.5 w-full min-w-[65px] max-w-[90px] mx-auto select-none">' +
-							'<div class="relative flex flex-row items-center justify-between text-[9px] text-gray-500 dark:text-gray-400 font-medium whitespace-nowrap">' +
-								remainingLabel +
-								'<button data-user="' + encodeURIComponent(user.username) + '" data-action="time" onclick="resetUserData(this.dataset.user, this.dataset.action)" title="ریست" class="absolute left-1/2 -translate-x-1/2 w-3.5 h-3.5 flex items-center justify-center bg-zinc-50 dark:bg-zinc-900/30 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 rounded-md border border-zinc-200 dark:border-zinc-800 transition shadow-sm cursor-pointer z-20"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></button>' +
-								'<span class="leading-none font-bold z-10" dir="rtl">' + user.expiry_days + ' روز</span>' +
-							'</div>' +
-							'<div class="w-full h-1.5 bg-gray-300 dark:bg-black rounded-full overflow-hidden shadow-inner flex justify-end">' +
-								'<div class="h-full rounded-full transition-all duration-500" style="width: ' + daysPercent + '%; background-color: ' + (isTimerPending ? '#18181b' : 'hsl(' + expiryHue + ', 80%, 45%)') + '"></div>' +
-							'</div>' +
-						'</div>';
+						const expiryValue = isTimerPending ? (daysRemaining + ' روز') : (daysRemaining + ' روز باقی‌مانده');
+						const expirySub = isTimerPending ? 'پس از اولین اتصال' : ('از ' + user.expiry_days + ' روز');
+						expiryHtml = '<div class="bw-metric"><div class="bw-metric-head"><span class="bw-metric-label">زمان</span>' + resetBtn('time', 'زمان') + '</div>'
+							+ '<div class="bw-metric-value">' + expiryValue + '</div>'
+							+ '<div class="bw-metric-sub">' + expirySub + '</div>' + metricBar(daysPercent, !isTimerPending && daysPercent <= 10) + '</div>';
 					} else {
-						expiryHtml = '<div class="flex flex-col gap-1.5 w-full min-w-[65px] max-w-[90px] mx-auto select-none">' +
-							'<div class="relative flex flex-row items-center justify-between text-[9px] text-gray-500 dark:text-gray-400 font-medium whitespace-nowrap">' +
-								'<span class="text-gray-800 dark:text-zinc-200 leading-none font-bold text-[12px] z-10">∞</span>' +
-								'<button data-user="' + encodeURIComponent(user.username) + '" data-action="time" onclick="resetUserData(this.dataset.user, this.dataset.action)" title="ریست" class="absolute left-1/2 -translate-x-1/2 w-3.5 h-3.5 flex items-center justify-center bg-zinc-50 dark:bg-zinc-900/30 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 rounded-md border border-zinc-200 dark:border-zinc-800 transition shadow-sm cursor-pointer z-20"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></button>' +
-								'<span class="leading-none text-[12px] font-bold z-10">∞</span>' +
-							'</div>' +
-							'<div class="w-full h-1.5 bg-gray-300 dark:bg-black rounded-full overflow-hidden shadow-inner">' +
-								'<div class="w-full h-full bg-black rounded-full transition-all duration-500"></div>' +
-							'</div>' +
-						'</div>';
+						expiryHtml = '<div class="bw-metric"><div class="bw-metric-head"><span class="bw-metric-label">زمان</span>' + resetBtn('time', 'زمان') + '</div>'
+							+ '<div class="bw-metric-value">نامحدود</div>'
+							+ '<div class="bw-metric-sub">بدون انقضا</div>' + metricBar(100, false) + '</div>';
+					}
+					let reqHtml = '';
+					if (user.limit_req) {
+						const reqPercent = Math.min((usedReq / user.limit_req) * 100, 100);
+						reqHtml = '<div class="bw-metric"><div class="bw-metric-head"><span class="bw-metric-label">ریکوئست</span>' + resetBtn('req', 'ریکوئست') + '</div>'
+							+ '<div class="bw-metric-value" dir="ltr">' + usedReq.toLocaleString() + ' / ' + user.limit_req.toLocaleString() + '</div>'
+							+ '<div class="bw-metric-sub">مصرف از کل ریکوئست</div>' + metricBar(reqPercent, reqPercent >= 90) + '</div>';
+					} else {
+						reqHtml = '<div class="bw-metric"><div class="bw-metric-head"><span class="bw-metric-label">ریکوئست</span>' + resetBtn('req', 'ریکوئست') + '</div>'
+							+ '<div class="bw-metric-value" dir="ltr">' + usedReq.toLocaleString() + '</div>'
+							+ '<div class="bw-metric-sub">نامحدود</div>' + metricBar(100, false) + '</div>';
 					}
 					const onlineCount = user.online_count || 0;
 					const limit = user.ip_limit !== undefined ? user.ip_limit : user.max_connections;
 					let onlineHtml = '';
 					if (limit) {
 						const onlinePercent = Math.min((onlineCount / limit) * 100, 100);
-						const onlineHue = 120 - (onlinePercent * 1.2);
-						onlineHtml = '<div class="flex flex-col gap-1.5 w-full min-w-[65px] max-w-[90px] mx-auto select-none">' +
-							'<div class="flex flex-row items-center justify-between text-[9px] text-gray-500 dark:text-gray-400 font-medium whitespace-nowrap">' +
-								'<span class="text-gray-800 dark:text-zinc-200 leading-none font-bold" dir="ltr">' + onlineCount + '</span>' +
-								'<span class="leading-none font-bold" dir="ltr">' + limit + '</span>' +
-							'</div>' +
-							'<div class="w-full h-1.5 bg-gray-300 dark:bg-black rounded-full overflow-hidden shadow-inner">' +
-								'<div class="h-full rounded-full transition-all duration-500" style="width: ' + onlinePercent + '%; background-color: hsl(' + onlineHue + ', 80%, 45%)"></div>' +
-							'</div>' +
-						'</div>';
+						onlineHtml = '<div class="bw-metric"><div class="bw-metric-head"><span class="bw-metric-label">متصل</span><button type="button" onclick="openOnlineCounterWarning();" class="bw-warn-btn" title="هشدار شمارنده آنلاین" aria-label="هشدار شمارنده آنلاین"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg></button></div>'
+							+ '<div class="bw-metric-value" dir="ltr">' + onlineCount + ' / ' + limit + '</div>'
+							+ '<div class="bw-metric-sub">اتصال هم‌زمان</div>' + metricBar(onlinePercent, onlinePercent >= 90) + '</div>';
 					} else {
-						onlineHtml = '<div class="flex flex-col gap-1.5 w-full min-w-[65px] max-w-[90px] mx-auto select-none">' +
-							'<div class="flex flex-row items-center justify-between text-[9px] text-gray-500 dark:text-gray-400 font-medium whitespace-nowrap">' +
-								'<span class="text-gray-800 dark:text-zinc-200 leading-none font-bold" dir="ltr">' + onlineCount + '</span>' +
-								'<span class="leading-none text-[12px] font-bold">∞</span>' +
-							'</div>' +
-							'<div class="w-full h-1.5 bg-gray-300 dark:bg-black rounded-full overflow-hidden shadow-inner">' +
-								'<div class="h-full ' + (onlineCount > 0 ? 'bg-green-600' : 'bg-gray-400') + ' rounded-full transition-all duration-500" style="width: 100%"></div>' +
-							'</div>' +
-						'</div>';
+						onlineHtml = '<div class="bw-metric"><div class="bw-metric-head"><span class="bw-metric-label">متصل</span><button type="button" onclick="openOnlineCounterWarning();" class="bw-warn-btn" title="هشدار شمارنده آنلاین" aria-label="هشدار شمارنده آنلاین"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg></button></div>'
+							+ '<div class="bw-metric-value" dir="ltr">' + onlineCount + '</div>'
+							+ '<div class="bw-metric-sub">نامحدود</div>' + metricBar(onlineCount > 0 ? 100 : 0, false) + '</div>';
 					}
 					let isExpired = false;
-					if (user.limit_gb && (user.used_gb || 0) >= user.limit_gb) isExpired = true;
-					if (user.limit_req && (user.used_req || 0) >= user.limit_req) isExpired = true;
+					let expiryReason = '';
+					if (user.limit_gb && (user.used_gb || 0) >= user.limit_gb) { isExpired = true; expiryReason = 'حجم'; }
+					if (user.limit_req && (user.used_req || 0) >= user.limit_req) { isExpired = true; if (!expiryReason) expiryReason = 'ریکوئست'; }
 					if (user.expiry_days) {
+						let timeExpired = false;
 						if (user.start_on_first_connect === 1) {
 							if (user.first_connection_time) {
 								const expiryDate = new Date(user.first_connection_time + (user.expiry_days * 24 * 60 * 60 * 1000));
-								if (new Date(serverTime) > expiryDate) isExpired = true;
+								if (new Date(serverTime) > expiryDate) timeExpired = true;
 							}
 						} else if (user.created_at) {
 							const created = new Date(user.created_at);
 							const expiryDate = new Date(created.getTime() + (user.expiry_days * 24 * 60 * 60 * 1000));
-							if (new Date(serverTime) > expiryDate) isExpired = true;
+							if (new Date(serverTime) > expiryDate) timeExpired = true;
 						}
+						if (timeExpired) { isExpired = true; if (!expiryReason) expiryReason = 'زمان'; }
 					}
 					const isEffectivelyActive = user.is_active !== 0 && !isExpired;
+					const statusLabel = user.is_active === 0 ? 'غیرفعال دستی' : (isExpired ? ('منقضی ' + expiryReason) : (isTimerPending ? 'در انتظار اولین اتصال' : (user.is_online === 1 ? 'فعال آنلاین' : 'فعال آفلاین')));
+					const statusBadgeClass = user.is_active === 0 ? 'bw-badge-neutral' : (isExpired ? 'bw-badge-bad' : (user.is_online === 1 && !isTimerPending ? 'bw-badge-ok' : 'bw-badge-neutral'));
+					const statusDotClass = user.is_active === 0 || isExpired ? 'bw-off' : (user.is_online === 1 && !isTimerPending ? 'bw-on' : '');
 					const statusBtnClass = user.is_active === 0 
 						? 'bg-green-50 dark:bg-green-950/40 border-green-300 dark:border-green-800 hover:bg-green-100 dark:hover:bg-green-900/60 text-green-600 dark:text-green-400' 
 						: 'bg-zinc-50 dark:bg-zinc-950/40 border-zinc-300 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-900/60 text-zinc-600 dark:text-zinc-400';
@@ -15850,6 +15908,7 @@ async function executeRocketCreate() {
 							}
 						});
 					}
+					if (allFlagsHtml.length > 12) { const extraFlags = allFlagsHtml.length - 12; allFlagsHtml = allFlagsHtml.slice(0, 12); allFlagsHtml.push('<span class="bw-mini-chip" dir="ltr">+' + extraFlags + '</span>'); }
 					let numFlags = allFlagsHtml.length;
 					let layout = [];
 					if (numFlags === 1) layout = [1];
@@ -15934,182 +15993,59 @@ async function executeRocketCreate() {
 					
 					const qEnc = encodeURIComponent(user.username);
 					const qFragOn = !!(user.frag_len && user.frag_int);
-					const qFp = (!user.fingerprint || user.fingerprint === 'unsafe') ? 'chrome' : user.fingerprint;
-					const qChips = '<div class="flex items-center gap-1 flex-wrap justify-center md:justify-start">'
-						+ qChip('فرگمنت ' + (qFragOn ? 'روشن' : 'خاموش'), qFragOn) + qChip('fp=' + qFp, true) + qChip('ALPN http/1.1', true) + qChip('ECH ' + (user.ech ? 'روشن' : 'خاموش'), !!user.ech) + qChip('مستقیم ' + (user.enable_direct !== 0 ? 'روشن' : 'خاموش'), user.enable_direct !== 0)
-						+ '</div>';
+					const qChips = '<span class="bw-meta-label">ویژگی‌ها:</span>'
+						+ qChip('فرگمنت ' + (qFragOn ? 'روشن' : 'خاموش'), qFragOn) + qChip('ECH ' + (user.ech ? 'روشن' : 'خاموش'), !!user.ech) + qChip('مستقیم ' + (user.enable_direct !== 0 ? 'روشن' : 'خاموش'), user.enable_direct !== 0);
 					const qSyncLink = (user.xui_links && user.xui_links.length) ? user.xui_links[0] : null;
 					const qLastSync = user.xui_last_sync ? '<p class="bw-last-sync text-[10px] font-bold text-gray-500 dark:text-zinc-400 text-center">آخرین همگام‌سازی: ' + ssEsc(new Date(user.xui_last_sync.finished_at || user.xui_last_sync.started_at).toLocaleString('fa-IR')) + ' · ' + ssEsc(user.xui_last_sync.status === 'done' ? 'کامل شد' : user.xui_last_sync.status === 'error' ? 'خطا' : user.xui_last_sync.status === 'stopped' ? 'متوقف شد' : user.xui_last_sync.status === 'completed_with_warnings' ? 'کامل با هشدار' : user.xui_last_sync.status) + '</p>' : '<p class="bw-last-sync" aria-hidden="true"></p>';
 					const qSyncButton = qSyncLink ? '<button type="button" data-user="' + qEnc + '" data-email="' + encodeURIComponent(qSyncLink.client_email || '') + '" onclick="openSingleSync(this.dataset.email, this.dataset.user)" class=\"bw-card-btn bw-card-btn-ghost\"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>همگام‌سازی</button>' + qLastSync : '';
+					const qSyncState = !qSyncLink ? 'بدون لینک ثنایی' : ((user.xui_links && user.xui_links.some(function(l) { return l.managed; })) ? 'همگام با ثنایی' : 'وصل به ثنایی');
 					const qQuickButton = '<button type="button" data-user="' + qEnc + '" onclick="openQuickSettings(this.dataset.user)" class=\"bw-card-btn bw-card-btn-primary\"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>تنظیمات سریع</button>';
-					return '<tr class="bw-user-card group" data-username="' + bwEsc(user.username) + '">' +
-								'<td class="bw-card-main block md:hidden">' +
-									'<div class="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-amoled-border mb-3">' +
-										'<div class="flex items-center gap-2.5 flex-1 min-w-0 pl-2">' +
-											'<input type="checkbox" name="select-user" value="' + encodeURIComponent(user.username) + '" onchange="onUserSelectChange(this)" ' + isChecked + ' class="w-4 h-4 rounded border-2 border-gray-300 dark:border-zinc-700 text-green-600 bg-white dark:bg-zinc-900 checked:bg-green-600 checked:border-green-600 focus:ring-green-500/50 focus:ring-offset-0 transition-all cursor-pointer flex-shrink-0" style="filter: none !important; accent-color: #16a34a !important;">' +
-											(!isEffectivelyActive ? '<span class="w-2.5 h-2.5 rounded-full bg-red-500 shadow-[0_0_5px_rgba(239,68,68,0.5)] flex-shrink-0"></span>' : (user.is_online === 1 ? '<span class="w-2.5 h-2.5 rounded-full bg-green-500 shadow-[0_0_5px_rgba(34,197,94,0.5)] flex-shrink-0 animate-pulse"></span>' : '<span class="w-2.5 h-2.5 rounded-full bg-gray-300 dark:bg-black flex-shrink-0"></span>')) +
-											'<span class="font-black text-gray-900 dark:text-zinc-100 text-sm truncate flex-1 min-w-0">' + bwEsc(user.username) + '</span>' +
-											'<div class="scale-90 origin-right flex-shrink-0">' + locBadge + xuiBadge + '</div>' +
-										'</div>' +
-										'<div class="flex items-center flex-shrink-0">' +
-											'<div class="grid grid-cols-2 gap-2">' +
-												'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copyConfig(this.dataset.user)" title="کپی کانفیگ" class=\"bw-icon-action"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg></button>' +
-												'<button data-user="' + encodeURIComponent(user.username) + '" onclick="editUser(this.dataset.user)" title="ویرایش" class=\"bw-icon-action"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>' +
-												'<button data-user="' + encodeURIComponent(user.username) + '" onclick="deleteUser(this.dataset.user)" title="حذف" class=\"bw-icon-action bw-danger"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>' +
-												'<button data-user="' + encodeURIComponent(user.username) + '" onclick="toggleUserStatus(this.dataset.user)" title="' + statusBtnTitle + '" class=\"bw-icon-action">' + statusBtnIcon.replace('w-3.5 h-3.5', 'w-4 h-4') + '</button>' +
-											'</div>' +
-										'</div>' +
-									'</div>' +
-									'<div class="grid grid-cols-2 gap-x-6 gap-y-4 mb-4">' +
-										'<div class="col-span-1 flex flex-col gap-1 [&>div]:!max-w-full"><span class="text-[10px] font-black text-zinc-600 dark:text-zinc-400 text-center select-none">حجم</span>' + volumeHtml + '</div>' +
-										'<div class="col-span-1 flex flex-col gap-1 [&>div]:!max-w-full"><span class="text-[10px] font-black text-zinc-600 dark:text-zinc-400 text-center select-none">زمان</span>' + expiryHtml + '</div>' +
-										'<div class="col-span-1 flex flex-col gap-1 [&>div]:!max-w-full"><span class="text-[10px] font-black text-zinc-600 dark:text-zinc-400 text-center select-none">ریکوئست</span>' + reqHtml + '</div>' +
-										'<div class="col-span-1 flex flex-col gap-1 [&>div]:!max-w-full"><span class="text-[10px] font-black text-green-600 dark:text-green-400 text-center select-none">متصل</span>' + onlineHtml + '</div>' +
-									'</div>' +
-									'<div class="flex flex-col gap-2 p-2.5 bg-gray-50/50 dark:bg-amoled-input/30 rounded-lg border border-gray-100 dark:border-amoled-border">' +
-										'<div class="flex items-center justify-between w-full">' +
-											'<div class="flex items-center gap-1 flex-1 min-w-0">' +
-												'<span class="text-[10px] font-bold text-gray-500 dark:text-zinc-400">پروتکل:</span>' +
-												'<div class="flex items-center gap-1 flex-wrap">' +
-													(enableVless ? '<span class="bw-mini-chip">VLESS</span>' : '') +
-													(enableTrojan ? '<span class="bw-mini-chip">Trojan</span>' : '') +
-													(enableSS ? '<span class="bw-mini-chip">SS</span>' : '') +
-												'</div>' +
-											'</div>' +
-											'<div class="w-px h-5 bg-gray-300 dark:bg-black mx-2 rounded-full"></div>' +
-											'<div class="flex items-center justify-between gap-1 flex-1 min-w-0 pl-1">' +
-												'<div class="flex items-center gap-1">' +
-													'<span class="text-[10px] font-bold text-gray-500 dark:text-zinc-400">تعداد کانفیگ ها:</span>' +
-													'<button type="button" onclick="openConfigCountWarning();" class="text-red-500 hover:text-red-400 transition-transform hover:scale-125 cursor-pointer inline-flex items-center" title="راهنما"><svg class="w-3.5 h-3.5 animate-pulse drop-shadow-[0_0_6px_rgba(239,68,68,0.8)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></button>' +
-												'</div>' +
-												configsCountHtml +
-											'</div>' +
-										'</div>' +
-										'<div class="h-px w-full bg-gray-200 dark:bg-amoled-border my-0.5"></div>' +
-										'<div class="flex items-start justify-between w-full">' +
-											'<span class="text-[10px] font-bold text-gray-500 dark:text-zinc-400 mt-1 whitespace-nowrap">پورت‌ها:</span>' +
-											'<div class="flex flex-col gap-1 items-end w-full">' +
-												(function() {
-													var pts = String(user.port || "").split(",").map(function(p){ return p.trim(); }).filter(function(p){ return p !== ""; });
-													if (pts.length === 0) return "";
-													var rowCount = Math.ceil(pts.length / 7);
-													var itemsPerRow = Math.ceil(pts.length / rowCount);
-													var rowsHtml = "";
-													for (var i = 0; i < pts.length; i += itemsPerRow) {
-														var chunk = pts.slice(i, i + itemsPerRow);
-														rowsHtml += '<div class="flex items-center gap-1 justify-end w-full">' + chunk.map(function(p) {
-															var isTls = tlsPorts.includes(p);
-															var isNonTls = nonTlsPorts.includes(p);
-															var colorClass = isTls ? 'bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800' : 
-																			 isNonTls ? 'bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800' : 
-																			 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800';
-															return '<span class="bw-mini-chip">' + bwEsc(p) + '</span>';
-														}).join("") + '</div>';
-													}
-													return rowsHtml;
-												})() +
-											'</div>' +
-										'</div>' +
-									'</div>' +
-									'<div class="mt-3 space-y-2">' + qChips + qQuickButton + qSyncButton + '</div>' +
-									'<div class="flex flex-col gap-2 w-full mt-3">' +
-										'<div class="flex flex-row gap-2 w-full">' +
-											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="openStatusLink(this.dataset.user)" class="bw-sub-btn">' +
-												'<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg> صفحه وضعیت' +
-											'</button>' +
-											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copyYamlSubLink(this.dataset.user)" class="bw-sub-btn">' +
-												'<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7"></path></svg> ساب YAML' +
-											'</button>' +
-										'</div>' +
-										'<div class="flex flex-row gap-2 w-full">' +
-											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copySubLink(this.dataset.user)" class="bw-sub-btn">' +
-												'<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg> ساب متنی' +
-											'</button>' +
-											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="showSubQr(this.dataset.user)" title="QR ساب متنی" class="bw-sub-btn bw-qr-btn">' +
-												'<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm14 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 19h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path></svg>' +
-											'</button>' +
-										'</div>' +
-									'</div>' +
-								'</td>' +
-								'<td class="bw-cell hidden md:table-cell">' +
-									'<div class="flex items-center justify-center gap-1.5">' +
-										'<input type="checkbox" name="select-user" value="' + encodeURIComponent(user.username) + '" onchange="onUserSelectChange(this)" ' + isChecked + ' class="w-3.5 h-3.5 rounded border-2 border-gray-300 dark:border-zinc-700 text-green-600 bg-white dark:bg-zinc-900 checked:bg-green-600 checked:border-green-600 focus:ring-green-500/50 focus:ring-offset-0 transition-all duration-200 cursor-pointer hover:scale-105 active:scale-95" style="filter: none !important; accent-color: #16a34a !important;">' +
-										'<span class="drag-handle text-gray-400 hover:text-gray-600 dark:hover:text-zinc-200 cursor-grab active:cursor-grabbing font-bold text-lg select-none px-0.5" title="جابجایی">☰</span>' +
-									'</div>' +
-								'</td>' +
-								'<td class="bw-cell hidden md:table-cell">' +
-									'<div class="flex flex-col items-center justify-center gap-1.5 w-full max-w-[120px] mx-auto select-none">' +
-										'<div class="flex flex-row items-center justify-center gap-1">' +
-											(!isEffectivelyActive ? '<span class="bw-badge bw-badge-bad">غیرفعال</span>' : '<span class="bw-badge bw-badge-ok">فعال</span>') +
-											(user.is_online === 1 ? '<span class="bw-badge bw-badge-ok" dir="rtl">' + (Number(user.online_count) || 0) + '</span>' : '<span class="bw-badge bw-badge-neutral">آفلاین</span>') +
-										'</div>' +
-										'<span class="font-bold text-gray-900 dark:text-zinc-100 text-xs truncate max-w-full pt-0.5 leading-normal">' + bwEsc(user.username) + '</span>' +
-										locBadge +
-										qChips +
-									'</div>' +
-								'</td>' +
-								'<td class="bw-cell hidden md:table-cell">' +
-									'<div class="grid grid-cols-2 gap-1.5 w-max mx-auto">' +
-										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copyConfig(this.dataset.user)" title="کپی کانفیگ" class=\"bw-icon-action"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg></button>' +
-										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="editUser(this.dataset.user)" title="ویرایش" class=\"bw-icon-action"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>' +
-										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="deleteUser(this.dataset.user)" title="حذف" class=\"bw-icon-action bw-danger"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>' +
-										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="toggleUserStatus(this.dataset.user)" title="' + statusBtnTitle + '" class=\"bw-icon-action">' + statusBtnIcon + '</button>' +
-									'</div>' +
-								'</td>' +
-								'<td class="bw-cell hidden md:table-cell">' +
-									'<div class="grid grid-flow-row gap-1 w-max mx-auto items-center">' +
-										(enableVless ? '<span class="bw-mini-chip">VLESS</span>' : '') +
-										(enableTrojan ? '<span class="bw-mini-chip">Trojan</span>' : '') +
-										(enableSS ? '<span class="bw-mini-chip">SS</span>' : '') +
-									'</div>' +
-								'</td>' +
-								'<td class="bw-cell hidden md:table-cell">' +
-									'<div class="flex flex-col gap-1.5 w-[150px] mx-auto">' +
-										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="openStatusLink(this.dataset.user)" class="bw-sub-btn">' +
-											'<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>' +
-											'صفحه وضعیت' +
-										'</button>' +
-										'<div class="flex flex-row gap-1.5 w-full">' +
-											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copySubLink(this.dataset.user)" class="bw-sub-btn">' +
-												'<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg>' +
-												'ساب متنی' +
-											'</button>' +
-											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="showSubQr(this.dataset.user)" title="QR ساب متنی" class="bw-sub-btn bw-qr-btn">' +
-												'<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm14 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 19h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path></svg>' +
-											'</button>' +
-										'</div>' +
-										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copyYamlSubLink(this.dataset.user)" class="bw-sub-btn">' +
-											'<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7"></path></svg>' +
-											'ساب YAML' +
-										'</button>' +
-										qQuickButton + (qSyncButton || '<div class="bw-sync-slot" aria-hidden="true"></div>') +
-									'</div>' +
-								'</td>' +
-								'<td class="bw-cell hidden md:table-cell">' + configsCountHtml + '</td>' +
-								'<td class="bw-cell hidden md:table-cell">' +
-									(function() {
-										var pts = String(user.port || "").split(",").map(function(p){ return p.trim(); }).filter(function(p){ return p !== ""; });
-										if (pts.length === 0) return "";
-										var r = Math.min(pts.length, 3);
-										return '<div class="grid grid-flow-col gap-1 w-max mx-auto items-center" style="grid-template-rows: repeat(' + r + ', auto);">' +
-											pts.map(function(p) {
-												var isTls = tlsPorts.includes(p);
-												var isNonTls = nonTlsPorts.includes(p);
-												var colorClass = isTls ? 'bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800' : 
-																 isNonTls ? 'bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800' : 
-																 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800';
-												return '<span class="bw-mini-chip">' + bwEsc(p) + '</span>';
-											}).join("") +
-										'</div>';
-									})() +
-								'</td>' +
-								'<td class="bw-cell hidden md:table-cell">' + volumeHtml + '</td>' +
-								'<td class="bw-cell hidden md:table-cell">' + reqHtml + '</td>' +
-								'<td class="bw-cell hidden md:table-cell">' + expiryHtml + '</td>' +
-								'<td class="bw-cell hidden md:table-cell">' + onlineHtml + '</td>' +
-								'</tr>';
+					const manualDrag = (typeof bwUsersManualSortActive === 'function') && bwUsersManualSortActive();
+					const portList = String(user.port || '').split(',').map(function(x) { return x.trim(); }).filter(function(x) { return x !== ''; });
+					const portsHtml = portList.slice(0, 7).map(function(x) { return '<span class="bw-mini-chip" dir="ltr">' + bwEsc(x) + '</span>'; }).join('') + (portList.length > 7 ? '<span class="bw-mini-chip" dir="ltr" title="' + bwEsc(portList.join(', ')) + '">+' + (portList.length - 7) + '</span>' : '');
+					const protoHtml = (enableVless ? '<span class="bw-mini-chip">VLESS</span>' : '') + (enableTrojan ? '<span class="bw-mini-chip">Trojan</span>' : '') + (enableSS ? '<span class="bw-mini-chip">SS</span>' : '');
+					const selectedClass = isChecked ? ' bw-selected' : '';
+					return '<article class="bw-user-card group' + selectedClass + '" role="listitem" data-username="' + bwEsc(user.username) + '" aria-label="کاربر ' + bwEsc(user.username) + '">' +
+						'<div class="bw-card-rail">' +
+							'<input type="checkbox" name="select-user" value="' + encodeURIComponent(user.username) + '" onchange="onUserSelectChange(this)" ' + isChecked + ' aria-label="انتخاب کاربر ' + bwEsc(user.username) + '">' +
+							'<span class="drag-handle bw-drag-handle' + (manualDrag ? '' : ' bw-drag-off') + '" title="' + (manualDrag ? 'جابجایی' : 'برای جابه‌جایی مرتب‌سازی را روی ترتیب دستی بگذارید') + '" aria-hidden="true">☰</span>' +
+						'</div>' +
+						'<div class="bw-card-identity">' +
+							'<div class="bw-identity-row">' +
+								'<span class="bw-status-dot ' + statusDotClass + '" aria-hidden="true"></span>' +
+								'<span class="bw-badge ' + statusBadgeClass + '">' + statusLabel + '</span>' +
+								(user.is_online === 1 && isEffectivelyActive ? '<span class="bw-badge bw-badge-ok">' + (Number(user.online_count) || 0) + ' آنلاین</span>' : '') +
+							'</div>' +
+							'<span class="bw-username truncate flex-1 min-w-0" title="' + bwEsc(user.username) + '" dir="auto">' + bwEsc(user.username) + '</span>' +
+							'<div class="bw-flags-slot">' + (locBadge || '<span class="bw-mini-chip">بدون لوکیشن</span>') + (xuiBadge || '') + '</div>' +
+							'<div class="bw-sync-state">' + qSyncState + '</div>' +
+						'</div>' +
+						'<div class="bw-card-metrics">' + volumeHtml + expiryHtml + reqHtml + onlineHtml + '</div>' +
+						'<div class="bw-card-meta">' +
+							'<span class="bw-meta-label">پروتکل:</span>' + protoHtml +
+							'<span class="bw-meta-label">پورت‌ها:</span>' + portsHtml +
+							'<span class="bw-config-count"><span class="bw-meta-label">تعداد کانفیگ‌ها:</span>' + configsCountHtml + '<button type="button" onclick="openConfigCountWarning();" class="bw-warn-btn" title="راهنمای تعداد کانفیگ‌ها" aria-label="راهنمای تعداد کانفیگ‌ها"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></button></span>' +
+							qChips +
+						'</div>' +
+						'<div class="bw-card-footer">' +
+							'<div class="bw-footer-main"><div>' + qQuickButton + '</div><div>' + (qSyncButton || '<div class="bw-sync-slot" aria-hidden="true"></div><p class="bw-last-sync" aria-hidden="true"></p>') + '</div></div>' +
+							'<div class="bw-sub-group">' +
+								'<button type="button" data-user="' + qEnc + '" onclick="openStatusLink(this.dataset.user)" class="bw-sub-btn"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>صفحه وضعیت</button>' +
+								'<button type="button" data-user="' + qEnc + '" onclick="copySubLink(this.dataset.user)" class="bw-sub-btn"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg>ساب متنی</button>' +
+								'<button type="button" data-user="' + qEnc + '" onclick="showSubQr(this.dataset.user)" title="QR ساب متنی" aria-label="QR ساب متنی" class="bw-sub-btn"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm14 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 19h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path></svg>QR</button>' +
+								'<button type="button" data-user="' + qEnc + '" onclick="copyYamlSubLink(this.dataset.user)" class="bw-sub-btn"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7"></path></svg>ساب YAML</button>' +
+							'</div>' +
+							'<div class="bw-icon-group">' +
+								'<button type="button" data-user="' + qEnc + '" onclick="copyConfig(this.dataset.user)" title="کپی کانفیگ" aria-label="کپی کانفیگ" class="bw-icon-action"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg></button>' +
+								'<button type="button" data-user="' + qEnc + '" onclick="editUser(this.dataset.user)" title="ویرایش" aria-label="ویرایش" class="bw-icon-action"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>' +
+								'<button type="button" data-user="' + qEnc + '" onclick="toggleUserStatus(this.dataset.user)" title="' + statusBtnTitle + '" aria-label="' + statusBtnTitle + '" class="bw-icon-action">' + statusBtnIcon.replace('w-3.5 h-3.5', 'w-4 h-4') + '</button>' +
+								'<button type="button" data-user="' + qEnc + '" onclick="deleteUser(this.dataset.user)" title="حذف" aria-label="حذف" class="bw-icon-action bw-danger"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>' +
+							'</div>' +
+						'</div>' +
+					'</article>';
 				}).join('');
 				updateBulkActionsBar();
+				if (typeof bwUpdateLocalListMeta === 'function') bwUpdateLocalListMeta();
 				if (typeof loadProxyFlags === 'function') { setTimeout(loadProxyFlags, 50); }
 				bwEnsureUsersSortable();
 			}
@@ -18167,9 +18103,9 @@ window.fillPatternihaValues = function() {
 			const xuiBtn = document.getElementById('tab-btn-xui-users');
 			const activeCls = 'bw-tab-btn bw-tab-active';
 			const idleCls = 'bw-tab-btn bw-tab-idle';
-			if (localBtn) localBtn.className = isXui ? idleCls : activeCls;
-			if (xuiBtn) xuiBtn.className = isXui ? activeCls : idleCls;
-			const localEls = ['local-users-controls', 'local-users-header', 'users-table-container', 'empty-state', 'loading-state', 'users-pagination'];
+			if (localBtn) { localBtn.className = isXui ? idleCls : activeCls; if (localBtn.setAttribute) localBtn.setAttribute('aria-selected', isXui ? 'false' : 'true'); }
+			if (xuiBtn) { xuiBtn.className = isXui ? activeCls : idleCls; if (xuiBtn.setAttribute) xuiBtn.setAttribute('aria-selected', isXui ? 'true' : 'false'); }
+			const localEls = ['local-users-controls', 'local-users-header', 'users-table-container', 'empty-state', 'loading-state', 'users-pagination', 'local-list-error'];
 			localEls.forEach(function(id) { const el = document.getElementById(id); if (el && isXui) el.classList.add('hidden'); });
 			const section = document.getElementById('xui-users-section');
 			if (section) section.classList.toggle('hidden', !isXui);
@@ -18759,9 +18695,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.25.6';
+		const CURRENT_VERSION = '1.26.0';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.26.0': 'مرحله اول بازطراحی پنل، بخش کاربران لوکال و کارت هر کاربر: یک کارت واحد برای همه عرض‌ها به‌جای قالب موبایل و جدول دسکتاپ، سربرگ یکپارچه با ابزار برچسب‌دار و سینک خنثی، متریک و وضعیت خوانا با علت انقضا، زبان بصری تخت سیاه‌وسفید بدون بلور و رنگ اضافه، درگ و انتخاب گروهی و صفحه‌بندی و حالت‌های لودینگ و خالی و خطای یکدست؛ همه عملکردها و قانون فقط‌خواندنی ثنایی بدون تغییر و پاپ‌آپ کارت در مرحله بعد',
 			'1.25.6': 'رفع لایه مشکی و کندی پنل: مودال‌های بسته دیگر پس‌زمینه تیره و بلور روی صفحه نمی‌اندازند و کاملاً مخفی می‌شوند؛ تیرگی و بلور فقط هنگام باز بودن مودال فعال است و یک استایل بحرانی در ابتدای صفحه جلوی دیده‌شدن بلوک‌های مشکی قبل از رسیدن استایل‌ها را می‌گیرد؛ منطق باز و بسته شدن مودال‌ها و حجم و سینک و ثنایی بدون تغییر',
 			'1.25.5': 'ترتیب دستی واقعی کاربران لوکال: گزینه مرتب‌سازی ترتیب دستی بعد از رفرش حفظ می‌شود، درگ فقط در همین حالت فعال است و ترتیب در دیتابیس ذخیره می‌شود؛ درگ داخل صفحه یا نتیجه فیلتر و جستجو جایگاه بقیه کاربران را جابه‌جا نمی‌کند، کاربر جدید و آینه تازه آخر ترتیب دستی قرار می‌گیرند و تغییرنام و بکاپ و بازیابی ترتیب را حفظ می‌کنند؛ مرتب‌سازی‌های قبلی و منطق حجم و سینک و ثنایی بدون تغییر',
 			'1.25.4': 'سرعت لود پنل: جاوااسکریپت و استایل داشبورد به فایل‌های نسخه‌دار هم‌دامنه جدا شدند و فقط با سشن معتبر با کش خصوصی ماندگار داده می‌شوند تا رفرش‌های بعدی سبک‌تر شوند؛ کتابخانه درگ لیست بعد از رندر اول و کتابخانه QR فقط هنگام نیاز لود می‌شود و از صفحه ورود و داشبورد حذف شدند؛ منطق حجم و سینک و کرون و ثنایی بدون تغییر',

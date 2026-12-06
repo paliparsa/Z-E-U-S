@@ -346,6 +346,25 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.26.0 redesign step 1: local users section + user card.
+One flat black/white frame for tabs/syncs/search/filter/sort/tools
+(labeled create tools, placement inside the direct group, ghost sync
+buttons, single primary add-user, search clear, filter chips, result
+range, manual-order hint) and one card template for every width
+(mobile 1 column, tablet 2 equal columns, desktop wide row-card)
+replacing the mobile card + 11-column desktop table: rail with the
+single selection checkbox and drag handle, identity with status
+capsule (online/offline/manual-off/expired reason/pending first
+connect), flags and Sanaei sync state, four equal metrics with mono
+bars (red only near exhaustion) and labeled resets, meta row with
+capped ports/flags, footer with quick settings, sync slot, sub group
+and separated delete. Skeleton loading, distinct empty states, error
+banner preserving the previous list as stale, pagination range with
+single-page bar hidden, indeterminate select-all and solid inverted
+bulk bar with safe-area. All handlers, drag/manual order, bulk,
+filter/sort/page persistence and Sanaei read-only rules unchanged;
+the local-card popup and Sanaei section are later redesign steps.
+
 1.25.6 fix: black overlay / delayed panel load from closed modals.
 The closed modal state is now fully self-contained in the panel
 CSS (position:fixed; inset:0; opacity:0; visibility:hidden;
