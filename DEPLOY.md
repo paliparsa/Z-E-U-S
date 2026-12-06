@@ -346,6 +346,24 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.27.0 redesign step 2: local edit popup.
+Flat black/white frame and header with status capsule, Sanaei badge,
+dirty marker and short volume/time/sync summary; tabs renamed to
+specs/limits, network/fragment and proxy/Sanaei with error badges;
+a fourth operations/links tab in edit mode only carrying the twelve
+capabilities that lived elsewhere (enable/disable, volume/request/
+time resets, delete in a danger zone, sub-token rotation, country
+proxy refresh re-reading the proxy section, one-click iPhone preset
+applied to the form, copy test config, copy user config, status/
+text/QR/YAML links, single Sanaei sync with state and last-sync
+time). Immediate operations act on the saved user and are labeled
+as excluding unsaved form changes; resets/delete/token rotation
+keep separate confirmation. One sticky footer save button on every
+width (duplicate desktop save removed), inline field errors with
+tab navigation instead of alerts, mirror locks and hidden-field
+preservation kept, quick settings untouched, Sanaei read-only
+rules unchanged.
+
 1.26.0 redesign step 1: local users section + user card.
 One flat black/white frame for tabs/syncs/search/filter/sort/tools
 (labeled create tools, placement inside the direct group, ghost sync

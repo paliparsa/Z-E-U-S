@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.26.0";
+const BLUE_WORKER_VERSION = "1.27.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -11564,6 +11564,81 @@ const HTML_TEMPLATES = {
 			.bw-local-frame .bw-tool-group .bw-tool-btn{flex:1 1 auto}
 		}
 		@media (prefers-reduced-motion:reduce){.bw-skeleton-line,.bw-metric-fill{animation:none!important;transition:none!important}}
+
+		/* v1.27.0 redesign step 2: local edit popup. Same flat
+		   black/white tokens as step 1, scoped to #user-modal so
+		   quick settings and the Sanaei section keep their look.
+		   Red/green only for status, success, error and delete. */
+		#user-modal{--bw-surface:#fff;--bw-surface-2:#fafafa;--bw-border:#e4e4e7;--bw-text:#09090b;--bw-muted:#71717a;--bw-invert:#000;--bw-invert-text:#fff}
+		html.dark #user-modal{--bw-surface:#000;--bw-surface-2:#0a0a0a;--bw-border:#262626;--bw-text:#fff;--bw-muted:#a1a1aa;--bw-invert:#fff;--bw-invert-text:#000}
+		#user-modal-card{background:var(--bw-surface)!important;color:var(--bw-text);border:1px solid var(--bw-border)!important;box-shadow:none!important;border-radius:var(--bw-radius);max-height:94dvh}
+		#user-modal .bw-edit-head{background:var(--bw-surface)!important;border-bottom:1px solid var(--bw-border)}
+		#user-modal .bw-edit-close{min-width:44px;min-height:44px;background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+		#user-modal .bw-edit-close:hover{background:var(--bw-surface-2)}
+		.bw-edit-summary{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;padding:.6rem 1.25rem;border-bottom:1px solid var(--bw-border);background:var(--bw-surface-2);font-size:.75rem;font-weight:900;color:var(--bw-muted)}
+		.bw-edit-summary.hidden{display:none}
+		.bw-edit-capsule{display:inline-flex;align-items:center;gap:.35rem;min-height:32px;padding:.2rem .65rem;border-radius:9999px;border:1px solid var(--bw-border);background:var(--bw-surface);color:var(--bw-text);font-size:.72rem;font-weight:900;white-space:nowrap}
+		.bw-edit-capsule.bw-edit-ok{background:#dcfce7;color:#166534;border-color:#bbf7d0}
+		.bw-edit-capsule.bw-edit-bad{background:#fee2e2;color:#991b1b;border-color:#fecaca}
+		html.dark .bw-edit-capsule.bw-edit-ok{background:rgba(22,101,52,.28);color:#4ade80;border-color:rgba(74,222,128,.35)}
+		html.dark .bw-edit-capsule.bw-edit-bad{background:rgba(153,27,27,.30);color:#f87171;border-color:rgba(248,113,113,.35)}
+		.bw-edit-dirty{color:#dc2626}
+		html.dark .bw-edit-dirty{color:#f87171}
+		.bw-edit-dirty.hidden{display:none}
+		#user-modal .bw-edit-nav{background:var(--bw-surface-2)!important;border-color:var(--bw-border)!important}
+		#user-modal .user-modal-tab-btn{position:relative;background:transparent!important;color:var(--bw-muted)!important;border:1px solid transparent!important;box-shadow:none!important;border-radius:var(--bw-control-radius);min-height:44px}
+		#user-modal .user-modal-tab-btn.hidden{display:none!important}
+		#user-modal .user-modal-tab-btn:hover{background:var(--bw-surface)!important;color:var(--bw-text)!important}
+		#user-modal .user-modal-tab-btn.active{background:var(--bw-invert)!important;color:var(--bw-invert-text)!important;border-color:var(--bw-invert)!important}
+		#user-modal .user-modal-tab-btn.active div{color:inherit!important}
+		#user-modal .user-modal-tab-btn .hidden{display:block!important}
+		#user-modal .user-modal-tab-btn .sm\:hidden{display:none!important}
+		.bw-tab-badge{display:none;position:absolute;top:.45rem;inset-inline-end:.45rem;width:10px;height:10px;border-radius:9999px;background:#dc2626}
+		.bw-tab-badge.bw-show{display:block}
+		#user-modal .bw-edit-body{background:var(--bw-surface)}
+		#user-modal .user-tab-panel>div{background:var(--bw-surface-2)!important;border:1px solid var(--bw-border)!important;box-shadow:none!important;border-radius:16px}
+		#user-modal button{box-shadow:none!important;min-height:44px}
+		#user-modal input:not([type="checkbox"]):not([type="hidden"]),#user-modal select,#user-modal textarea{background:var(--bw-surface)!important;color:var(--bw-text)!important;border:1px solid var(--bw-border)!important;box-shadow:none!important;min-height:44px;border-radius:var(--bw-control-radius)}
+		#user-modal input[type="checkbox"]{accent-color:#000}
+		html.dark #user-modal input[type="checkbox"]{accent-color:#fff}
+		#user-modal input.peer:checked~div{background:var(--bw-invert)!important}
+		html.dark #user-modal input.peer:checked~div::after{background:#000!important}
+		#user-modal [class*="text-green"],#user-modal [class*="border-green"],#user-modal [class*="text-red"],#user-modal [class*="border-red"],#user-modal [class*="text-amber"],#user-modal [class*="border-amber"]{color:var(--bw-text)!important;border-color:var(--bw-border)!important}
+		#user-modal [class*="bg-green"],#user-modal [class*="bg-red"],#user-modal [class*="bg-amber"]{background:var(--bw-surface-2)!important}
+		#user-modal .text-\[9px\],#user-modal .text-\[10px\],#user-modal .text-\[11px\]{font-size:.72rem!important}
+		#user-modal :focus-visible{outline:2px solid var(--bw-invert);outline-offset:2px}
+		#user-modal input.bw-invalid,#user-modal select.bw-invalid{border-color:#dc2626!important;outline:2px solid rgba(220,38,38,.35)}
+		.bw-field-error{display:none;margin-top:.35rem;font-size:.72rem;font-weight:900;color:#dc2626}
+		html.dark .bw-field-error{color:#f87171}
+		.bw-field-error.bw-show{display:block}
+		.bw-edit-footer{display:flex;flex-direction:column;gap:.5rem;padding:.75rem 1.25rem calc(.75rem + env(safe-area-inset-bottom));border-top:1px solid var(--bw-border);background:var(--bw-surface)}
+		.bw-form-error{display:none;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:12px;padding:.55rem .8rem;font-size:.78rem;font-weight:900}
+		html.dark .bw-form-error{background:rgba(153,27,27,.25);border-color:rgba(248,113,113,.4);color:#f87171}
+		.bw-form-error.bw-show{display:block}
+		.bw-edit-footer-row{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+		.bw-edit-cancel{min-height:44px;padding:0 1.25rem;background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);font-weight:900;cursor:pointer}
+		.bw-edit-save{min-height:44px;padding:0 1.75rem;background:var(--bw-invert);color:var(--bw-invert-text);border:1px solid var(--bw-invert);border-radius:var(--bw-control-radius);font-weight:900;cursor:pointer;display:inline-flex;align-items:center;gap:.5rem}
+		.bw-edit-save:disabled,.bw-edit-cancel:disabled{opacity:.55;cursor:default}
+		.bw-edit-ops-note{font-size:.78rem;font-weight:700;color:var(--bw-muted);line-height:1.9}
+		.bw-edit-ops-group{display:flex;flex-direction:column;gap:.6rem}
+		.bw-edit-ops-title{font-size:.82rem;font-weight:900;color:var(--bw-text)}
+		.bw-edit-ops-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+		.bw-edit-op-btn{min-height:44px;padding:.55rem .8rem;background:var(--bw-surface);color:var(--bw-text)!important;border:1px solid var(--bw-border)!important;border-radius:var(--bw-control-radius);font-size:.78rem;font-weight:900;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;text-align:center}
+		.bw-edit-op-btn:hover{background:var(--bw-surface-2)}
+		.bw-edit-op-btn:disabled{opacity:.55;cursor:default}
+		.bw-edit-op-btn.bw-edit-op-primary{background:var(--bw-invert);color:var(--bw-invert-text)!important;border-color:var(--bw-invert)!important}
+		.bw-edit-op-btn.bw-edit-op-danger{color:#dc2626!important;border-color:#fecaca!important;background:#fef2f2!important}
+		html.dark .bw-edit-op-btn.bw-edit-op-danger{color:#f87171!important;border-color:rgba(248,113,113,.4)!important;background:rgba(153,27,27,.25)!important}
+		.bw-edit-ops-status{font-size:.75rem;font-weight:900;color:var(--bw-muted);min-height:1.1rem}
+		.bw-edit-danger-zone{border-color:#fecaca!important}
+		html.dark .bw-edit-danger-zone{border-color:rgba(248,113,113,.4)!important}
+		@media (max-width:767px){
+			#user-modal .bw-edit-nav{overflow-x:auto}
+			#user-modal .user-modal-tab-btn{flex:1 0 9.5rem}
+			.bw-edit-ops-grid{grid-template-columns:minmax(0,1fr)}
+		}
+		@media (min-width:768px){.bw-edit-ops-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+		@media (prefers-reduced-motion:reduce){#user-modal *{transition:none!important;animation:none!important}}
 	</style>
 </head>
 <body class="bg-gray-100 dark:bg-amoled-bg text-gray-900 dark:text-zinc-100 min-h-screen transition-colors duration-200">
@@ -12131,73 +12206,75 @@ const HTML_TEMPLATES = {
 		</div>
 	</div>
 </div>
-	<div id="user-modal" class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-200 ease-out">
-		<div id="user-modal-card" class="w-full max-w-5xl bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-2xl shadow-2xl overflow-hidden transition-[opacity,transform] duration-200 opacity-0 scale-95 ease-out flex flex-col max-h-[92vh] transform-gpu">
-			<div class="px-5 py-4 border-b border-gray-150 dark:border-amoled-border flex justify-between items-center bg-gray-50/70 dark:bg-amoled-bg/60">
-				<div class="flex items-center gap-3">
+	<div id="user-modal" class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-200 ease-out" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+		<div id="user-modal-card" class="bw-edit-card w-full max-w-5xl bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-2xl shadow-2xl overflow-hidden transition-[opacity,transform] duration-200 opacity-0 scale-95 ease-out flex flex-col max-h-[92vh] transform-gpu">
+			<div class="bw-edit-head px-5 py-4 border-b border-gray-150 dark:border-amoled-border flex justify-between items-center bg-gray-50/70 dark:bg-amoled-bg/60">
+				<div class="flex items-center gap-3 min-w-0">
 					<div class="w-8 h-8 rounded-lg bg-black/10 border border-zinc-500/20 text-zinc-600 dark:text-zinc-400 flex items-center justify-center font-bold">
 						<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
 					</div>
 					<div>
 						<h3 id="modal-title" class="font-black text-gray-900 dark:text-zinc-100 text-sm sm:text-base tracking-tight">ایجاد کاربر جدید</h3>
-						<p class="text-[11px] text-gray-500 dark:text-zinc-400 font-medium">مشخصات، دسترسی‌ها و پروتکل‌های اتصال کاربر</p>
+						<p id="modal-subtitle" class="text-[11px] text-gray-500 dark:text-zinc-400 font-medium">مشخصات، دسترسی‌ها و پروتکل‌های اتصال کاربر</p>
 					</div>
 				</div>
-				<button type="button" onclick="toggleModal(false)" class="p-2 rounded-lg bg-transparent border-2 border-red-500 text-red-600 dark:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all duration-200 shadow-sm" title="بستن">
+				<button type="button" onclick="bwRequestCloseModal('user-modal')" class="bw-edit-close" title="بستن" aria-label="بستن">
 					<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
 				</button>
 			</div>
+			<div id="bw-edit-summary" class="bw-edit-summary hidden" aria-live="polite"><span id="bw-edit-status" class="bw-edit-capsule">-</span><span id="bw-edit-xui" class="bw-edit-capsule">-</span><span id="bw-edit-dirty" class="bw-edit-dirty hidden">تغییرات ذخیره‌نشده</span><span id="bw-edit-summary-text"></span></div>
 			<form id="create-user-form" class="flex flex-col flex-1 min-h-0 overflow-hidden" onsubmit="handleFormSubmit(event)">
 				<input type="hidden" id="hidden-auto-rotate" value="0">
 				<input type="hidden" id="hidden-rotate-time" value="">
 				<input type="hidden" id="hidden-ip-operator" value="all">
 				<input type="hidden" id="hidden-ip-count" value="20">
 				<div class="flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden">
-					<div class="w-full md:w-64 bg-gray-50/90 dark:bg-amoled-bg/80 border-b md:border-b-0 md:border-l border-gray-200 dark:border-amoled-border p-3 md:p-4 flex flex-row md:flex-col gap-2 flex-shrink-0 overflow-x-auto md:overflow-x-visible md:justify-between">
-						<div class="flex flex-row md:flex-col gap-2 w-full">
-							<button type="button" onclick="switchUserTab('tab-user-info')" id="tab-btn-user-info" class="user-modal-tab-btn active flex-1 md:flex-initial flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-3 p-1.5 sm:p-3 rounded-xl transition text-center sm:text-right cursor-pointer select-none bg-black/10 dark:bg-black/15 border border-zinc-500/30 text-zinc-600 dark:text-zinc-400 font-bold shadow-sm">
+					<div class="bw-edit-nav w-full md:w-64 bg-gray-50/90 dark:bg-amoled-bg/80 border-b md:border-b-0 md:border-l border-gray-200 dark:border-amoled-border p-3 md:p-4 flex flex-row md:flex-col gap-2 flex-shrink-0 overflow-x-auto md:overflow-x-visible md:justify-between">
+						<div class="flex flex-row md:flex-col gap-2 w-full" role="tablist" aria-label="بخش‌های فرم کاربر">
+							<button type="button" onclick="switchUserTab('tab-user-info')" id="tab-btn-user-info" role="tab" aria-selected="false" aria-controls="tab-user-info" class="user-modal-tab-btn active flex-1 md:flex-initial flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-3 p-1.5 sm:p-3 rounded-xl transition text-center sm:text-right cursor-pointer select-none bg-black/10 dark:bg-black/15 border border-zinc-500/30 text-zinc-600 dark:text-zinc-400 font-bold shadow-sm">
 								<div class="flex-shrink-0 w-4 h-4 sm:w-8 sm:h-8 rounded sm:rounded-lg flex items-center justify-center bg-black/15 dark:bg-zinc-400/20 text-zinc-600 dark:text-zinc-300">
 									<svg class="w-3 h-3 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
 								</div>
 								<div class="hidden sm:block text-right">
-									<div class="text-xs font-black">نام کاربری و مشخصات</div>
+									<div class="text-xs font-black">مشخصات و محدودیت‌ها</div>
 									<div class="text-[10px] opacity-75 font-normal">حجم، زمان، محدودیت و تمدید</div>
 								</div>
-								<span class="sm:hidden text-[10px] sm:text-xs font-bold whitespace-nowrap">مشخصات</span>
+								<span class="sm:hidden text-[10px] sm:text-xs font-bold whitespace-nowrap">مشخصات و محدودیت‌ها</span><span class="bw-tab-badge" id="bw-tab-badge-user-info" aria-hidden="true"></span>
 							</button>
-							<button type="button" onclick="switchUserTab('tab-ports-network')" id="tab-btn-ports-network" class="user-modal-tab-btn flex-1 md:flex-initial flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-3 p-1.5 sm:p-3 rounded-xl transition text-center sm:text-right cursor-pointer select-none bg-transparent hover:bg-gray-100 dark:hover:bg-amoled-input/50 border border-transparent text-gray-600 dark:text-zinc-400 font-medium">
+							<button type="button" onclick="switchUserTab('tab-ports-network')" id="tab-btn-ports-network" role="tab" aria-selected="false" aria-controls="tab-ports-network" class="user-modal-tab-btn flex-1 md:flex-initial flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-3 p-1.5 sm:p-3 rounded-xl transition text-center sm:text-right cursor-pointer select-none bg-transparent hover:bg-gray-100 dark:hover:bg-amoled-input/50 border border-transparent text-gray-600 dark:text-zinc-400 font-medium">
 								<div class="flex-shrink-0 w-4 h-4 sm:w-8 sm:h-8 rounded sm:rounded-lg flex items-center justify-center bg-gray-200/60 dark:bg-zinc-900 text-gray-500 dark:text-zinc-400">
 									<svg class="w-3 h-3 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"></path></svg>
 								</div>
 								<div class="hidden sm:block text-right">
-									<div class="text-xs font-black">پورت‌های اتصال و شبکه</div>
+									<div class="text-xs font-black">شبکه و فرگمنت</div>
 									<div class="text-[10px] opacity-75 font-normal">پورت‌ها، آی‌پی تمیز و فرگمنت</div>
 								</div>
-								<span class="sm:hidden text-[10px] sm:text-xs font-bold whitespace-nowrap">پورت و IP</span>
+								<span class="sm:hidden text-[10px] sm:text-xs font-bold whitespace-nowrap">شبکه و فرگمنت</span><span class="bw-tab-badge" id="bw-tab-badge-ports-network" aria-hidden="true"></span>
 							</button>
-							<button type="button" onclick="switchUserTab('tab-proxy-settings')" id="tab-btn-proxy-settings" class="user-modal-tab-btn flex-1 md:flex-initial flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-3 p-1.5 sm:p-3 rounded-xl transition text-center sm:text-right cursor-pointer select-none bg-transparent hover:bg-gray-100 dark:hover:bg-amoled-input/50 border border-transparent text-gray-600 dark:text-zinc-400 font-medium">
+							<button type="button" onclick="switchUserTab('tab-proxy-settings')" id="tab-btn-proxy-settings" role="tab" aria-selected="false" aria-controls="tab-proxy-settings" class="user-modal-tab-btn flex-1 md:flex-initial flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-3 p-1.5 sm:p-3 rounded-xl transition text-center sm:text-right cursor-pointer select-none bg-transparent hover:bg-gray-100 dark:hover:bg-amoled-input/50 border border-transparent text-gray-600 dark:text-zinc-400 font-medium">
 								<div class="flex-shrink-0 w-4 h-4 sm:w-8 sm:h-8 rounded sm:rounded-lg flex items-center justify-center bg-gray-200/60 dark:bg-zinc-900 text-gray-500 dark:text-zinc-400">
 									<svg class="w-3 h-3 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg>
 								</div>
 								<div class="hidden sm:block text-right">
-									<div class="text-xs font-black">تنظیم پروکسی و کشور</div>
+									<div class="text-xs font-black">پروکسی و ثنایی</div>
 									<div class="text-[10px] opacity-75 font-normal">آی‌پی ثابت و زنجیره اتصال</div>
 								</div>
-								<span class="sm:hidden text-[10px] sm:text-xs font-bold whitespace-nowrap">پروکسی</span>
+								<span class="sm:hidden text-[10px] sm:text-xs font-bold whitespace-nowrap">پروکسی و ثنایی</span><span class="bw-tab-badge" id="bw-tab-badge-proxy-settings" aria-hidden="true"></span>
 							</button>
-						</div>
-						<div class="hidden md:flex flex-col gap-2 mt-auto pt-4 border-t border-gray-200 dark:border-amoled-border w-full">
-							<button type="submit" id="submit-btn-desktop" class="w-full py-2.5 bg-transparent border-2 border-green-600 text-green-600 dark:text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20 font-black rounded-xl text-sm transition shadow-lg flex items-center justify-center gap-1.5 cursor-pointer">
-								<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
-								<span>ایجاد کاربر</span>
-							</button>
-							<button type="button" onclick="toggleModal(false)" class="w-full py-2 bg-transparent border-2 border-red-600 text-red-600 dark:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 font-bold rounded-xl text-xs transition shadow-sm">
-								انصراف
+							<button type="button" onclick="switchUserTab('tab-operations')" id="tab-btn-operations" role="tab" aria-selected="false" aria-controls="tab-operations" class="user-modal-tab-btn hidden flex-1 md:flex-initial flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-3 p-1.5 sm:p-3 rounded-xl transition text-center sm:text-right cursor-pointer select-none bg-transparent hover:bg-gray-100 dark:hover:bg-amoled-input/50 border border-transparent text-gray-600 dark:text-zinc-400 font-medium">
+								<div class="flex-shrink-0 w-4 h-4 sm:w-8 sm:h-8 rounded sm:rounded-lg flex items-center justify-center bg-gray-200/60 dark:bg-zinc-900 text-gray-500 dark:text-zinc-400">
+									<svg class="w-3 h-3 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+								</div>
+								<div class="hidden sm:block text-right">
+									<div class="text-xs font-black">عملیات و لینک‌ها</div>
+									<div class="text-[10px] opacity-75 font-normal">عملیات فوری روی کاربر ذخیره‌شده</div>
+								</div>
+								<span class="sm:hidden text-[10px] sm:text-xs font-bold whitespace-nowrap">عملیات و لینک‌ها</span><span class="bw-tab-badge" id="bw-tab-badge-operations" aria-hidden="true"></span>
 							</button>
 						</div>
 					</div>
-					<div class="flex-1 p-4 sm:p-6 overflow-y-auto max-h-[72vh] space-y-4 custom-scrollbar overscroll-contain">
-						<div id="tab-user-info" class="user-tab-panel space-y-4">
+					<div class="bw-edit-body flex-1 p-4 sm:p-6 overflow-y-auto max-h-[72vh] space-y-4 custom-scrollbar overscroll-contain">
+						<div id="tab-user-info" role="tabpanel" aria-labelledby="tab-btn-user-info" class="user-tab-panel space-y-4">
 							<div class="p-4 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-xl space-y-3">
 								<div class="flex items-center justify-between">
 									<label class="block text-xs font-black text-gray-700 dark:text-zinc-200 uppercase tracking-wider flex items-center gap-1.5">
@@ -12265,6 +12342,7 @@ const HTML_TEMPLATES = {
 										<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
 									</span>
 								<input type="text" id="input-name" placeholder="blue worker" dir="ltr" class="w-full pl-3 pr-9 py-2.5 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-semibold text-gray-800 dark:text-zinc-100 placeholder-gray-400 transition shadow-sm">
+								<p class="bw-field-error" id="bw-err-input-name" role="alert"></p>
 								</div>
 							</div>
 							<div class="p-4 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-xl space-y-4">
@@ -12281,6 +12359,7 @@ const HTML_TEMPLATES = {
 													<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path></svg>
 												</span>
 												<input type="number" id="input-limit" step="0.1" min="0" placeholder="نامحدود" class="w-full pl-3 pr-9 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-semibold text-gray-800 dark:text-zinc-100 placeholder-gray-400 transition shadow-sm">
+												<p class="bw-field-error" id="bw-err-input-limit" role="alert"></p>
 											</div>
 											<div class="flex items-center gap-1 mt-1.5 flex-wrap">
 												<span class="text-[9px] text-gray-400 dark:text-zinc-500 font-bold ml-1">انتخاب سریع:</span>
@@ -12297,6 +12376,7 @@ const HTML_TEMPLATES = {
 													<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
 												</span>
 												<input type="number" id="input-expiry" min="1" placeholder="نامحدود" class="w-full pl-3 pr-9 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-semibold text-gray-800 dark:text-zinc-100 placeholder-gray-400 transition shadow-sm">
+												<p class="bw-field-error" id="bw-err-input-expiry" role="alert"></p>
 											</div>
 											<div class="flex items-center gap-1 mt-1.5 flex-wrap">
 												<span class="text-[9px] text-gray-400 dark:text-zinc-500 font-bold ml-1">انتخاب سریع:</span>
@@ -12332,6 +12412,7 @@ const HTML_TEMPLATES = {
 													<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
 												</span>
 												<input type="number" id="input-req-limit" min="0" placeholder="نامحدود" class="w-full pl-3 pr-9 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-semibold text-gray-800 dark:text-zinc-100 placeholder-gray-400 transition shadow-sm">
+												<p class="bw-field-error" id="bw-err-input-req-limit" role="alert"></p>
 											</div>
 										</div>
 										<div>
@@ -12346,23 +12427,24 @@ const HTML_TEMPLATES = {
 													<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
 												</span>
 												<input type="number" id="input-ip-limit" min="0" placeholder="نامحدود" class="w-full pl-3 pr-9 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-semibold text-gray-800 dark:text-zinc-100 placeholder-gray-400 transition shadow-sm">
+												<p class="bw-field-error" id="bw-err-input-ip-limit" role="alert"></p>
 											</div>
 										</div>
 										<div>
 											<label class="block text-[11px] font-bold text-gray-500 dark:text-zinc-400 mb-1">فینگرپرینت TLS</label>
 											<div class="relative">
 												<select id="fingerprint-select" class="w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-semibold text-gray-700 dark:text-zinc-300 cursor-pointer appearance-none shadow-sm">
-													<option value="chrome" selected>🌐 Chrome (پیشنهادی)</option>
-													<option value="firefox">🦊 Firefox</option>
-													<option value="safari">🧭 Safari</option>
-													<option value="ios">📱 iOS</option>
-													<option value="android">🤖 Android</option>
-													<option value="edge">🌀 Edge</option>
-													<option value="360">🔒 360 Browser</option>
-													<option value="qq">💬 QQ Browser</option>
-													<option value="random">🎲 Random</option>
-													<option value="randomized">🎭 Dynamic</option>
-													<option value="unsafe">🚀 Unsafe (فقط اندروید)</option>
+													<option value="chrome" selected>Chrome (پیشنهادی)</option>
+													<option value="firefox">Firefox</option>
+													<option value="safari">Safari</option>
+													<option value="ios">iOS</option>
+													<option value="android">Android</option>
+													<option value="edge">Edge</option>
+													<option value="360">360 Browser</option>
+													<option value="qq">QQ Browser</option>
+													<option value="random">Random</option>
+													<option value="randomized">Dynamic</option>
+													<option value="unsafe">Unsafe (فقط اندروید)</option>
 												</select>
 												<div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2 text-gray-500">
 													<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
@@ -12390,6 +12472,7 @@ const HTML_TEMPLATES = {
 									<div>
 										<label class="block text-[10px] font-bold text-gray-500 dark:text-zinc-400 mb-1">دوره تمدید حجم (روز)</label>
 										<input type="number" id="input-auto-reset-vol" min="1" placeholder="خالی = بدون تمدید" class="w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-mono text-center text-gray-800 dark:text-zinc-100 transition" dir="ltr" disabled>
+										<p class="bw-field-error" id="bw-err-auto-reset" role="alert"></p>
 									</div>
 									<div>
 										<label class="block text-[10px] font-bold text-gray-500 dark:text-zinc-400 mb-1">دوره تمدید ریکوئست (روز)</label>
@@ -12401,7 +12484,7 @@ const HTML_TEMPLATES = {
 								<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 									<div class="flex items-center justify-between p-3.5 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-xl">
 										<div class="flex items-center gap-2">
-											<span class="text-base">🔞</span>
+											
 											<span class="text-xs font-bold text-gray-700 dark:text-zinc-300">مسدودسازی سایت‌های غیراخلاقی</span>
 										</div>
 										<label class="relative inline-flex items-center cursor-pointer select-none">
@@ -12411,7 +12494,7 @@ const HTML_TEMPLATES = {
 									</div>
 									<div class="flex items-center justify-between p-3.5 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-xl">
 										<div class="flex items-center gap-2">
-											<span class="text-base">🚫</span>
+											
 											<span class="text-xs font-bold text-gray-700 dark:text-zinc-300">مسدودسازی تبلیغات اینترنتی</span>
 										</div>
 										<label class="relative inline-flex items-center cursor-pointer select-none">
@@ -12422,7 +12505,7 @@ const HTML_TEMPLATES = {
 								</div>
 							</div>
 						</div>
-						<div id="tab-ports-network" class="user-tab-panel hidden space-y-4">
+						<div id="tab-ports-network" role="tabpanel" aria-labelledby="tab-btn-ports-network" class="user-tab-panel hidden space-y-4">
 							<div class="p-4 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-xl space-y-3">
 								<h4 class="text-xs font-black text-gray-700 dark:text-zinc-300 flex items-center gap-1.5">
 									<span class="w-2 h-2 rounded-full bg-black"></span>
@@ -12450,6 +12533,7 @@ const HTML_TEMPLATES = {
 										<span>پورت‌های دلخواه (با فاصله جدا کنید)</span>
 									</label>
 									<input type="text" id="input-custom-ports" placeholder="مثال: 8080 2096 8443 5000" dir="ltr" class="w-full px-3 py-2 bg-gray-50 dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-mono text-gray-800 dark:text-zinc-100 transition shadow-sm">
+									<p class="bw-field-error" id="bw-err-ports" role="alert"></p>
 								</div>
 							</div>
 							<div class="p-4 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-xl space-y-3">
@@ -12689,10 +12773,10 @@ const HTML_TEMPLATES = {
 								<span class="text-[10px] font-bold text-zinc-700 dark:text-zinc-400 leading-relaxed">هشدار: این تنظیمات روی پروتکل شدوساکس اعمال نمی‌شوند.</span>
 							</div>
 						</div>
-						<div id="tab-proxy-settings" class="user-tab-panel hidden space-y-4">
+						<div id="tab-proxy-settings" role="tabpanel" aria-labelledby="tab-btn-proxy-settings" class="user-tab-panel hidden space-y-4">
 							<div class="p-3 rounded-xl border border-gray-200 dark:border-zinc-700 space-y-2">
 								<div class="flex items-center justify-between gap-2">
-									<h4 class="text-xs font-black text-gray-800 dark:text-zinc-200">🔗 کلاینت‌های پنل ثنایی (3x-ui)</h4>
+									<h4 class="text-xs font-black text-gray-800 dark:text-zinc-200">کلاینت‌های پنل ثنایی (3x-ui)</h4>
 									<button type="button" id="xui-load-clients-btn" onclick="loadXuiClients()" class="py-1.5 px-3 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 font-bold rounded-lg text-[11px]">دریافت کلاینت‌ها</button>
 								</div>
 								<p class="text-[11px] text-gray-500 dark:text-zinc-400">کانفیگ کلاینت وصل‌شده به لینک اشتراک این کاربر اضافه می‌شود و مصرفش از حجم همین کاربر کم می‌شود.</p>
@@ -12713,11 +12797,11 @@ const HTML_TEMPLATES = {
 								</div>
 								<div class="grid grid-cols-2 gap-2 bg-white/60 dark:bg-amoled-bg/50 p-2.5 rounded-lg border border-zinc-100 dark:border-zinc-900/30">
 									<div class="flex flex-col items-center justify-center gap-1 border-l border-gray-200 dark:border-amoled-border">
-										<span class="text-[9px] font-bold text-gray-400">☁️ پینگ شما به کلودفلر</span>
+										<span class="text-[9px] font-bold text-gray-400">پینگ شما به کلودفلر</span>
 										<span id="client-to-server-ping" class="text-[10px] font-bold text-gray-600 dark:text-zinc-300">-</span>
 									</div>
 									<div class="flex flex-col items-center justify-center gap-1">
-										<span class="text-[9px] font-bold text-gray-400">🌍 پینگ کلودفلر به اینترنت آزاد</span>
+										<span class="text-[9px] font-bold text-gray-400">پینگ کلودفلر به اینترنت آزاد</span>
 										<span id="server-to-net-ping" class="text-[10px] font-bold text-gray-600 dark:text-zinc-300">-</span>
 									</div>
 								</div>
@@ -12803,17 +12887,55 @@ const HTML_TEMPLATES = {
 								</button>
 							</div>
 						</div>
+						<div id="tab-operations" role="tabpanel" aria-labelledby="tab-btn-operations" class="user-tab-panel hidden space-y-4">
+							<div class="p-4 space-y-3">
+								<p class="bw-edit-ops-note">عملیات این تب فوری و روی کاربر ذخیره‌شده اعمال می‌شوند و تغییرات ذخیره‌نشده فرم را شامل نمی‌شوند. برای اعمال تغییرات فرم، اول «ذخیره تغییرات» را بزنید.</p>
+								<p id="bw-edit-ops-status" class="bw-edit-ops-status" aria-live="polite"></p>
+							</div>
+							<div class="p-4 bw-edit-ops-group">
+								<h4 class="bw-edit-ops-title">وضعیت و ریست‌ها</h4>
+								<div class="bw-edit-ops-grid">
+									<button type="button" id="bw-op-enable-btn" onclick="bwEditToggleEnable(this)" class="bw-edit-op-btn">فعال / غیرفعال</button>
+									<button type="button" id="bw-op-reset-volume-btn" onclick="bwEditReset('volume', this)" class="bw-edit-op-btn">ریست حجم</button>
+									<button type="button" id="bw-op-reset-req-btn" onclick="bwEditReset('req', this)" class="bw-edit-op-btn">ریست ریکوئست</button>
+									<button type="button" id="bw-op-reset-time-btn" onclick="bwEditReset('time', this)" class="bw-edit-op-btn">ریست زمان</button>
+									<button type="button" id="bw-op-iphone-btn" onclick="bwEditIphonePreset(this)" class="bw-edit-op-btn">حالت آیفون یک‌کلیکی</button>
+									<button type="button" id="bw-op-refresh-proxies-btn" onclick="bwEditRefreshProxies(this)" class="bw-edit-op-btn">رفرش پروکسی کشورها</button>
+								</div>
+							</div>
+							<div class="p-4 bw-edit-ops-group">
+								<h4 class="bw-edit-ops-title">لینک‌ها و کپی‌ها</h4>
+								<div class="bw-edit-ops-grid">
+									<button type="button" id="bw-op-status-btn" onclick="bwEditLink('status', this)" class="bw-edit-op-btn">صفحه وضعیت</button>
+									<button type="button" id="bw-op-sub-btn" onclick="bwEditLink('sub', this)" class="bw-edit-op-btn">ساب متنی</button>
+									<button type="button" id="bw-op-qr-btn" onclick="bwEditLink('qr', this)" class="bw-edit-op-btn">QR ساب</button>
+									<button type="button" id="bw-op-yaml-btn" onclick="bwEditLink('yaml', this)" class="bw-edit-op-btn">ساب YAML</button>
+									<button type="button" id="bw-op-copy-config-btn" onclick="bwEditCopyConfig(this)" class="bw-edit-op-btn">کپی کانفیگ کاربر</button>
+									<button type="button" id="bw-op-copy-test-btn" onclick="bwEditCopyTest(this)" class="bw-edit-op-btn">کپی کانفیگ تست</button>
+								</div>
+							</div>
+							<div class="p-4 bw-edit-ops-group">
+								<h4 class="bw-edit-ops-title">همگام‌سازی ثنایی</h4>
+								<p id="bw-edit-sync-state" class="bw-edit-ops-note">بدون لینک ثنایی</p>
+								<div class="bw-edit-ops-grid">
+									<button type="button" id="bw-op-sync-btn" onclick="bwEditSync(this)" class="bw-edit-op-btn bw-edit-op-primary">همگام‌سازی با ثنایی</button>
+								</div>
+							</div>
+							<div class="p-4 bw-edit-ops-group bw-edit-danger-zone">
+								<h4 class="bw-edit-ops-title">منطقه خطر</h4>
+								<div class="bw-edit-ops-grid">
+									<button type="button" id="bw-op-rotate-btn" onclick="bwEditRotateToken(this)" class="bw-edit-op-btn bw-edit-op-danger">چرخش توکن ساب</button>
+									<button type="button" id="bw-op-delete-btn" onclick="bwEditDelete(this)" class="bw-edit-op-btn bw-edit-op-danger">حذف کاربر</button>
+								</div>
+							</div>
+						</div>
 					</div>
 				</div>
-				<div class="px-5 py-3.5 border-t border-gray-150 dark:border-amoled-border bg-gray-50/70 dark:bg-amoled-bg/60 flex md:hidden items-center justify-between gap-3">
-					<button type="button" onclick="toggleModal(false)" class="px-5 py-2.5 bg-transparent border-2 border-red-600 text-red-600 dark:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 font-bold rounded-xl text-xs sm:text-sm transition shadow-sm">
-						انصراف
-					</button>
-					<div class="flex items-center gap-2">
-						<button type="submit" id="submit-btn" class="px-7 py-2.5 bg-transparent border-2 border-green-600 text-green-600 dark:text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20 font-black rounded-xl text-xs sm:text-sm transition shadow-lg flex items-center gap-1.5 cursor-pointer">
-							<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
-							<span>ایجاد کاربر</span>
-						</button>
+				<div class="bw-edit-footer">
+					<p id="bw-form-error" class="bw-form-error" role="alert"></p>
+					<div class="bw-edit-footer-row">
+						<button type="button" onclick="bwRequestCloseModal('user-modal')" class="bw-edit-cancel">انصراف</button>
+						<button type="submit" id="submit-btn" class="bw-edit-save"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg><span>ایجاد کاربر</span></button>
 					</div>
 				</div>
 			</form>
@@ -13646,10 +13768,8 @@ ${COMMON_TOAST_HTML}
 			return new Response(null, { status: 500 });
 		}
 		function updateSubmitBtnState(text, disable = null) {
-			const btnMob = document.getElementById('submit-btn');
-			const btnDesk = document.getElementById('submit-btn-desktop');
-			if (btnMob && btnMob.querySelector('span')) { btnMob.querySelector('span').innerText = text; if (disable !== null) btnMob.disabled = disable; }
-			if (btnDesk && btnDesk.querySelector('span')) { btnDesk.querySelector('span').innerText = text; if (disable !== null) btnDesk.disabled = disable; }
+			const btn = document.getElementById('submit-btn');
+			if (btn && btn.querySelector('span')) { btn.querySelector('span').innerText = text; if (disable !== null) btn.disabled = disable; }
 		}
 		const pickRandom = (list, num) => {
 			if (list.length === 0) return [];
@@ -14072,7 +14192,7 @@ ${COMMON_TOAST_HTML}
 			}
 		};
 		window.switchUserTab = function(tabId) {
-			const tabs = [{ id: 'tab-user-info', btn: 'tab-btn-user-info'}, { id: 'tab-ports-network', btn: 'tab-btn-ports-network'}, { id: 'tab-proxy-settings', btn: 'tab-btn-proxy-settings' }];
+			const tabs = [{ id: 'tab-user-info', btn: 'tab-btn-user-info'}, { id: 'tab-ports-network', btn: 'tab-btn-ports-network'}, { id: 'tab-proxy-settings', btn: 'tab-btn-proxy-settings'}, { id: 'tab-operations', btn: 'tab-btn-operations' }];
 			tabs.forEach(t => {
 				const panel = document.getElementById(t.id);
 				const btn = document.getElementById(t.btn);
@@ -14082,12 +14202,13 @@ ${COMMON_TOAST_HTML}
 					} else { panel.classList.add('hidden'); }
 				}
 				if (btn) {
-					if (t.id === tabId) {
-						btn.className = 'user-modal-tab-btn active flex-1 md:flex-initial flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-3 p-1.5 sm:p-3 rounded-xl transition text-center sm:text-right cursor-pointer select-none bg-black/10 dark:bg-black/15 border border-zinc-500/30 text-zinc-600 dark:text-zinc-400 font-bold shadow-sm';
+					if (btn.setAttribute) btn.setAttribute('aria-selected', t.id === tabId ? 'true' : 'false');
+				if (t.id === tabId) {
+						btn.className = 'user-modal-tab-btn active' + ((t.id === 'tab-operations' && !window.bwEditOpsVisible) ? ' hidden' : '') + ' flex-1 md:flex-initial flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-3 p-1.5 sm:p-3 rounded-xl transition text-center sm:text-right cursor-pointer select-none bg-black/10 dark:bg-black/15 border border-zinc-500/30 text-zinc-600 dark:text-zinc-400 font-bold shadow-sm';
 						const iconBox = btn.querySelector('div.flex-shrink-0');
 						if (iconBox) iconBox.className = 'flex-shrink-0 w-4 h-4 sm:w-8 sm:h-8 rounded sm:rounded-lg flex items-center justify-center bg-black/15 dark:bg-zinc-400/20 text-zinc-600 dark:text-zinc-300';
 					} else {
-						btn.className = 'user-modal-tab-btn flex-1 md:flex-initial flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-3 p-1.5 sm:p-3 rounded-xl transition text-center sm:text-right cursor-pointer select-none bg-transparent hover:bg-gray-100 dark:hover:bg-zinc-800/60 border border-transparent text-gray-600 dark:text-zinc-400 font-medium';
+						btn.className = 'user-modal-tab-btn' + ((t.id === 'tab-operations' && !window.bwEditOpsVisible) ? ' hidden' : '') + ' flex-1 md:flex-initial flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-3 p-1.5 sm:p-3 rounded-xl transition text-center sm:text-right cursor-pointer select-none bg-transparent hover:bg-gray-100 dark:hover:bg-zinc-800/60 border border-transparent text-gray-600 dark:text-zinc-400 font-medium';
 						const iconBox = btn.querySelector('div.flex-shrink-0');
 						if (iconBox) iconBox.className = 'flex-shrink-0 w-4 h-4 sm:w-8 sm:h-8 rounded sm:rounded-lg flex items-center justify-center bg-gray-200/60 dark:bg-zinc-800 text-gray-500 dark:text-zinc-400';
 					}
@@ -14110,11 +14231,212 @@ ${COMMON_TOAST_HTML}
 			}
 			window.proxyPingMap = {};
 		}
+
+		// v1.27.0 redesign step 2: edit-popup summary, inline
+		// validation and the operations/links tab. Immediate ops
+		// act on the SAVED user and never include unsaved form
+		// changes; quick settings keeps its own queue untouched.
+		window.bwEditUser = null;
+		window.bwEditOpsVisible = false;
+		function bwEditEnc() { return encodeURIComponent(editingUsername || ''); }
+		function bwEditSetOpsStatus(text) { const el = document.getElementById('bw-edit-ops-status'); if (el) el.textContent = text || ''; }
+		function bwEditStatusOf(u) {
+			let reason = '';
+			if (u.limit_gb && (Number(u.used_gb) || 0) >= Number(u.limit_gb)) reason = 'حجم';
+			if (!reason && u.limit_req && (Number(u.used_req) || 0) >= Number(u.limit_req)) reason = 'ریکوئست';
+			const pending = u.start_on_first_connect === 1 && !u.first_connection_time;
+			if (!reason && u.expiry_days && !pending) {
+				const base = u.start_on_first_connect === 1 ? Number(u.first_connection_time) : (u.created_at ? new Date(u.created_at).getTime() : 0);
+				if (base && Date.now() > base + Number(u.expiry_days) * 86400000) reason = 'زمان';
+			}
+			if (u.is_active === 0) return { label: 'غیرفعال دستی', cls: '' };
+			if (reason) return { label: 'منقضی ' + reason, cls: ' bw-edit-bad' };
+			if (pending) return { label: 'در انتظار اولین اتصال', cls: '' };
+			return u.is_online === 1 ? { label: 'فعال آنلاین', cls: ' bw-edit-ok' } : { label: 'فعال آفلاین', cls: '' };
+		}
+		function bwEditRenderSummary(u, keepDirty) {
+			window.bwEditUser = u || null;
+			window.bwEditOpsVisible = !!u;
+			const box = document.getElementById('bw-edit-summary');
+			const tabBtn = document.getElementById('tab-btn-operations');
+			if (tabBtn && tabBtn.classList) tabBtn.classList.toggle('hidden', !u);
+			if (!u) { if (box && box.classList) box.classList.add('hidden'); return; }
+			if (box && box.classList) box.classList.remove('hidden');
+			const st = bwEditStatusOf(u);
+			const stEl = document.getElementById('bw-edit-status');
+			if (stEl) { stEl.textContent = st.label; stEl.className = 'bw-edit-capsule' + st.cls; }
+			const links = Array.isArray(u.xui_links) ? u.xui_links : [];
+			const xuiEl = document.getElementById('bw-edit-xui');
+			if (xuiEl) xuiEl.textContent = links.some(function(l) { return l && l.managed; }) ? 'همگام با ثنایی' : (links.length ? 'وصل به ثنایی' : 'بدون لینک ثنایی');
+			const used = Number(u.used_gb) || 0;
+			const vol = u.limit_gb ? (used.toFixed(2) + ' / ' + Number(u.limit_gb).toFixed(2) + ' GB') : (used.toFixed(2) + ' GB · نامحدود');
+			const time = u.expiry_days ? (u.expiry_days + ' روز') : 'بدون انقضا';
+			const syncTxt = u.xui_last_sync ? ('آخرین همگام‌سازی: ' + new Date(u.xui_last_sync.finished_at || u.xui_last_sync.started_at).toLocaleString('fa-IR')) : '';
+			const sumEl = document.getElementById('bw-edit-summary-text');
+			if (sumEl) sumEl.textContent = 'حجم ' + vol + ' · زمان ' + time + (syncTxt ? ' · ' + syncTxt : '');
+			if (!keepDirty) { const d = document.getElementById('bw-edit-dirty'); if (d && d.classList) d.classList.add('hidden'); }
+			const enBtn = document.getElementById('bw-op-enable-btn');
+			if (enBtn) enBtn.textContent = u.is_active === 0 ? 'فعال کن' : 'غیرفعال کن';
+			const syncState = document.getElementById('bw-edit-sync-state');
+			if (syncState) syncState.textContent = links.length ? ((links.some(function(l) { return l && l.managed; }) ? 'همگام با ثنایی' : 'وصل به ثنایی') + (syncTxt ? ' · ' + syncTxt : '')) : 'بدون لینک ثنایی؛ اول از تب «پروکسی و ثنایی» کلاینت وصل کنید.';
+			const syncBtn = document.getElementById('bw-op-sync-btn');
+			if (syncBtn) syncBtn.disabled = !links.length;
+		}
+		function bwEditClearErrors() {
+			const fe = document.getElementById('bw-form-error');
+			if (fe) { fe.textContent = ''; if (fe.classList) fe.classList.remove('bw-show'); }
+			if (document.querySelectorAll) {
+				document.querySelectorAll('#user-modal .bw-field-error').forEach(function(el) { el.textContent = ''; if (el.classList) el.classList.remove('bw-show'); });
+				document.querySelectorAll('#user-modal .bw-tab-badge').forEach(function(el) { if (el.classList) el.classList.remove('bw-show'); });
+				document.querySelectorAll('#user-modal .bw-invalid').forEach(function(el) { if (el.classList) el.classList.remove('bw-invalid'); if (el.removeAttribute) el.removeAttribute('aria-invalid'); });
+			}
+		}
+		function bwEditFormError(msg) {
+			const fe = document.getElementById('bw-form-error');
+			if (fe) { fe.textContent = msg; if (fe.classList) fe.classList.add('bw-show'); }
+		}
+		function bwEditFieldError(tabId, fieldId, errId, msg) {
+			bwEditFormError(msg);
+			const badge = document.getElementById('bw-tab-badge-' + tabId.replace('tab-', ''));
+			if (badge && badge.classList) badge.classList.add('bw-show');
+			if (typeof window.switchUserTab === 'function') window.switchUserTab(tabId);
+			const field = fieldId ? document.getElementById(fieldId) : null;
+			const err = errId ? document.getElementById(errId) : null;
+			if (err) { err.textContent = msg; if (err.classList) err.classList.add('bw-show'); }
+			if (field) {
+				if (field.classList) field.classList.add('bw-invalid');
+				if (field.setAttribute) { field.setAttribute('aria-invalid', 'true'); if (errId) field.setAttribute('aria-describedby', errId); }
+				if (field.scrollIntoView) field.scrollIntoView({ behavior: 'smooth', block: 'center' });
+				if (field.focus) { try { field.focus({ preventScroll: true }); } catch (e) { field.focus(); } }
+			}
+			return false;
+		}
+		async function bwEditRefreshSaved() {
+			if (!editingUsername) return null;
+			try {
+				const res = await fetch('/api/users/' + bwEditEnc());
+				const data = await res.json().catch(() => null);
+				if (!res.ok || !data || !data.user) return null;
+				const idx = (window.allUsers || []).findIndex(function(x) { return x.username === editingUsername; });
+				if (idx >= 0) window.allUsers[idx] = { ...window.allUsers[idx], ...data.user };
+				bwEditRenderSummary(data.user, true);
+				return data.user;
+			} catch (e) { return null; }
+		}
+		async function bwEditAfterOp(el, label) {
+			bwEditSetOpsStatus(label + ' انجام شد.');
+			await bwEditRefreshSaved();
+			if (typeof loadUsers === 'function') loadUsers(true);
+		}
+		async function bwEditToggleEnable(el) {
+			if (!editingUsername) return;
+			if (el) el.disabled = true;
+			try { await toggleUserStatus(bwEditEnc()); await bwEditAfterOp(el, 'وضعیت کاربر'); }
+			finally { if (el) el.disabled = false; }
+		}
+		async function bwEditReset(action, el) {
+			if (!editingUsername) return;
+			if (el) el.disabled = true;
+			try { await resetUserData(bwEditEnc(), action); await bwEditAfterOp(el, 'ریست'); }
+			finally { if (el) el.disabled = false; }
+		}
+		function bwEditIphonePreset(el) {
+			const fragToggle = document.getElementById('input-frag-toggle');
+			if (fragToggle) fragToggle.checked = false;
+			if (typeof window.toggleFragInputs === 'function') window.toggleFragInputs(false);
+			const len = document.getElementById('input-frag-len'); if (len) len.value = '';
+			const intv = document.getElementById('input-frag-int'); if (intv) intv.value = '';
+			const fp = document.getElementById('fingerprint-select'); if (fp) fp.value = 'safari';
+			const modal = document.getElementById('user-modal');
+			if (modal && modal.dataset) modal.dataset.bwDirty = '1';
+			const d = document.getElementById('bw-edit-dirty'); if (d && d.classList) d.classList.remove('hidden');
+			bwEditSetOpsStatus('حالت آیفون روی فرم اعمال شد؛ برای ثبت، «ذخیره تغییرات» را بزنید.');
+		}
+		async function bwEditRefreshProxies(el) {
+			if (!editingUsername) return;
+			if (el) el.disabled = true;
+			bwEditSetOpsStatus('در حال رفرش پروکسی کشورها…');
+			try {
+				const res = await fetch('/api/users/' + bwEditEnc() + '/quick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'refresh_proxies' }) });
+				const data = await res.json().catch(() => ({}));
+				if (!res.ok || !data.success) throw new Error(data.error || 'رفرش پروکسی ناموفق بود');
+				const fresh = await bwEditRefreshSaved();
+				if (fresh && typeof window.renderProxyFieldsUI === 'function') {
+					try {
+						const arr = fresh.user_socks5 && String(fresh.user_socks5).trim().startsWith('[') ? JSON.parse(fresh.user_socks5) : [];
+						window.proxyFieldsData = arr.length ? arr.map(function(x) { return (x && typeof x === 'object') ? x.proxy : x; }) : [''];
+						const tgl = document.getElementById('user-proxy-mode-toggle');
+						if (tgl) tgl.checked = arr.length > 0;
+						if (typeof window.toggleUserProxyMode === 'function') window.toggleUserProxyMode(arr.length > 0);
+						window.renderProxyFieldsUI();
+					} catch (e) {}
+				}
+				bwEditSetOpsStatus('پروکسی کشورها رفرش شد و بخش پروکسی فرم تازه شد.');
+				if (typeof loadUsers === 'function') loadUsers(true);
+			} catch (e) { bwEditSetOpsStatus('خطا: ' + e.message); }
+			finally { if (el) el.disabled = false; }
+		}
+		function bwEditLink(kind, el) {
+			if (!editingUsername) return;
+			if (kind === 'status') return openStatusLink(bwEditEnc());
+			if (kind === 'sub') return copySubLink(bwEditEnc());
+			if (kind === 'yaml') return copyYamlSubLink(bwEditEnc());
+			if (kind === 'qr') return showSubQr(bwEditEnc());
+		}
+		function bwEditCopyConfig(el) { if (editingUsername) return copyConfig(bwEditEnc()); }
+		async function bwEditCopyTest(el) {
+			if (!editingUsername) return;
+			if (el) el.disabled = true;
+			bwEditSetOpsStatus('در حال ساخت کانفیگ تست…');
+			try {
+				const res = await fetch('/api/users/' + bwEditEnc() + '/test-config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+				const data = await res.json().catch(() => ({}));
+				if (!res.ok || !data.success || !data.config) throw new Error('کانفیگ تست ساخته نشد');
+				await navigator.clipboard.writeText(data.config);
+				bwEditSetOpsStatus('کانفیگ تست کپی شد.');
+			} catch (e) { bwEditSetOpsStatus('خطا: ' + e.message); }
+			finally { if (el) el.disabled = false; }
+		}
+		function bwEditSync(el) {
+			const links = window.bwEditUser && Array.isArray(window.bwEditUser.xui_links) ? window.bwEditUser.xui_links : [];
+			if (!editingUsername || !links.length) { bwEditSetOpsStatus('کلاینت ثنایی وصل نیست.'); return; }
+			return openSingleSync(encodeURIComponent(links[0].client_email || ''), bwEditEnc());
+		}
+		async function bwEditRotateToken(el) {
+			if (!editingUsername) return;
+			if (typeof customConfirm === 'function' && !(await customConfirm('توکن ساب عوض شود؟ لینک‌های قدیمی این کاربر از کار می‌افتند و باید لینک جدید را بدهید.'))) return;
+			if (el) el.disabled = true;
+			try {
+				const res = await fetch('/api/users/' + bwEditEnc() + '/rotate-sub-token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+				const d = await res.json().catch(() => ({}));
+				if (!res.ok || !d.success) throw new Error(d.error || 'چرخش توکن ناموفق بود');
+				(window.allUsers || []).forEach(function(u) { if (u.username === editingUsername) { u.sub_token = d.sub_token; u.sub_token_strict = 1; } });
+				if (window.bwEditUser) { window.bwEditUser.sub_token = d.sub_token; window.bwEditUser.sub_token_strict = 1; }
+				bwEditSetOpsStatus('توکن ساب چرخید؛ لینک جدید را از همین تب کپی کنید.');
+				showToast('توکن ساب چرخید؛ لینک‌های قدیمی از کار افتادند', 'success');
+			} catch (e) { bwEditSetOpsStatus('خطا: ' + e.message); }
+			finally { if (el) el.disabled = false; }
+		}
+		async function bwEditDelete(el) {
+			if (!editingUsername) return;
+			const name = editingUsername;
+			if (el) el.disabled = true;
+			try {
+				const deleted = await deleteUser(encodeURIComponent(name));
+				if (deleted) {
+					const modal = document.getElementById('user-modal');
+					if (modal && modal.dataset) delete modal.dataset.bwDirty;
+					toggleModal(false);
+				}
+			} finally { if (el) el.disabled = false; }
+		}
 		function toggleModal(show) {
 			if (!show && typeof applyMirrorLock === 'function') applyMirrorLock(false);
 			setModalState('user-modal', show);
 			if (typeof window.switchUserTab === 'function') window.switchUserTab('tab-user-info');
 			if (!show) {
+				bwEditRenderSummary(null);
+				bwEditClearErrors();
 				resetUserModalAsyncState();
 				window.proxyFieldsData = [""];
 				window.activeProxyIndex = 0;
@@ -14259,9 +14581,9 @@ ${COMMON_TOAST_HTML}
 				if (response.ok) {
 					showToast('✅ کاربر مستقیم (بدون پروکسی) با موفقیت ایجاد شد.');
 					await loadUsers(true);
-				} else { const errData = await response.json(); alert('خطا: ' + (errData.error || 'عملیات ناموفق بود')); }
+				} else { const errData = await response.json().catch(() => ({})); bwEditFormError('خطا: ' + (errData.error || 'عملیات ناموفق بود')); }
 			} catch (err) {
-				alert('خطا در برقراری ارتباط با سرور');
+				bwEditFormError('خطا در برقراری ارتباط با سرور؛ فرم باز ماند، دوباره تلاش کنید.');
 			} finally {
 				setTimeout(() => {
 					window.isQuickCreateLocked = false;
@@ -15158,6 +15480,8 @@ async function executeRocketCreate() {
 	}
 }
 		function openCreateModal() {
+		bwEditRenderSummary(null);
+		bwEditClearErrors();
 		window.editingUserHidden = null;
 		if (typeof applyMirrorLock === 'function') applyMirrorLock(false);
 			resetUserModalAsyncState();
@@ -16441,7 +16765,7 @@ async function executeRocketCreate() {
 			const ssCb = document.getElementById('input-proto-ss');
 			if (!vlessCb?.checked && !trojanCb?.checked && !ssCb?.checked) {
 				changedInput.checked = true;
-				alert('⚠️ حداقل یکی از پروتکل‌ها باید انتخاب شده باشد!');
+				bwEditFieldError('tab-user-info', 'input-proto-vless', '', 'حداقل یکی از پروتکل‌ها باید انتخاب شده باشد.');
 			}
 		}
 		window.deferredPwaPrompt = null;
@@ -16562,12 +16886,13 @@ async function executeRocketCreate() {
 		window.generateRandomUsername = generateRandomUsername;
 		async function handleFormSubmit(event) {
 			event.preventDefault();
+			bwEditClearErrors();
 			updateSubmitBtnState(isEditMode ? 'در حال ذخیره تغییرات...' : 'در حال ایجاد...', true);
 			const vlessEnabled = document.getElementById('input-proto-vless')?.checked ?? true;
 			const trojanEnabled = document.getElementById('input-proto-trojan')?.checked ?? false;
 			const ssEnabled = document.getElementById('input-proto-ss')?.checked ?? false;
 			if (!vlessEnabled && !trojanEnabled && !ssEnabled) {
-				alert('⚠️ حداقل یکی از پروتکل‌ها باید انتخاب شود!');
+				bwEditFieldError('tab-user-info', 'input-proto-vless', '', 'حداقل یکی از پروتکل‌ها باید انتخاب شود.');
 				updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false);
 				return;
 			}
@@ -16594,15 +16919,13 @@ async function executeRocketCreate() {
 				}
 			};
 			if (!username) {
-				highlightError();
-				alert('⚠️ وارد کردن نام کاربری الزامی است!');
+				bwEditFieldError('tab-user-info', 'input-name', 'bw-err-input-name', 'وارد کردن نام کاربری الزامی است.');
 				updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false);
 				return;
 			}
 			const usernameRegex = /^[a-zA-Z0-9_-]+$/;
 			if (!usernameRegex.test(username)) {
-				highlightError();
-				alert('⚠️ نام کاربری فقط می‌تواند شامل حروف انگلیسی، اعداد، خط تیره (-) و آندرلاین (_) باشد!');
+				bwEditFieldError('tab-user-info', 'input-name', 'bw-err-input-name', 'نام کاربری فقط می‌تواند شامل حروف انگلیسی، اعداد، خط تیره (-) و آندرلاین (_) باشد.');
 				updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false);
 				return;
 			}
@@ -16610,9 +16933,10 @@ async function executeRocketCreate() {
 			const expiry = document.getElementById('input-expiry').value || null;
 			const reqLimit = document.getElementById('input-req-limit').value || null;
 			const ipLimit = document.getElementById('input-ip-limit').value || null;
-			if (limit !== null && parseFloat(limit) < 0) { alert('⚠️ حجم نمی‌تواند عدد منفی باشد!'); updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false); return; }
-			if (expiry !== null && parseInt(expiry) < 0) { alert('⚠️ زمان (روز) نمی‌تواند عدد منفی باشد!'); updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false); return; }
-			if ((reqLimit !== null && parseInt(reqLimit) < 0) || (ipLimit !== null && parseInt(ipLimit) < 0)) { alert('⚠️ محدودیت‌ها نمی‌توانند منفی باشند!'); updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false); return; }
+			if (limit !== null && parseFloat(limit) < 0) { bwEditFieldError('tab-user-info', 'input-limit', 'bw-err-input-limit', 'حجم نمی‌تواند عدد منفی باشد.'); updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false); return; }
+			if (expiry !== null && parseInt(expiry) < 0) { bwEditFieldError('tab-user-info', 'input-expiry', 'bw-err-input-expiry', 'زمان (روز) نمی‌تواند عدد منفی باشد.'); updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false); return; }
+			if (reqLimit !== null && parseInt(reqLimit) < 0) { bwEditFieldError('tab-user-info', 'input-req-limit', 'bw-err-input-req-limit', 'محدودیت ریکوئست نمی‌تواند منفی باشد.'); updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false); return; }
+			if (ipLimit !== null && parseInt(ipLimit) < 0) { bwEditFieldError('tab-user-info', 'input-ip-limit', 'bw-err-input-ip-limit', 'محدودیت کاربر نمی‌تواند منفی باشد.'); updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false); return; }
 			const autoResetToggle = document.getElementById('input-auto-reset-toggle').checked;
 			const autoResetVolDays = document.getElementById('input-auto-reset-vol').value;
 			const autoResetReqDays = document.getElementById('input-auto-reset-req').value;
@@ -16620,7 +16944,7 @@ async function executeRocketCreate() {
 				const volDays = parseInt(autoResetVolDays) || 0;
 				const reqDays = parseInt(autoResetReqDays) || 0;
 				if (volDays <= 0 && reqDays <= 0) {
-					alert('⚠️ وقتی تیک تمدید خودکار روشن است، باید حداقل یکی از فیلدها (زمان تمدید حجم یا ریکوئست) را پر کنید!');
+					bwEditFieldError('tab-user-info', 'input-auto-reset-vol', 'bw-err-auto-reset', 'وقتی تمدید خودکار روشن است، حداقل یکی از دوره‌های تمدید حجم یا ریکوئست را پر کنید.');
 					updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false);
 					return;
 				}
@@ -16666,8 +16990,7 @@ async function executeRocketCreate() {
 			const start_on_first_connect = document.getElementById('input-start-on-first-connect') ? (document.getElementById('input-start-on-first-connect').checked ? 1 : 0) : 0;
 			const enable_direct = document.getElementById('input-enable-direct') ? document.getElementById('input-enable-direct').checked : true;
 			if (!enable_direct && !userSocks5) {
-				if (typeof window.switchUserTab === 'function') window.switchUserTab('tab-proxy-settings');
-				alert('⚠️ وقتی "اتصال مستقیم" را خاموش می‌کنید، حتماً باید حداقل یک پروکسی تنظیم کنید!');
+				bwEditFieldError('tab-proxy-settings', 'input-enable-direct', '', 'وقتی اتصال مستقیم خاموش است، حداقل یک پروکسی تنظیم کنید.');
 				updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false);
 				return;
 			}
@@ -16701,7 +17024,7 @@ async function executeRocketCreate() {
 				} catch(e) {}
 			}
 			if (checkedPorts.length === 0) {
-				alert('⚠️ لطفا حداقل یک پورت را برای اتصال انتخاب کنید!');
+				bwEditFieldError('tab-ports-network', 'input-custom-ports', 'bw-err-ports', 'حداقل یک پورت برای اتصال انتخاب کنید.');
 				updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false);
 				return;
 			}
@@ -17048,7 +17371,7 @@ window.removeProxyFieldUI = function(idx) {
 					if (event && event.target === modal) bwRequestCloseModal(modal.id);
 				});
 				if (modal.id === 'user-modal') {
-					const markDirty = function() { modal.dataset.bwDirty = '1'; };
+					const markDirty = function() { modal.dataset.bwDirty = '1'; const d = document.getElementById('bw-edit-dirty'); if (d && d.classList) d.classList.remove('hidden'); };
 					modal.addEventListener('input', markDirty);
 					modal.addEventListener('change', markDirty);
 				}
@@ -17380,7 +17703,7 @@ function applyMirrorLock(isMirror) {
 		el.classList.toggle('opacity-60', !!isMirror);
 		el.title = isMirror ? 'از پنل ثنایی کنترل می‌شود' : '';
 	}
-	document.querySelectorAll('button[onclick*="setQuickVolume"],button[onclick*="setQuickExpiry"]').forEach(function(btn) { btn.disabled = !!isMirror; btn.classList.toggle('opacity-60', !!isMirror); });
+	document.querySelectorAll('button[onclick*="setQuickVol"],button[onclick*="setQuickExp"]').forEach(function(btn) { btn.disabled = !!isMirror; btn.classList.toggle('opacity-60', !!isMirror); });
 }
 async function editUser(encodedUsername) {
 	const username = decodeURIComponent(encodedUsername);
@@ -17405,9 +17728,11 @@ async function editUser(encodedUsername) {
 	applyMirrorLock(!!(user.xui_links || []).some(function(l) { return l && l.managed; }));
 	document.getElementById('modal-title').innerText = 'ویرایش کاربر: ' + username;
 	updateSubmitBtnState('ذخیره تغییرات');
+	bwEditClearErrors();
+	bwEditRenderSummary(user);
 	const nameInput = document.getElementById('input-name');
 	nameInput.value = username;
-	nameInput.disabled = false;
+	nameInput.disabled = !!(user.xui_links || []).some(function(l) { return l && l.managed; });
 	const userConnType = String(user.connection_type || 'vless').toLowerCase();
 	const vlessCb = document.getElementById('input-proto-vless');
 	const trojanCb = document.getElementById('input-proto-trojan');
@@ -17540,11 +17865,13 @@ async function editUser(encodedUsername) {
 						alert('✅ کاربر با موفقیت حذف شد.');
 						window.selectedUsernames.delete(username);
 						await loadUsers(true);
+						return true;
 					} else { const errData = await response.json(); alert('خطا: ' + (errData.error || 'عملیات ناموفق بود')); }
 				} catch (err) {
 					alert('خطا در برقراری ارتباط با سرور');
 				}
 			}
+			return false;
 		}
 window.toggleGfx = async function(isChecked) {
 	try {
@@ -17999,6 +18326,7 @@ window.fillPatternihaValues = function() {
 			const box = document.getElementById('xui-linked-list');
 			if (!box) return;
 			if (!username) { box.innerHTML = '<p class="text-[11px] text-gray-400">برای وصل‌کردن کلاینت ثنایی، اول کاربر را ذخیره کنید.</p>'; return; }
+			box.innerHTML = '<p class="text-[11px] text-gray-400">در حال دریافت کلاینت‌های وصل‌شده…</p>';
 			try {
 				const res = await fetch('/api/xui/links?username=' + encodeURIComponent(username));
 				const data = await res.json();
@@ -18011,7 +18339,7 @@ window.fillPatternihaValues = function() {
 						return '<div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-gray-50 dark:bg-zinc-900 text-[11px]"><span dir="ltr" class="font-bold text-gray-800 dark:text-zinc-200">' + xuiEsc(l.client_email) + '</span><span class="text-gray-500">' + xuiFmtBytes(used) + '</span><button type="button" onclick="detachXuiClient(\\'' + xuiEsc(l.client_email).replace(/'/g, "\\\\'") + '\\')" class="py-1 px-2 border border-red-500 text-red-600 rounded-lg font-bold">قطع</button></div>';
 					}).join('');
 				}
-			} catch (e) { box.innerHTML = ''; }
+			} catch (e) { box.innerHTML = '<p class="text-[11px] text-red-500">دریافت کلاینت‌های وصل‌شده ناموفق بود؛ دوباره تلاش کنید.</p>'; }
 			renderXuiClients();
 		}
 		async function loadXuiClients() {
@@ -18695,9 +19023,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.26.0';
+		const CURRENT_VERSION = '1.27.0';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.27.0': 'مرحله دوم بازطراحی پنل، پاپ‌آپ ادیت کارت لوکال: قاب و سربرگ تخت سیاه‌وسفید با وضعیت و خلاصه کاربر، تب‌های مشخصات و محدودیت‌ها و شبکه و فرگمنت و پروکسی و ثنایی با نشان خطا، تب چهارم عملیات و لینک‌ها فقط در ویرایش با فعال و غیرفعال و سه ریست و حذف و چرخش توکن ساب و رفرش پروکسی کشورها و حالت آیفون و کپی کانفیگ تست و کاربر و چهار لینک و سینک تکی ثنایی، یک فوتر ذخیره در همه عرض‌ها و خطای داخل فرم به‌جای هشدار جدا؛ تنظیمات سریع و قفل میرور و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.26.0': 'مرحله اول بازطراحی پنل، بخش کاربران لوکال و کارت هر کاربر: یک کارت واحد برای همه عرض‌ها به‌جای قالب موبایل و جدول دسکتاپ، سربرگ یکپارچه با ابزار برچسب‌دار و سینک خنثی، متریک و وضعیت خوانا با علت انقضا، زبان بصری تخت سیاه‌وسفید بدون بلور و رنگ اضافه، درگ و انتخاب گروهی و صفحه‌بندی و حالت‌های لودینگ و خالی و خطای یکدست؛ همه عملکردها و قانون فقط‌خواندنی ثنایی بدون تغییر و پاپ‌آپ کارت در مرحله بعد',
 			'1.25.6': 'رفع لایه مشکی و کندی پنل: مودال‌های بسته دیگر پس‌زمینه تیره و بلور روی صفحه نمی‌اندازند و کاملاً مخفی می‌شوند؛ تیرگی و بلور فقط هنگام باز بودن مودال فعال است و یک استایل بحرانی در ابتدای صفحه جلوی دیده‌شدن بلوک‌های مشکی قبل از رسیدن استایل‌ها را می‌گیرد؛ منطق باز و بسته شدن مودال‌ها و حجم و سینک و ثنایی بدون تغییر',
 			'1.25.5': 'ترتیب دستی واقعی کاربران لوکال: گزینه مرتب‌سازی ترتیب دستی بعد از رفرش حفظ می‌شود، درگ فقط در همین حالت فعال است و ترتیب در دیتابیس ذخیره می‌شود؛ درگ داخل صفحه یا نتیجه فیلتر و جستجو جایگاه بقیه کاربران را جابه‌جا نمی‌کند، کاربر جدید و آینه تازه آخر ترتیب دستی قرار می‌گیرند و تغییرنام و بکاپ و بازیابی ترتیب را حفظ می‌کنند؛ مرتب‌سازی‌های قبلی و منطق حجم و سینک و ثنایی بدون تغییر',
@@ -19360,7 +19689,7 @@ if (selectedItems.length === 0) { alert('موردی در مخزن انتخاب �
 			if (formContainer) {
 				let touchStartX = 0;
 				let touchStartY = 0;
-				const tabNames = ['tab-user-info', 'tab-ports-network', 'tab-proxy-settings'];
+				const tabNames = window.bwEditOpsVisible ? ['tab-user-info', 'tab-ports-network', 'tab-proxy-settings', 'tab-operations'] : ['tab-user-info', 'tab-ports-network', 'tab-proxy-settings'];
 				formContainer.addEventListener('touchstart', (e) => {
 					touchStartX = e.changedTouches[0].screenX;
 					touchStartY = e.changedTouches[0].screenY;
@@ -19389,7 +19718,7 @@ if (selectedItems.length === 0) { alert('موردی در مخزن انتخاب �
 			}
 			window.addEventListener('click', (e) => {
 				if (window._modalMouseDownTarget && window._modalMouseDownTarget !== e.target) return;
-				if (e.target.id === 'user-modal') toggleModal(false);
+				if (e.target.id === 'user-modal') bwRequestCloseModal('user-modal');
 				if (e.target.id === 'tg-proxy-modal') toggleTgProxyModal(false);
 				if (e.target.id === 'rocket-modal') toggleRocketModal(false);
 				if (e.target.id === 'ip-selector-modal') toggleIpSelectorModal(false);
