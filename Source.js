@@ -626,7 +626,7 @@ function obfuscateSourceForUpdate(sourceCode) {
 	const fixRegex = new RegExp("(?:const|let|var)\\s+UPDATE_" + "FIX\\s*=\\s*(['\"])([^'\"]+)\\1");
 	const verMatch = code.match(verRegex);
 	const fixMatch = code.match(fixRegex);
-	const versionStr = verMatch ? verMatch[2] : "1.5.0";
+	const versionStr = verMatch ? verMatch[2] : "1.5.1";
 	const updateFixStr = fixMatch ? fixMatch[2] : "constsCURRENT_VERSION='d.d.d'";
 	const xorKey1 = 198;
 	const xorKey2 = 124;
@@ -3212,7 +3212,7 @@ const DbService = {
 		schemaPromise = (async () => {
 			try { await db.prepare(`CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, uuid TEXT, limit_gb REAL, expiry_days INTEGER, ips TEXT, connection_type TEXT, tls TEXT, port INTEGER, used_gb REAL DEFAULT 0, is_active INTEGER DEFAULT 1, last_active INTEGER, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`).run(); } catch (e) { }
 			try { await db.prepare("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)").run(); } catch (e) { }
-			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_links (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, client_email TEXT NOT NULL UNIQUE, sub_id TEXT DEFAULT '', inbound_ids TEXT DEFAULT '[]', last_up INTEGER DEFAULT 0, last_down INTEGER DEFAULT 0, last_sync_at TEXT, local_baseline_gb REAL DEFAULT NULL, client_total_bytes INTEGER DEFAULT 0, client_used_bytes INTEGER DEFAULT 0, managed INTEGER DEFAULT 0, client_enable INTEGER DEFAULT NULL, external_sub_url TEXT DEFAULT '')").run(); } catch (e) { }
+			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_links (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, client_email TEXT NOT NULL UNIQUE, sub_id TEXT DEFAULT '', inbound_ids TEXT DEFAULT '[]', last_up INTEGER DEFAULT 0, last_down INTEGER DEFAULT 0, last_sync_at TEXT, local_baseline_gb REAL DEFAULT NULL, client_total_bytes INTEGER DEFAULT 0, client_used_bytes INTEGER DEFAULT 0, managed INTEGER DEFAULT 0, client_enable INTEGER DEFAULT NULL, external_sub_url TEXT DEFAULT '', proxy_topup_at INTEGER DEFAULT 0, proxy_countries_sig TEXT DEFAULT '')").run(); } catch (e) { }
 			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_sync_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, level TEXT, event TEXT, client_email TEXT, username TEXT, message TEXT)").run(); } catch (e) { }
 			try {
 				const { results } = await db.prepare("PRAGMA table_info(users)").all();
@@ -3235,7 +3235,7 @@ const DbService = {
 			try {
 				const { results } = await db.prepare("PRAGMA table_info(xui_links)").all();
 				const existingLinkCols = new Set((results || []).map((r) => r.name));
-				for (const col of [{ name: "local_baseline_gb", def: "REAL DEFAULT NULL" }, { name: "client_total_bytes", def: "INTEGER DEFAULT 0" }, { name: "client_used_bytes", def: "INTEGER DEFAULT 0" }, { name: "managed", def: "INTEGER DEFAULT 0" }, { name: "client_enable", def: "INTEGER DEFAULT NULL" }, { name: "external_sub_url", def: "TEXT DEFAULT ''" }]) {
+				for (const col of [{ name: "local_baseline_gb", def: "REAL DEFAULT NULL" }, { name: "client_total_bytes", def: "INTEGER DEFAULT 0" }, { name: "client_used_bytes", def: "INTEGER DEFAULT 0" }, { name: "managed", def: "INTEGER DEFAULT 0" }, { name: "client_enable", def: "INTEGER DEFAULT NULL" }, { name: "external_sub_url", def: "TEXT DEFAULT ''" }, { name: "proxy_topup_at", def: "INTEGER DEFAULT 0" }, { name: "proxy_countries_sig", def: "TEXT DEFAULT ''" }]) {
 					if (!existingLinkCols.has(col.name)) { try { await db.prepare(`ALTER TABLE xui_links ADD COLUMN ${col.name} ${col.def}`).run(); } catch (colErr) { } }
 				}
 			} catch (e) { }
@@ -3300,7 +3300,7 @@ function getActiveIpCount(activeIpsJson) {
 // Attach existing 3x-ui clients to Blue Worker users: their configs are
 // merged into the user's subscription and their traffic is synced into
 // the user's shared quota (users.used_gb).
-const XUI_CACHE = { clients: null, clientsAt: 0, cookie: null, cookieAt: 0, cookieKey: "", links: new Map(), syncAt: new Map(), syncAllAt: 0, syncing: new Set(), reconcileAt: 0, reconciling: null };
+const XUI_CACHE = { clients: null, clientsAt: 0, cookie: null, cookieAt: 0, cookieKey: "", links: new Map(), syncAt: new Map(), syncAllAt: 0, syncing: new Set(), reconcileAt: 0, reconciling: null, proxyPick: null };
 const XUI_SETTING_KEYS = ["xui_panel_url", "xui_api_token", "xui_username", "xui_password", "xui_sub_url"];
 const xuiNum = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
 const xuiParseMaybe = (v) => { if (typeof v === "string") { try { return JSON.parse(v); } catch (_) { return null; } } return v && typeof v === "object" ? v : null; };
@@ -4005,18 +4005,35 @@ const XuiService = {
         if (linkedUser) await this.syncUser(env, linkedUser, true);
         return this.findClient(env, email, true);
     },
-    // ---------- mirror provisioning + reconciliation (v1.5.0) ----------
+    // ---------- mirror provisioning + reconciliation (v1.5.0/v1.5.1) ----------
+    curatedMirrorCountries: ["TR", "AZ", "DE", "NL", "GB", "FR", "FI", "SE", "RO", "SG", "JP", "CA"],
     async getSyncSettings(env) {
-        const out = { autoProvision: true, externalSub: true, countries: 5, publicHost: "", lastSyncAt: 0, lastSyncStatus: "" };
+        // countries: 0/empty = curated 12-country default; -1 = ALL
+        // available countries; positive = explicit numeric limit.
+        const out = { autoProvision: true, externalSub: true, countries: 0, publicHost: "", lastSyncAt: 0, lastSyncStatus: "" };
         try {
-            const rows = await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('xui_auto_provision','xui_external_sub','xui_countries_count','xui_public_host','xui_last_sync_at','xui_last_sync_status')").all();
+            const rows = await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('xui_auto_provision','xui_external_sub','xui_countries_count','xui_countries_all_migrated','xui_public_host','xui_last_sync_at','xui_last_sync_status')").all();
+            let rawCountries = null, countriesMigrated = false;
             for (const r of (rows.results || [])) {
                 if (r.key === "xui_auto_provision") out.autoProvision = r.value !== "0";
                 if (r.key === "xui_external_sub") out.externalSub = r.value !== "0";
-                if (r.key === "xui_countries_count") out.countries = Math.min(12, Math.max(1, parseInt(r.value) || 5));
+                if (r.key === "xui_countries_count") rawCountries = r.value;
+                if (r.key === "xui_countries_all_migrated") countriesMigrated = r.value === "1";
                 if (r.key === "xui_public_host") out.publicHost = String(r.value || "");
                 if (r.key === "xui_last_sync_at") out.lastSyncAt = parseInt(r.value) || 0;
                 if (r.key === "xui_last_sync_status") out.lastSyncStatus = String(r.value || "");
+            }
+            if (rawCountries !== null) {
+                const parsed = parseInt(rawCountries);
+                out.countries = Number.isFinite(parsed) && parsed > 0 ? Math.min(200, parsed) : (parsed < 0 ? -1 : 0);
+                // Previous defaults (stored 5, or 0 meaning all countries)
+                // migrate to the curated 12-country default (0). An explicit
+                // positive limit / explicit -1 saved after migration stays.
+                if (!countriesMigrated && parsed === 5) out.countries = 0;
+            }
+            if (!countriesMigrated) {
+                await this.setSetting(env, "xui_countries_all_migrated", "1");
+                if (rawCountries !== null && parseInt(rawCountries) === 5) await this.setSetting(env, "xui_countries_count", "0");
             }
         } catch (_) {}
         return out;
@@ -4045,30 +4062,67 @@ const XuiService = {
         return { expiry_days: days, created_at: new Date(exp - days * 86400000).toISOString(), start_on_first_connect: 0 };
     },
     shuffleArr(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; },
-    async pickMirrorProxies(count) {
-        // Server-side equivalent of the flash quick-create: fastest VIP
-        // proxies from distinct countries. Falls back to untested
-        // distinct-country picks when latency tests cannot run/pass
-        // (auto-rotate replaces broken ones later); [] when lists fail.
+    async vipCountries() {
+        let countries = [];
         try {
-            let countries = [];
-            try {
-                const files = await getCachedRepoFile("vip-list");
-                if (Array.isArray(files)) countries = files.filter((f) => f && f.name && f.name.endsWith(".txt")).map((f) => f.name.replace(".txt", "").toUpperCase());
-            } catch (_) {}
-            if (!countries.length) countries = ["DE", "US", "GB", "NL", "FR", "TR"];
-            this.shuffleArr(countries);
-            const candidates = [];
-            for (const cc of countries.slice(0, 12)) {
+            const files = await getCachedRepoFile("vip-list");
+            if (Array.isArray(files)) countries = files.filter((f) => f && f.name && f.name.toLowerCase().endsWith(".txt")).map((f) => f.name.replace(/\.txt$/i, "").toUpperCase());
+        } catch (_) {}
+        countries = [...new Set(countries.filter((cc) => /^[A-Z]{2,3}$/.test(cc)))];
+        if (!countries.length) countries = ["DE", "US", "GB", "NL", "FR", "TR"];
+        return countries;
+    },
+    mirrorTargetCountries(count, allCountries) {
+        if (count < 0) return allCountries.slice();
+        if (count > 0) {
+            const shuffled = this.shuffleArr(allCountries.slice());
+            return shuffled.slice(0, count);
+        }
+        const available = new Set(allCountries);
+        return this.curatedMirrorCountries.filter((cc) => available.has(cc));
+    },
+    proxyCountriesSignature(count, countries) {
+        const target = count > 0 ? [...countries].sort() : this.mirrorTargetCountries(count, countries);
+        return String(count || 0) + "|" + target.join(",");
+    },
+    async pickMirrorProxySet(count, onlyCountries = null) {
+        // One VIP proxy per curated country (count=0), per available
+        // country (count=-1), or per selected country under an explicit
+        // positive limit. Candidates
+        // are capped per country and latency-tested in parallel batches;
+        // the fastest tested proxy wins per country. Countries with no
+        // passing test still get an untested proxy (auto-rotate fixes it).
+        const allCountries = await this.vipCountries();
+        let targetCountries;
+        if (Array.isArray(onlyCountries)) {
+            targetCountries = [...new Set(onlyCountries.map((cc) => String(cc || "").toUpperCase()).filter(Boolean))];
+        } else {
+            targetCountries = this.mirrorTargetCountries(count, allCountries);
+        }
+        const result = { proxies: [], allCountries, targetCountries, untestedCount: 0, unavailableCount: 0, signature: this.proxyCountriesSignature(count, allCountries) };
+        if (!targetCountries.length) return result;
+        const cacheKey = String(count || 0) + "|" + (Array.isArray(onlyCountries) ? [...targetCountries].sort().join(",") : "*");
+        const cachedPick = XUI_CACHE.proxyPick;
+        if (cachedPick && cachedPick.key === cacheKey && Date.now() - cachedPick.at < 600000 && cachedPick.result.proxies.length) {
+            return { ...cachedPick.result, proxies: cachedPick.result.proxies.map((p) => ({ ...p })) };
+        }
+        const perCountryCap = targetCountries.length <= 12 ? 5 : targetCountries.length <= 24 ? 3 : 2;
+        const linesByCountry = new Map();
+        for (let i = 0; i < targetCountries.length; i += 8) {
+            await Promise.all(targetCountries.slice(i, i + 8).map(async (cc) => {
+                let lines = [];
                 try {
                     const text = await getCachedRepoFile("proxy_vip/" + cc + ".txt");
-                    if (text) for (const line of parseCleanLines(text)) candidates.push({ proxy: line, country: cc });
+                    if (text) lines = parseCleanLines(text);
                 } catch (_) {}
-            }
-            if (!candidates.length) return [];
-            this.shuffleArr(candidates);
-            const toTest = candidates.slice(0, 50);
-            const tested = await Promise.all(toTest.map(async (item) => {
+                linesByCountry.set(cc, this.shuffleArr([...new Set(lines)]).slice(0, perCountryCap));
+            }));
+        }
+        const candidates = [];
+        for (const cc of targetCountries) for (const line of (linesByCountry.get(cc) || [])) candidates.push({ proxy: line, country: cc });
+        const bestTested = new Map();
+        for (let i = 0; i < candidates.length; i += 20) {
+            const tested = await Promise.all(candidates.slice(i, i + 20).map(async (item) => {
                 const t0 = Date.now();
                 try {
                     const s = await Promise.race([
@@ -4079,14 +4133,89 @@ const XuiService = {
                 } catch (_) {}
                 return null;
             }));
-            const okList = tested.filter(Boolean).sort((a, b) => a.ping - b.ping);
-            const picked = [], seen = new Set();
-            for (const p of okList) { if (!seen.has(p.country)) { seen.add(p.country); picked.push({ proxy: p.proxy, country: p.country }); if (picked.length >= count) break; } }
-            if (!picked.length) {
-                for (const c of candidates) { if (!seen.has(c.country)) { seen.add(c.country); picked.push({ proxy: c.proxy, country: c.country }); if (picked.length >= count) break; } }
+            for (const item of tested) {
+                if (!item) continue;
+                const prev = bestTested.get(item.country);
+                if (!prev || item.ping < prev.ping) bestTested.set(item.country, item);
             }
-            return picked;
-        } catch (_) { return []; }
+        }
+        const picked = [];
+        for (const cc of targetCountries) {
+            const lines = linesByCountry.get(cc) || [];
+            if (!lines.length) { result.unavailableCount++; continue; }
+            const tested = bestTested.get(cc);
+            if (tested) picked.push({ proxy: tested.proxy, country: cc, ping: tested.ping });
+            else { picked.push({ proxy: lines[0], country: cc, ping: Number.MAX_SAFE_INTEGER }); result.untestedCount++; }
+        }
+        picked.sort((a, b) => a.ping - b.ping);
+        result.proxies = picked.map((p) => ({ proxy: p.proxy, country: p.country }));
+        if (result.proxies.length) XUI_CACHE.proxyPick = { key: cacheKey, at: Date.now(), result: { ...result, proxies: result.proxies.map((p) => ({ ...p })) } };
+        return result;
+    },
+    async pickMirrorProxies(count, onlyCountries = null) {
+        return (await this.pickMirrorProxySet(count, onlyCountries)).proxies;
+    },
+    parseMirrorProxies(user) {
+        if (!user || !user.user_socks5) return [];
+        const raw = String(user.user_socks5).trim();
+        if (!raw) return [];
+        if (raw.startsWith("[")) {
+            try { const parsed = JSON.parse(raw); return Array.isArray(parsed) ? parsed : [raw]; } catch (_) { return [raw]; }
+        }
+        return [raw];
+    },
+    async topUpMirrorProxies(env, client, link, user, sync, counts) {
+        // Existing managed mirrors gain proxies for countries they do not
+        // have yet, without removing/replacing existing entries. Throttled:
+        // only when the desired count/country list changed, or hourly
+        // (incomplete coverage retries after ~10 minutes).
+        if (!user || !link || !link.managed) return 0;
+        const allCountries = await this.vipCountries();
+        const signature = this.proxyCountriesSignature(sync.countries, allCountries);
+        const now = Date.now();
+        const lastTopUp = Number(link.proxy_topup_at) || 0;
+        const changed = String(link.proxy_countries_sig || "") !== signature;
+        if (!changed && now - lastTopUp < 3600000) return 0;
+        const existing = this.parseMirrorProxies(user);
+        const existingCountries = new Set(existing.map((e) => String(e && typeof e === "object" ? e.country || "" : "").toUpperCase()).filter(Boolean));
+        let missing;
+        if (sync.countries > 0) {
+            missing = allCountries.filter((cc) => !existingCountries.has(cc))
+                .slice(0, Math.max(0, sync.countries - existingCountries.size));
+        } else {
+            // Curated default / all: add missing target countries only;
+            // existing extra countries are kept, never removed.
+            missing = this.mirrorTargetCountries(sync.countries, allCountries)
+                .filter((cc) => !existingCountries.has(cc));
+        }
+        let added = 0, untested = 0, unavailable = 0;
+        if (missing.length) {
+            const picked = await this.pickMirrorProxySet(0, missing);
+            untested = picked.untestedCount; unavailable = picked.unavailableCount;
+            const seenCountries = new Set(existingCountries);
+            const additions = [];
+            for (const p of picked.proxies) {
+                // Dedupe by country only: the same proxy endpoint may be
+                // listed under more than one country in the VIP lists.
+                if (seenCountries.has(p.country)) continue;
+                seenCountries.add(p.country); additions.push(p);
+            }
+            if (additions.length) {
+                await env.DB.prepare("UPDATE users SET user_socks5 = ? WHERE username = ?").bind(JSON.stringify(existing.concat(additions)), link.username).run();
+                added = additions.length;
+                counts.proxiesAdded = (counts.proxiesAdded || 0) + added;
+                counts.topups = (counts.topups || 0) + 1;
+                await this.logSync(env, untested ? "warn" : "info", "proxy_topup", client.email, link.username,
+                    "پروکسی VIP " + added + " کشور اضافه شد؛ مجموع " + seenCountries.size + " کشور" + (untested ? " (" + untested + " تست‌نشده)" : ""));
+            }
+        }
+        const storedAt = unavailable > 0 ? now - 3000000 : now;
+        try { await env.DB.prepare("UPDATE xui_links SET proxy_topup_at = ?, proxy_countries_sig = ? WHERE id = ?").bind(storedAt, signature, link.id).run(); } catch (_) {}
+        link.proxy_topup_at = storedAt; link.proxy_countries_sig = signature;
+        if (!added && missing.length && unavailable > 0) {
+            await this.logSync(env, "warn", "proxy_topup_incomplete", client.email, link.username, "برای " + unavailable + " کشور پروکسی VIP در دسترس نبود؛ تلاش بعدی در سینک‌های بعدی");
+        }
+        return added;
     },
     async mirrorIps(host) {
         try {
@@ -4160,17 +4289,20 @@ const XuiService = {
             await this.logSync(env, "info", "provision_linked_existing", email, existingUser.username, "کاربر موجود هم‌نام وصل شد");
             return existingUser.username;
         }
-        const proxies = await this.pickMirrorProxies(sync.countries);
+        const proxySet = await this.pickMirrorProxySet(sync.countries);
+        const proxies = proxySet.proxies;
         const ips = await this.mirrorIps(host);
         const exp = this.expiryFields(client);
         const uuid = crypto.randomUUID();
         const todayUtc = Math.floor(Date.now() / 86400000) * 86400000;
         await env.DB.prepare("INSERT INTO users (username, uuid, limit_gb, expiry_days, ips, connection_type, tls, port, fingerprint, used_gb, lifetime_used_gb, created_at, is_active, user_socks5, ip_operator, ip_count, auto_rotate_ip, rotate_time, auto_rotate_user_proxy, start_on_first_connect, trojan_hash, enable_direct, last_reset_vol_time, last_reset_req_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
             .bind(email, uuid, client.total > 0 ? client.total / 1073741824 : null, exp.expiry_days, ips || null, "vless", "on", "443", "unsafe", usedGb, usedGb, exp.created_at, client.enable ? 1 : 0, proxies.length ? JSON.stringify(proxies) : null, "all|mixed", 10, 1, 5, 1, exp.start_on_first_connect, sha224Pure(uuid), 0, todayUtc, todayUtc).run();
-        await env.DB.prepare("INSERT INTO xui_links (username, client_email, sub_id, inbound_ids, last_up, last_down, local_baseline_gb, client_total_bytes, client_used_bytes, managed, client_enable, last_sync_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
-            .bind(email, email, client.subId || "", JSON.stringify(client.inboundIds || []), client.up, client.down, usedGb, xuiNum(client.total), xuiNum(client.up) + xuiNum(client.down), 1, client.enable ? 1 : 0).run();
+        const proxyComplete = proxies.length >= proxySet.targetCountries.length;
+        await env.DB.prepare("INSERT INTO xui_links (username, client_email, sub_id, inbound_ids, last_up, last_down, local_baseline_gb, client_total_bytes, client_used_bytes, managed, client_enable, proxy_topup_at, proxy_countries_sig, last_sync_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
+            .bind(email, email, client.subId || "", JSON.stringify(client.inboundIds || []), client.up, client.down, usedGb, xuiNum(client.total), xuiNum(client.up) + xuiNum(client.down), 1, client.enable ? 1 : 0, proxyComplete ? Date.now() : Date.now() - 3000000, proxySet.signature).run();
         counts.created++;
-        await this.logSync(env, "info", "provision_created", email, email, proxies.length ? ("کاربر لوکال ساخته شد (" + proxies.length + " کشور)") : "کاربر لوکال ساخته شد؛ پروکسی در سینک بعدی تلاش می‌شود");
+        counts.proxiesAdded = (counts.proxiesAdded || 0) + proxies.length;
+        await this.logSync(env, proxySet.untestedCount || proxySet.unavailableCount ? "warn" : "info", "provision_created", email, email, proxies.length ? ("کاربر لوکال ساخته شد؛ پروکسی VIP " + proxies.length + " کشور از " + proxySet.targetCountries.length + " کشور هدف" + (proxySet.untestedCount ? " (" + proxySet.untestedCount + " تست‌نشده)" : "") + (proxySet.unavailableCount ? " (" + proxySet.unavailableCount + " کشور بدون پروکسی)" : "")) : "کاربر لوکال ساخته شد؛ پروکسی در سینک بعدی تلاش می‌شود");
         return email;
     },
     async propagateMaster(env, client, link) {
@@ -4188,7 +4320,7 @@ const XuiService = {
         }
     },
     async reconcile(env, opts = {}) {
-        const counts = { created: 0, linked: 0, skipped: 0, updated: 0, renamed: 0, deleted: 0, unlinked: 0, externalAdded: 0, errors: 0, clients: 0 };
+        const counts = { created: 0, linked: 0, skipped: 0, updated: 0, renamed: 0, deleted: 0, unlinked: 0, externalAdded: 0, proxiesAdded: 0, topups: 0, errors: 0, clients: 0 };
         if (XUI_CACHE.reconciling) return XUI_CACHE.reconciling;
         if (!opts.force && Date.now() - XUI_CACHE.reconcileAt < 60000) return { ...counts, throttled: true };
         const run = (async () => {
@@ -4254,10 +4386,7 @@ const XuiService = {
                         if (link.managed) {
                             await this.propagateMaster(env, client, link);
                             const u = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(link.username).first();
-                            if (u && !u.user_socks5) {
-                                const proxies = await this.pickMirrorProxies(sync.countries);
-                                if (proxies.length) await env.DB.prepare("UPDATE users SET user_socks5 = ? WHERE username = ?").bind(JSON.stringify(proxies), link.username).run();
-                            }
+                            if (u) await this.topUpMirrorProxies(env, client, link, u, sync, counts);
                         }
                         const user = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(link.username).first();
                         if (user) await this.syncUser(env, user, true);
@@ -4271,7 +4400,7 @@ const XuiService = {
                     }
                 }
                 await this.setSetting(env, "xui_last_sync_at", Date.now());
-                await this.setSetting(env, "xui_last_sync_status", "ok created=" + counts.created + " linked=" + counts.linked + " updated=" + counts.updated + " deleted=" + counts.deleted + " errors=" + counts.errors);
+                await this.setSetting(env, "xui_last_sync_status", "ok created=" + counts.created + " linked=" + counts.linked + " updated=" + counts.updated + " deleted=" + counts.deleted + " proxiesAdded=" + counts.proxiesAdded + " errors=" + counts.errors);
                 return { ...counts, configured: true };
             } catch (e) {
                 counts.errors++;
@@ -4308,7 +4437,12 @@ const XuiService = {
                 else if (body.password) stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_password', ?)").bind(String(body.password)));
                 if (body.auto_provision !== undefined) stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_auto_provision', ?)").bind(body.auto_provision ? "1" : "0"));
                 if (body.external_sub !== undefined) stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_external_sub', ?)").bind(body.external_sub ? "1" : "0"));
-                if (body.countries_count !== undefined) stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_countries_count', ?)").bind(String(Math.min(12, Math.max(1, parseInt(body.countries_count) || 5)))));
+                if (body.countries_count !== undefined) {
+                    const parsedCountries = parseInt(body.countries_count);
+                    const normalizedCountries = Number.isFinite(parsedCountries) && parsedCountries > 0 ? Math.min(200, parsedCountries) : (parsedCountries < 0 ? -1 : 0);
+                    stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_countries_count', ?)").bind(String(normalizedCountries)));
+                    stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_countries_all_migrated', '1')"));
+                }
                 if (body.public_host) stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_public_host', ?)").bind(String(body.public_host).trim()));
                 await env.DB.batch(stmts);
                 XUI_CACHE.clients = null; XUI_CACHE.cookie = null; XUI_CACHE.links.clear();
@@ -7687,7 +7821,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-8 text-center flex flex-col items-center gap-4 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.5.0</span>
+			<span>v1.5.1</span>
 		</div>
 		<div class="p-4 bg-zinc-50 dark:bg-zinc-900/20 text-zinc-500 rounded-full mb-2">
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -7748,7 +7882,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.5.0</span>
+			<span>v1.5.1</span>
 		</div>
 		<h2 class="text-xl font-bold mb-2 text-center text-zinc-600 dark:text-zinc-400">تنظیم رمز عبور جدید</h2>
 		<p class="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">این اولین ورود شما به پـنـل مدیریت است. لطفاً رمز عبور خود را تعیین کنید.</p>
@@ -7837,7 +7971,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.5.0</span>
+			<span>v1.5.1</span>
 		</div>
 		<div id="login-section">
 			<h2 class="text-xl font-bold mb-6 text-center text-zinc-600 dark:text-zinc-400">ورود به پـنـل مدیریت</h2>
@@ -8163,7 +8297,7 @@ const HTML_TEMPLATES = {
 			<div class="flex flex-row justify-between items-center w-full md:w-auto gap-2">
 				<h1 class="text-lg font-bold flex items-center gap-2 flex-shrink-0" dir="ltr">
 					⚡️ BLUE WORKER
-					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.5.0</span>
+					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.5.1</span>
 				</h1>
 				<div class="flex items-center gap-2">
 					<div class="flex items-center gap-2 sm:gap-3 bg-gray-100 dark:bg-zinc-800/60 px-3 py-1.5 rounded-full border border-gray-200 dark:border-amoled-border/80 shadow-sm flex-shrink-0" dir="ltr">
@@ -9738,7 +9872,7 @@ const HTML_TEMPLATES = {
 							<div class="space-y-2 pt-2 border-t border-gray-200 dark:border-zinc-800">
 								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300 cursor-pointer"><span>ساخت خودکار کاربر لوکال برای هر کلاینت ثنایی</span><input type="checkbox" id="xui-auto-provision" class="w-4 h-4 cursor-pointer" style="accent-color:#16a34a"></label>
 								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300 cursor-pointer"><span>افزودن خودکار اکسترنال ساب به کلاینت ثنایی</span><input type="checkbox" id="xui-external-sub" class="w-4 h-4 cursor-pointer" style="accent-color:#16a34a"></label>
-								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300"><span>تعداد کشورها (پروکسی)</span><input type="number" id="xui-countries-count" min="1" max="12" value="5" class="w-16 p-1.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-lg text-xs text-center text-gray-900 dark:text-zinc-100"></label>
+								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300"><span>تعداد کشورها (پروکسی؛ پیش‌فرض ۱۲ کشور منتخب، ۱- = همه کشورها)</span><input type="number" id="xui-countries-count" min="-1" max="200" value="0" class="w-16 p-1.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-lg text-xs text-center text-gray-900 dark:text-zinc-100"></label>
 								<button type="button" id="xui-reconcile-btn" onclick="reconcileXuiNow()" class="w-full py-2.5 bg-black text-white dark:bg-white dark:text-black font-bold rounded-xl text-xs">همگام‌سازی همه</button>
 								<p id="xui-sync-status" class="text-[11px] text-gray-500 dark:text-zinc-400"></p>
 								<div id="xui-sync-log" class="space-y-1 max-h-32 overflow-y-auto"></div>
@@ -13607,7 +13741,7 @@ window.fillPatternihaValues = function() {
 				document.getElementById('xui-password').placeholder = data.has_password ? '•••••••• (ذخیره شده)' : 'رمز پنل';
 				const ap = document.getElementById('xui-auto-provision'); if (ap) ap.checked = data.auto_provision !== false;
 				const es = document.getElementById('xui-external-sub'); if (es) es.checked = data.external_sub !== false;
-				const cc = document.getElementById('xui-countries-count'); if (cc) cc.value = data.countries_count || 5;
+				const cc = document.getElementById('xui-countries-count'); if (cc) cc.value = data.countries_count ?? 0;
 				const st = document.getElementById('xui-sync-status');
 				if (st) st.innerText = data.last_sync_at ? ('آخرین همگام‌سازی: ' + new Date(data.last_sync_at).toLocaleString('fa-IR') + ' — ' + (data.last_sync_status || '')) : 'هنوز همگام‌سازی انجام نشده است.';
 				const lg = document.getElementById('xui-sync-log');
@@ -13625,7 +13759,7 @@ window.fillPatternihaValues = function() {
 					username: document.getElementById('xui-username').value.trim(),
 					auto_provision: document.getElementById('xui-auto-provision').checked,
 					external_sub: document.getElementById('xui-external-sub').checked,
-					countries_count: parseInt(document.getElementById('xui-countries-count').value) || 5,
+					countries_count: (function() { const raw = document.getElementById('xui-countries-count').value.trim(); return raw === '' ? 0 : Math.max(-1, parseInt(raw) || 0); })(),
 					public_host: window.location.host,
 					api_token: document.getElementById('xui-api-token').value.trim(),
 					password: document.getElementById('xui-password').value
@@ -14489,8 +14623,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.5.0';
+		const CURRENT_VERSION = '1.5.1';
 		const CHANGELOG = {
+			'1.5.1': 'پروکسی VIP پیش‌فرض ۱۲ کشور منتخب برای کاربران لوکال ثنایی و تکمیل خودکار کشورهای موجود',
 			'1.5.0': 'ساخت خودکار کاربر لوکال برای هر کلاینت ثنایی + اکسترنال ساب + همگام‌سازی هر دقیقه',
 			'1.4.1': 'حجم مشترک دوطرفه: مصرف لوکال هم از حجم کلاینت ثنایی کم می‌شود و هر دو طرف با اتمام حجم غیرفعال می‌شوند',
 			'1.4.0': 'تب‌های کاربران لوکال و ثنایی + مدیریت کامل کلاینت‌های ثنایی',
