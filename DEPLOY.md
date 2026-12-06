@@ -346,6 +346,23 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.29.0 redesign step 4: Sanaei client popup.
+Flat black/white frame/header with textual status, mirror/linked/
+unlinked badge and stale-data marker; explicit read-only note and
+no fake readonly inputs or inbound checkboxes. Three tabs: specs/
+usage (four metrics, email/Sub ID copy, comment as display),
+inbounds/configs (only this client's inbound chips, Sanaei sub
+copy/QR or absence reason, labeled configs with copy/QR and
+copy-all), local-link/operations (searchable local-user picker,
+attach/detach/move with preserved consumption accounting, manual
+same-name mirror creation, local edit/quick-settings/test-config
+shortcuts, single sync, external-sub status/retry, recent sync
+history with copyable report, open Sanaei panel). Opens instantly
+from card data with updating/stale states and a request-order
+guard; operations keep the popup open with inline errors. Detach
+queues removal of only our external-sub entry. Sanaei read-only
+rules unchanged: no client mutation, only dedicated externalLinks.
+
 1.28.0 redesign step 3: Sanaei users section + client card.
 The Sanaei section now lives inside the shared flat black/white
 users frame: labeled search (email, comment, Sub ID, inbound,

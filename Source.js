@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.28.0";
+const BLUE_WORKER_VERSION = "1.29.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -3601,7 +3601,7 @@ const Router = {
 						try {
 							const names = enrichedUsers.map((u) => u.username);
 							if (names.length) {
-								const xl = await env.DB.prepare("SELECT username, client_email, managed FROM xui_links WHERE username IN (" + names.map(() => "?").join(",") + ")").bind(...names).all();
+								const xl = await env.DB.prepare("SELECT username, client_email, managed, last_sync_at, external_sub_url, external_sub_state, external_sub_retry_at FROM xui_links WHERE username IN (" + names.map(() => "?").join(",") + ")").bind(...names).all();
 								const byUser = {}; for (const l of (xl.results || [])) { (byUser[l.username] = byUser[l.username] || []).push(l); }
 								for (const u of enrichedUsers) u.xui_links = byUser[u.username] || [];
 								// v1.15.0: last-sync state is denormalized on users;
@@ -4230,7 +4230,7 @@ const XuiService = {
     },
     publicClient(c, linkInfo) {
         const li = linkInfo && typeof linkInfo === "object" ? linkInfo : { username: linkInfo || null, managed: 0 };
-        return { email: c.email, subId: c.subId, enable: c.enable, up: c.up, down: c.down, total: c.total, expiryTime: c.expiryTime, comment: c.comment || "", limitIp: c.limitIp || 0, inboundIds: c.inboundIds, inbounds: (c.inbounds || []).map((i) => ({ remark: i.remark || "", protocol: i.protocol || "" })), linkedUsername: li.username || null, managed: li.managed ? 1 : 0, mirror: !!(li.username && li.managed), lastSync: li.lastSync || null };
+        return { email: c.email, subId: c.subId, enable: c.enable, up: c.up, down: c.down, total: c.total, expiryTime: c.expiryTime, comment: c.comment || "", limitIp: c.limitIp || 0, inboundIds: c.inboundIds, inbounds: (c.inbounds || []).map((i) => ({ id: Number(i.id) || 0, remark: i.remark || "", protocol: i.protocol || "", port: Number(i.port) || 0 })), linkedUsername: li.username || null, managed: li.managed ? 1 : 0, mirror: !!(li.username && li.managed), lastSync: li.lastSync || null, lastSyncAt: li.lastSyncAt || null, externalSub: li.username ? { state: String(li.externalSubState || ""), retryAt: Number(li.externalSubRetryAt) || 0, hasUrl: !!li.externalSubUrl } : null };
     },
     async getLinks(env, username) {
         const rows = await env.DB.prepare("SELECT id, username, client_email, sub_id, inbound_ids, last_up, last_down, last_sync_at, local_baseline_gb, client_total_bytes, client_used_bytes, counted_bytes, missing_since, managed, client_enable, external_sub_url, external_sub_state, external_sub_retry_at, external_sub_format, proxy_topup_at, proxy_countries_sig FROM xui_links WHERE username = ?").bind(username).all();
@@ -4687,7 +4687,7 @@ const XuiService = {
         const map = new Map();
         try {
             const rows = await env.DB.prepare("SELECT username, client_email, managed FROM xui_links").all();
-            for (const r of (rows.results || [])) map.set(r.client_email, { username: r.username, managed: r.managed ? 1 : 0 });
+            for (const r of (rows.results || [])) map.set(r.client_email, { username: r.username, managed: r.managed ? 1 : 0, lastSyncAt: r.last_sync_at || null, externalSubUrl: r.external_sub_url || "", externalSubState: r.external_sub_state || "", externalSubRetryAt: Number(r.external_sub_retry_at) || 0 });
         } catch (_) {}
         return map;
     },
@@ -4930,9 +4930,11 @@ const XuiService = {
     async clearRetry(env, email) {
         try { await env.DB.prepare("DELETE FROM xui_retry WHERE client_email = ?").bind(email).run(); } catch (_) {}
     },
-    async getSyncLog(env, limit = 20) {
+    async getSyncLog(env, limit = 20, email = "") {
         try {
-            const rows = await env.DB.prepare("SELECT id, ts, level, event, client_email, username, message FROM xui_sync_log ORDER BY id DESC LIMIT ?").bind(limit).all();
+            const rows = email
+                ? await env.DB.prepare("SELECT id, ts, level, event, client_email, username, message FROM xui_sync_log WHERE client_email = ? ORDER BY id DESC LIMIT ?").bind(email, limit).all()
+                : await env.DB.prepare("SELECT id, ts, level, event, client_email, username, message FROM xui_sync_log ORDER BY id DESC LIMIT ?").bind(limit).all();
             return rows.results || [];
         } catch (_) { return []; }
     },
@@ -7027,7 +7029,7 @@ const XuiService = {
         return { job: this.publicSyncJob({ ...job, steps: JSON.stringify(job.steps), counters: JSON.stringify(job.counters) }), alreadyRunning: false };
     },
     snapshotRow(c, cfg, now) {
-        return { email: c.email, sub_id: c.subId || "", enable: c.enable ? 1 : 0, up: xuiNum(c.up), down: xuiNum(c.down), total: xuiNum(c.total), expiry_time: xuiNum(c.expiryTime), comment: c.comment || "", limit_ip: xuiNum(c.limitIp), inbound_ids: JSON.stringify(c.inboundIds || []), inbounds: JSON.stringify((c.inbounds || []).map((i) => ({ remark: i.remark || "", protocol: i.protocol || "" }))), panel_base: cfg.base, updated_at: now };
+        return { email: c.email, sub_id: c.subId || "", enable: c.enable ? 1 : 0, up: xuiNum(c.up), down: xuiNum(c.down), total: xuiNum(c.total), expiry_time: xuiNum(c.expiryTime), comment: c.comment || "", limit_ip: xuiNum(c.limitIp), inbound_ids: JSON.stringify(c.inboundIds || []), inbounds: JSON.stringify((c.inbounds || []).map((i) => ({ id: Number(i.id) || 0, remark: i.remark || "", protocol: i.protocol || "", port: Number(i.port) || 0 }))), panel_base: cfg.base, updated_at: now };
     },
     snapshotClient(r) {
         let inboundIds = [], inbounds = [];
@@ -7223,7 +7225,11 @@ const XuiService = {
                 const linkRow = { client_email: email, sub_id: client.subId };
                 const links = await this.fetchClientLinks(env, cfg, linkRow, client).catch(() => []);
                 const subUrl = cfg.subBase && client.subId ? (cfg.subBase.includes("{subId}") ? cfg.subBase.replace("{subId}", encodeURIComponent(client.subId)) : cfg.subBase + "/" + encodeURIComponent(client.subId)) : "";
-                return json({ success: true, client: this.publicClient(client, linked.get(email)), links, subUrl });
+                const subUrlReason = subUrl ? "" : (!client.subId ? "این کلاینت Sub ID ندارد؛ ساب ثنایی ساخته نمی‌شود." : "آدرس ساب ثنایی در تنظیمات وارد نشده است.");
+                const queueRow = await env.DB.prepare("SELECT reason, attempts, next_attempt_at, last_error FROM xui_external_queue WHERE client_email = ?").bind(email).first().catch(() => null);
+                const lastJobs = await this.lastSyncJobsByEmail(env);
+                const linkInfo = { ...(linked.get(email) || {}), lastSync: lastJobs.get(email) || null };
+                return json({ success: true, client: this.publicClient(client, linkInfo), links, subUrl, subUrlReason, panelUrl: cfg.base || "", syncLog: await this.getSyncLog(env, 8, email), externalQueue: queueRow ? { reason: String(queueRow.reason || "").replace(/^force:/, ""), attempts: Number(queueRow.attempts) || 0, nextAttemptAt: Number(queueRow.next_attempt_at) || 0, lastError: String(queueRow.last_error || "") } : null });
             }
             if (["/api/xui/client/create", "/api/xui/client/update", "/api/xui/client/enable", "/api/xui/client/delete", "/api/xui/client/reset"].includes(url.pathname) && request.method === "POST") {
                 return json({ success: false, error: "تغییر کلاینت ثنایی از بلو ورکر غیرفعال است؛ ترافیک، حجم، انقضا و حذف کلاینت فقط در خود پنل ثنایی انجام می‌شود." }, 403);
@@ -7251,7 +7257,29 @@ const XuiService = {
                         }
                         return json({ success: true, already: true });
                     }
-                    return json({ success: false, error: "این کلاینت قبلاً به کاربر دیگری وصل شده است" }, 409);
+                    if (!body.move) return json({ success: false, error: "این کلاینت قبلاً به کاربر دیگری وصل شده است", linkedUsername: existing.username }, 409);
+                    // v1.29.0 move: transfer the link row as-is so
+                    // counted_bytes/last counters/baseline history are
+                    // preserved (no re-seed, no double count). The
+                    // counted Sanaei usage burden moves old -> new;
+                    // baseline restarts at the new user's local usage.
+                    const fromUsername = existing.username;
+                    const countedGb = this.countedBytes(existing) / 1073741824;
+                    await this.dbBatch(env, [
+                        countedGb > 0 ? env.DB.prepare("UPDATE users SET used_gb = MAX(COALESCE(local_used_gb, 0), COALESCE(used_gb, 0) - ?), xui_used_gb = MAX(0, COALESCE(xui_used_gb, 0) - ?) WHERE username = ?").bind(countedGb, countedGb, fromUsername) : null,
+                        countedGb > 0 ? env.DB.prepare("UPDATE users SET used_gb = COALESCE(used_gb, 0) + ?, xui_used_gb = COALESCE(xui_used_gb, 0) + ? WHERE username = ?").bind(countedGb, countedGb, username) : null,
+                        env.DB.prepare("UPDATE xui_links SET username = ?, managed = 0, local_baseline_gb = ?, external_sub_state = '', external_sub_retry_at = 0, external_sub_format = 0 WHERE client_email = ?").bind(username, Number(user.local_used_gb) || 0, email),
+                    ]);
+                    XUI_CACHE.clients = null; XUI_CACHE.clientsPayload = null; XUI_CACHE.links.delete(email);
+                    try {
+                        const syncNow = await this.getSyncSettings(env);
+                        if (syncNow.externalSub) {
+                            const det = await this.detectStaleExternalLinks(env, { host: url.hostname, sync: syncNow, reason: "move", force: true, username });
+                            if (det.queued && ctx && ctx.waitUntil) ctx.waitUntil(this.drainExternalQueue(env, { sync: syncNow, maxClients: 3, priorityEmails: [email] }).catch(() => {}));
+                        }
+                    } catch (_) {}
+                    await this.logSync(env, "info", "link_moved", email, username, "اتصال از «" + fromUsername + "» به «" + username + "» جابه‌جا شد؛ حسابداری مصرف حفظ شد");
+                    return json({ success: true, moved: true, from: fromUsername, username });
                 }
                 const clients = await this.listClients(env, true);
                 const client = clients.find((c) => c.email === email);
@@ -7281,9 +7309,54 @@ const XuiService = {
                 const body = await request.json().catch(() => ({}));
                 const username = String(body.username || url.searchParams.get("username") || "");
                 const email = String(body.client_email || url.searchParams.get("client_email") || "");
+                const existing = await env.DB.prepare("SELECT * FROM xui_links WHERE username = ? AND client_email = ?").bind(username, email).first();
+                if (!existing) return json({ success: false, error: "این کلاینت به این کاربر لوکال وصل نیست" }, 404);
+                // v1.29.0 detach queues removal of ONLY our external
+                // entry (same mechanism as local-user deletion):
+                // other links preserved, unknown set = no POST.
+                let externalQueued = false;
+                try { externalQueued = (await this.enqueueExternalSub(env, [{ email, username, host: url.hostname, reason: "external_remove" }])) > 0; } catch (_) {}
                 await env.DB.prepare("DELETE FROM xui_links WHERE username = ? AND client_email = ?").bind(username, email).run();
                 XUI_CACHE.links.delete(email); XUI_CACHE.clientsPayload = null;
-                return json({ success: true });
+                if (externalQueued && ctx && ctx.waitUntil) ctx.waitUntil(this.drainExternalQueue(env, { maxClients: 3, priorityEmails: [email] }).catch(() => {}));
+                return json({ success: true, externalQueued });
+            }
+            if (url.pathname === "/api/xui/client/mirror" && request.method === "POST") {
+                const body = await request.json().catch(() => ({}));
+                const email = String(body.client_email || body.email || "");
+                if (!email) return json({ success: false, error: "ایمیل کلاینت لازم است" }, 400);
+                const existing = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(email).first();
+                if (existing) return json({ success: false, error: "این کلاینت قبلاً به کاربر لوکال وصل است", linkedUsername: existing.username }, 409);
+                const clients = await this.listClients(env, true);
+                const client = clients.find((c) => c.email === email);
+                if (!client) return json({ success: false, error: "کلاینت در پنل ثنایی پیدا نشد" }, 404);
+                const sync = await this.getSyncSettings(env);
+                const counts = { created: 0, linked: 0, skipped: 0, errors: 0 };
+                const username = await this.provisionMirror(env, client, sync, url.hostname, counts);
+                if (!username) return json({ success: false, error: "کاربر هم‌نام به کلاینت دیگری وصل است؛ اول آن اتصال را بررسی کنید" }, 409);
+                XUI_CACHE.clients = null; XUI_CACHE.clientsPayload = null;
+                try {
+                    if (sync.externalSub) {
+                        const det = await this.detectStaleExternalLinks(env, { host: url.hostname, sync, reason: "manual_mirror", force: true, username });
+                        if (det.queued && ctx && ctx.waitUntil) ctx.waitUntil(this.drainExternalQueue(env, { sync, maxClients: 3, priorityEmails: [email] }).catch(() => {}));
+                    }
+                } catch (_) {}
+                return json({ success: true, username, created: counts.created > 0, linkedExisting: counts.linked > 0 });
+            }
+            if (url.pathname === "/api/xui/client/external-retry" && request.method === "POST") {
+                const body = await request.json().catch(() => ({}));
+                const email = String(body.client_email || body.email || "");
+                const link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(email).first();
+                if (!link) return json({ success: false, error: "کلاینت به کاربر لوکالی وصل نیست" }, 404);
+                const sync = await this.getSyncSettings(env);
+                if (!sync.externalSub) return json({ success: false, error: "اکسترنال ساب در تنظیمات خاموش است" }, 400);
+                const tokens = await this.subTokenMap(env, [link.username]);
+                const desired = this.desiredExternalSubUrl(url.hostname, link.username, tokens.get(link.username) || "");
+                await env.DB.prepare("UPDATE xui_links SET external_sub_retry_at = 0 WHERE client_email = ?").bind(email).run();
+                await this.enqueueExternalSub(env, [{ email, username: link.username, host: url.hostname, reason: "manual_retry", desiredUrl: desired, oldUrl: String(link.external_sub_url || ""), forceDue: true }]);
+                const drained = await this.drainExternalQueue(env, { sync, maxClients: 1, priorityEmails: [email] });
+                const mine = (drained.results || []).find((r) => r.email === email) || null;
+                return json({ success: true, result: mine, remaining: drained.remaining, cooldownUntil: drained.cooldownUntil || 0 });
             }
             if (url.pathname === "/api/xui/reconcile" && request.method === "POST") {
                 const body = await request.json().catch(() => ({}));
@@ -11712,6 +11785,71 @@ const HTML_TEMPLATES = {
 			.bw-xui-scope .bw-xui-card *{min-width:0;max-width:100%}
 		}
 		@media (prefers-reduced-motion:reduce){.bw-xui-scope .bw-xui-card,.bw-xui-scope .bw-metric-fill{transition:none!important}}
+		/* v1.29.0 redesign step 4: Sanaei client popup. Flat
+		   black/white tokens, read-only display (no fake inputs),
+		   red/green only for status and error. */
+		#xui-client-modal{--bw-surface:#fff;--bw-surface-2:#fafafa;--bw-border:#e4e4e7;--bw-text:#09090b;--bw-muted:#71717a;--bw-invert:#000;--bw-invert-text:#fff}
+		html.dark #xui-client-modal{--bw-surface:#000;--bw-surface-2:#0a0a0a;--bw-border:#262626;--bw-text:#fff;--bw-muted:#a1a1aa;--bw-invert:#fff;--bw-invert-text:#000}
+		#xui-client-card{background:var(--bw-surface)!important;color:var(--bw-text);border:1px solid var(--bw-border)!important;box-shadow:none!important;border-radius:var(--bw-radius);max-height:94dvh}
+		.bw-xpop-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;padding:1rem 1.25rem;border-bottom:1px solid var(--bw-border);background:var(--bw-surface)}
+		.bw-xpop-title{font-size:1rem;font-weight:900;color:var(--bw-text);margin:0}
+		.bw-xpop-email{font-size:.85rem;font-weight:900;color:var(--bw-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+		.bw-xpop-note{font-size:.75rem;font-weight:700;color:var(--bw-muted);line-height:1.9;margin:.25rem 0 0}
+		.bw-xpop-badges{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin-top:.55rem}
+		.bw-xpop-close{min-width:44px;min-height:44px;background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
+		.bw-xpop-close:hover{background:var(--bw-surface-2)}
+		.bw-xpop-layout{display:flex;flex-direction:column;min-height:0;flex:1}
+		.bw-xpop-nav{display:flex;gap:.4rem;padding:.65rem 1.25rem;border-bottom:1px solid var(--bw-border);background:var(--bw-surface-2);overflow-x:auto}
+		.bw-xpop-tab{min-height:44px;padding:0 .9rem;background:transparent;color:var(--bw-muted);border:1px solid transparent;border-radius:var(--bw-control-radius);font-size:.8rem;font-weight:900;cursor:pointer;white-space:nowrap;flex:1 0 auto}
+		.bw-xpop-tab:hover{background:var(--bw-surface);color:var(--bw-text)}
+		.bw-xpop-tab.active{background:var(--bw-invert);color:var(--bw-invert-text);border-color:var(--bw-invert)}
+		.bw-xpop-body{padding:1rem 1.25rem;overflow-y:auto;flex:1;overscroll-behavior:contain;background:var(--bw-surface);min-height:0}
+		.bw-xpop-panel{display:none;flex-direction:column;gap:.85rem}
+		.bw-xpop-panel.active{display:flex}
+		.bw-xpop-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+		.bw-xpop-section{border:1px solid var(--bw-border);border-radius:16px;padding:.85rem;background:var(--bw-surface-2);display:flex;flex-direction:column;gap:.6rem;min-width:0}
+		.bw-xpop-section-title{font-size:.85rem;font-weight:900;color:var(--bw-text)}
+		.bw-xpop-rows{display:flex;flex-direction:column;gap:.45rem}
+		.bw-xpop-row{display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-width:0;font-size:.8rem}
+		.bw-xpop-row-label{font-weight:900;color:var(--bw-muted);flex:0 0 auto}
+		.bw-xpop-row-value{font-weight:900;color:var(--bw-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+		.bw-xpop-chips{display:flex;gap:.45rem;flex-wrap:wrap}
+		.bw-xpop-chip{display:inline-flex;align-items:center;min-height:36px;padding:.2rem .7rem;border:1px solid var(--bw-border);border-radius:9999px;background:var(--bw-surface);color:var(--bw-text);font-size:.75rem;font-weight:900;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+		.bw-xpop-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+		.bw-xpop-btn{min-height:44px;padding:.55rem .8rem;background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);font-size:.8rem;font-weight:900;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;text-align:center;text-decoration:none;box-sizing:border-box}
+		.bw-xpop-btn:hover{background:var(--bw-surface-2)}
+		.bw-xpop-btn:disabled{opacity:.55;cursor:default}
+		.bw-xpop-btn-primary{background:var(--bw-invert);color:var(--bw-invert-text);border-color:var(--bw-invert)}
+		.bw-xpop-btn-danger{color:#dc2626;border-color:#fecaca;background:#fef2f2}
+		html.dark .bw-xpop-btn-danger{color:#f87171;border-color:rgba(248,113,113,.4);background:rgba(153,27,27,.25)}
+		.bw-xpop-link-row{display:flex;align-items:center;gap:.5rem;min-width:0}
+		.bw-xpop-link-text{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.75rem;font-weight:700;color:var(--bw-muted);border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);background:var(--bw-surface);padding:.65rem .8rem;box-sizing:border-box}
+		.bw-xpop-config-label{font-size:.75rem;font-weight:900;color:var(--bw-text)}
+		.bw-xpop-empty{font-size:.8rem;font-weight:700;color:var(--bw-muted);line-height:1.9}
+		.bw-xpop-status{font-size:.8rem;font-weight:900;color:var(--bw-muted);min-height:1.2rem;line-height:1.9}
+		.bw-xpop-status.bw-xpop-error-text{color:#dc2626}
+		html.dark .bw-xpop-status.bw-xpop-error-text{color:#f87171}
+		.bw-xpop-picker{display:flex;flex-direction:column;gap:.5rem}
+		.bw-xpop-picker input,.bw-xpop-picker select{width:100%;min-height:44px;background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);padding:0 .8rem;font-size:.85rem;box-sizing:border-box}
+		.bw-xpop-picker label{font-size:.75rem;font-weight:900;color:var(--bw-muted)}
+		.bw-xpop-log{display:flex;flex-direction:column;gap:.45rem}
+		.bw-xpop-log-row{border:1px solid var(--bw-border);border-radius:12px;background:var(--bw-surface);padding:.55rem .75rem;font-size:.75rem;font-weight:700;color:var(--bw-muted);line-height:1.8;overflow-wrap:anywhere}
+		.bw-xpop-footer{display:flex;gap:.5rem;padding:.75rem 1.25rem calc(.75rem + env(safe-area-inset-bottom));border-top:1px solid var(--bw-border);background:var(--bw-surface)}
+		.bw-xpop-footer .bw-xpop-btn{flex:1 1 0}
+		#xui-client-modal :focus-visible{outline:2px solid var(--bw-invert);outline-offset:2px}
+		@media (min-width:768px){
+			.bw-xpop-layout{flex-direction:row}
+			.bw-xpop-nav{flex-direction:column;overflow-x:visible;border-bottom:0;border-inline-end:1px solid var(--bw-border);min-width:11rem;padding:1rem .75rem}
+			.bw-xpop-tab{flex:none;text-align:start}
+			.bw-xpop-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+			.bw-xpop-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
+		}
+		@media (max-width:639px){
+			.bw-xpop-actions{grid-template-columns:minmax(0,1fr)}
+			.bw-xpop-link-row{flex-wrap:wrap}
+			.bw-xpop-link-text{flex-basis:100%}
+		}
+		@media (prefers-reduced-motion:reduce){#xui-client-modal *{transition:none!important;animation:none!important}}
 	</style>
 </head>
 <body class="bg-gray-100 dark:bg-amoled-bg text-gray-900 dark:text-zinc-100 min-h-screen transition-colors duration-200">
@@ -11986,71 +12124,100 @@ const HTML_TEMPLATES = {
 		</div>
 		</div>
 	</main>
-<div id="xui-client-modal" class="fixed inset-0 z-[95] flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-200 ease-out">
-	<div class="w-full max-w-2xl bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] transition-all duration-200 opacity-0 scale-95 ease-out">
-		<div class="px-5 py-4 border-b border-gray-150 dark:border-amoled-border flex justify-between items-center bg-gray-50/70 dark:bg-amoled-bg/60">
-			<div>
-				<h3 id="xui-client-modal-title" class="font-black text-gray-900 dark:text-zinc-100 text-sm sm:text-base">مشاهده کلاینت ثنایی</h3>
-				<p class="text-[11px] text-gray-500 dark:text-zinc-400 font-medium">مشخصات فقط‌خواندنی کلاینت پنل ثنایی (3x-ui)؛ تغییر ترافیک/حجم/انقضا/حذف فقط در خود ثنایی</p>
+<div id="xui-client-modal" class="fixed inset-0 z-[95] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 opacity-0 pointer-events-none transition-opacity duration-200 ease-out" role="dialog" aria-modal="true" aria-labelledby="xui-client-modal-title">
+	<div id="xui-client-card" class="w-full max-w-4xl overflow-hidden flex flex-col transition-all duration-200 opacity-0 scale-95 ease-out">
+		<div class="bw-xpop-head">
+			<div style="min-width:0;flex:1">
+				<h3 id="xui-client-modal-title" class="bw-xpop-title">کلاینت ثنایی</h3>
+				<div id="xui-pop-email" dir="ltr" class="bw-xpop-email">-</div>
+				<p class="bw-xpop-note">مشخصات کلاینت فقط‌خواندنی است؛ تغییر ترافیک، حجم، انقضا، فعال‌سازی و حذف فقط در خود پنل ثنایی انجام می‌شود.</p>
+				<div id="xui-pop-badges" class="bw-xpop-badges"></div>
 			</div>
-			<button type="button" onclick="closeXuiClientModal()" class="p-2 rounded-lg bg-transparent border-2 border-red-500 text-red-600 dark:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all duration-200 shadow-sm" title="بستن">
+			<button type="button" onclick="closeXuiClientModal()" class="bw-xpop-close" title="بستن" aria-label="بستن">
 				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
 			</button>
 		</div>
-		<div class="p-5 space-y-4 overflow-y-auto flex-1 overscroll-contain">
-			<div id="xui-client-usage" class="text-[11px] font-bold text-gray-500 dark:text-zinc-400"></div>
-			<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-				<div class="sm:col-span-2">
-					<label class="block text-xs font-bold mb-1.5 text-gray-700 dark:text-zinc-300">ایمیل / نام کلاینت</label>
-					<input type="text" id="xui-edit-email" readonly dir="ltr" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
-				</div>
-				<div>
-					<label class="block text-xs font-bold mb-1.5 text-gray-700 dark:text-zinc-300">حجم کل (فقط‌خواندنی)</label>
-					<div id="xui-view-total" dir="ltr" class="w-full p-2.5 bg-gray-50 dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">-</div>
-				</div>
-				<div>
-					<label class="block text-xs font-bold mb-1.5 text-gray-700 dark:text-zinc-300">تاریخ انقضا (فقط‌خواندنی)</label>
-					<div id="xui-view-expiry" class="w-full p-2.5 bg-gray-50 dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">-</div>
-				</div>
-				<div>
-					<label class="block text-xs font-bold mb-1.5 text-gray-700 dark:text-zinc-300">Sub ID</label>
-					<input type="text" id="xui-edit-subid" readonly dir="ltr" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
-				</div>
-				<div>
-					<label class="block text-xs font-bold mb-1.5 text-gray-700 dark:text-zinc-300">محدودیت IP (۰ = بدون محدودیت)</label>
-					<input type="number" id="xui-edit-limit-ip" readonly min="0" step="1" dir="ltr" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
-				</div>
-				<div class="sm:col-span-2">
-					<label class="block text-xs font-bold mb-1.5 text-gray-700 dark:text-zinc-300">کامنت</label>
-					<input type="text" id="xui-edit-comment" readonly class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
-				</div>
-				<label class="flex items-center gap-2 text-xs font-bold text-gray-700 dark:text-zinc-300 cursor-pointer"><input type="checkbox" id="xui-edit-enable" disabled class="w-4 h-4 cursor-pointer" style="accent-color:#16a34a"> فعال</label>
+		<div class="bw-xpop-layout">
+			<nav class="bw-xpop-nav" role="tablist" aria-label="بخش‌های کلاینت ثنایی">
+				<button type="button" role="tab" id="xui-pop-tab-btn-specs" aria-selected="true" aria-controls="xui-pop-tab-specs" onclick="bwXuiPopTab('specs')" class="bw-xpop-tab active">مشخصات و مصرف</button>
+				<button type="button" role="tab" id="xui-pop-tab-btn-configs" aria-selected="false" aria-controls="xui-pop-tab-configs" onclick="bwXuiPopTab('configs')" class="bw-xpop-tab">اینباند و کانفیگ‌ها</button>
+				<button type="button" role="tab" id="xui-pop-tab-btn-ops" aria-selected="false" aria-controls="xui-pop-tab-ops" onclick="bwXuiPopTab('ops')" class="bw-xpop-tab">اتصال لوکال و عملیات</button>
+			</nav>
+			<div class="bw-xpop-body">
+				<section id="xui-pop-tab-specs" role="tabpanel" aria-labelledby="xui-pop-tab-btn-specs" class="bw-xpop-panel active">
+					<div id="xui-pop-metrics" class="bw-xpop-metrics"></div>
+					<div class="bw-xpop-section">
+						<div class="bw-xpop-section-title">مشخصات</div>
+						<div id="xui-pop-specs" class="bw-xpop-rows"></div>
+						<div class="bw-xpop-actions">
+							<button type="button" onclick="bwXuiPopCopyEmail()" class="bw-xpop-btn">کپی ایمیل</button>
+							<button type="button" onclick="bwXuiPopCopySubId()" class="bw-xpop-btn">کپی Sub ID</button>
+						</div>
+					</div>
+				</section>
+				<section id="xui-pop-tab-configs" role="tabpanel" aria-labelledby="xui-pop-tab-btn-configs" class="bw-xpop-panel">
+					<div class="bw-xpop-section">
+						<div class="bw-xpop-section-title">اینباندهای این کلاینت</div>
+						<div id="xui-edit-inbounds" class="bw-xpop-chips"></div>
+					</div>
+					<div class="bw-xpop-section">
+						<div class="bw-xpop-section-title">ساب ثنایی</div>
+						<div id="xui-pop-sub"></div>
+					</div>
+					<div class="bw-xpop-section">
+						<div class="bw-xpop-section-title">کانفیگ‌ها</div>
+						<div id="xui-edit-configs" class="bw-xpop-rows"></div>
+						<div class="bw-xpop-actions">
+							<button type="button" id="xui-pop-copy-all-btn" onclick="bwXuiPopCopyAllConfigs()" class="bw-xpop-btn">کپی همه کانفیگ‌ها</button>
+						</div>
+					</div>
+				</section>
+				<section id="xui-pop-tab-ops" role="tabpanel" aria-labelledby="xui-pop-tab-btn-ops" class="bw-xpop-panel">
+					<div class="bw-xpop-section">
+						<div class="bw-xpop-section-title">اتصال به کاربر لوکال</div>
+						<div id="xui-edit-linked-info" class="bw-xpop-empty"></div>
+						<div class="bw-xpop-picker">
+							<label for="xui-pop-user-search">جستجوی کاربر لوکال</label>
+							<input type="search" id="xui-pop-user-search" oninput="bwXuiPopFilterUsers()" placeholder="نام کاربر را جستجو کنید" autocomplete="off">
+							<label for="xui-edit-local-user">کاربر لوکال</label>
+							<select id="xui-edit-local-user" onchange="bwXuiPopRenderOps()"></select>
+						</div>
+						<div class="bw-xpop-actions">
+							<button type="button" id="xui-edit-attach-btn" onclick="attachXuiFromModal()" class="bw-xpop-btn bw-xpop-btn-primary">وصل</button>
+							<button type="button" id="xui-edit-move-btn" onclick="moveXuiFromModal()" class="bw-xpop-btn">جابه‌جایی اتصال</button>
+							<button type="button" id="xui-edit-detach-btn" onclick="detachXuiFromModal()" class="bw-xpop-btn bw-xpop-btn-danger">قطع اتصال</button>
+							<button type="button" id="xui-pop-mirror-btn" onclick="bwXuiPopCreateMirror()" class="bw-xpop-btn">ساخت کاربر لوکال هم‌نام و وصل‌کردن</button>
+						</div>
+						<div id="xui-pop-link-note" class="bw-xpop-empty"></div>
+					</div>
+					<div class="bw-xpop-section">
+						<div class="bw-xpop-section-title">عملیات کاربر لوکال و ثنایی</div>
+						<div class="bw-xpop-empty">این عملیات روی اتصال و کاربر لوکال‌اند، نه روی کلاینت ثنایی.</div>
+						<div class="bw-xpop-actions">
+							<button type="button" id="xui-pop-edit-local-btn" onclick="bwXuiPopEditLocal()" class="bw-xpop-btn">ادیت کاربر لوکال</button>
+							<button type="button" id="xui-pop-quick-btn" onclick="bwXuiPopQuick()" class="bw-xpop-btn">تنظیمات سریع کاربر لوکال</button>
+							<button type="button" id="xui-pop-test-btn" onclick="bwXuiPopCopyTest(this)" class="bw-xpop-btn">کپی کانفیگ تست</button>
+							<button type="button" id="xui-pop-sync-btn" onclick="bwXuiPopSync()" class="bw-xpop-btn">همگام‌سازی تکی</button>
+							<button type="button" id="xui-pop-panel-btn" onclick="bwXuiPopOpenPanel()" class="bw-xpop-btn">بازکردن پنل ثنایی</button>
+						</div>
+					</div>
+					<div class="bw-xpop-section">
+						<div class="bw-xpop-section-title">اکسترنال ساب و تاریخچه سینک</div>
+						<div id="xui-pop-external" class="bw-xpop-rows"></div>
+						<div class="bw-xpop-actions">
+							<button type="button" id="xui-pop-external-retry-btn" onclick="bwXuiPopExternalRetry(this)" class="bw-xpop-btn">تلاش دوباره اکسترنال ساب</button>
+							<button type="button" onclick="bwXuiPopCopyHistory()" class="bw-xpop-btn">کپی گزارش تاریخچه</button>
+						</div>
+						<div id="xui-pop-history" class="bw-xpop-log"></div>
+					</div>
+				</section>
+				<div id="xui-edit-status" class="bw-xpop-status" role="status" aria-live="polite"></div>
 			</div>
-			<div>
-				<label class="block text-xs font-bold mb-1.5 text-gray-700 dark:text-zinc-300">اینباندها</label>
-				<div id="xui-edit-inbounds" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
-			</div>
-			<div id="xui-edit-link-box" class="p-3 rounded-xl border border-gray-200 dark:border-zinc-700 space-y-2">
-				<div class="text-xs font-black text-gray-800 dark:text-zinc-200">اتصال به کاربر لوکال</div>
-				<div id="xui-edit-linked-info" class="text-[11px] text-gray-500 dark:text-zinc-400"></div>
-				<div class="flex gap-2">
-					<select id="xui-edit-local-user" class="flex-1 min-w-0 p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100"></select>
-					<button type="button" id="xui-edit-attach-btn" onclick="attachXuiFromModal()" class="py-2 px-3 border-2 border-green-600 text-green-600 font-bold rounded-xl text-xs cursor-pointer whitespace-nowrap">وصل</button>
-					<button type="button" id="xui-edit-detach-btn" onclick="detachXuiFromModal()" class="py-2 px-3 border-2 border-red-500 text-red-600 font-bold rounded-xl text-xs cursor-pointer whitespace-nowrap">قطع</button>
-				</div>
-			</div>
-			<div id="xui-edit-configs-box" class="space-y-2">
-				<div class="text-xs font-black text-gray-800 dark:text-zinc-200">کانفیگ‌ها و لینک اشتراک</div>
-				<div id="xui-edit-suburl" class="hidden items-center gap-2">
-					<input type="text" id="xui-edit-suburl-input" readonly dir="ltr" class="flex-1 min-w-0 p-2.5 bg-gray-50 dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-[11px] text-gray-900 dark:text-zinc-100">
-					<button type="button" onclick="copyXuiText(document.getElementById('xui-edit-suburl-input').value)" class="py-2 px-3 border-2 border-zinc-500 text-zinc-600 dark:text-zinc-300 font-bold rounded-xl text-xs cursor-pointer whitespace-nowrap">کپی ساب</button>
-				</div>
-				<div id="xui-edit-configs" class="space-y-1"></div>
-			</div>
-			<div id="xui-edit-status" class="text-[11px] font-bold"></div>
 		</div>
-		<div class="px-5 py-4 border-t border-gray-150 dark:border-amoled-border flex flex-wrap gap-2 bg-gray-50/70 dark:bg-amoled-bg/60">
-			<button type="button" onclick="closeXuiClientModal()" class="flex-1 min-w-28 py-2.5 bg-black text-white dark:bg-white dark:text-black font-black rounded-xl text-xs cursor-pointer">بستن</button>
+		<div class="bw-xpop-footer">
+			<button type="button" onclick="closeXuiClientModal()" class="bw-xpop-btn">بستن</button>
+			<button type="button" id="xui-pop-refresh-btn" onclick="bwXuiPopRefresh()" class="bw-xpop-btn">رفرش</button>
+			<button type="button" id="xui-pop-footer-sync-btn" onclick="bwXuiPopSync()" class="bw-xpop-btn bw-xpop-btn-primary">همگام‌سازی</button>
 		</div>
 	</div>
 </div>
@@ -18826,29 +18993,79 @@ window.fillPatternihaValues = function() {
 					+ '</article>';
 			}).join('');
 		}
+		function bwXuiPopState() {
+			if (!window.xuiModalState) window.xuiModalState = { seq: 0, email: '', client: null, links: [], subUrl: '', subUrlReason: '', panelUrl: '', syncLog: [], externalQueue: null, loading: false, stale: false, error: '', tab: 'specs', busy: false, userNames: [], selectedUser: '' };
+			return window.xuiModalState;
+		}
+		function bwXuiPopTab(tab) {
+			const st = bwXuiPopState(); st.tab = tab;
+			['specs', 'configs', 'ops'].forEach(function(name) {
+				const panel = document.getElementById('xui-pop-tab-' + name);
+				const btn = document.getElementById('xui-pop-tab-btn-' + name);
+				if (panel && panel.classList) panel.classList.toggle('active', name === tab);
+				if (btn && btn.classList) btn.classList.toggle('active', name === tab);
+				if (btn && btn.setAttribute) btn.setAttribute('aria-selected', name === tab ? 'true' : 'false');
+			});
+		}
+		function bwXuiPopSetStatus(message, isError) {
+			const el = document.getElementById('xui-edit-status');
+			if (!el) return;
+			el.innerText = message || '';
+			if (el.classList) el.classList.toggle('bw-xpop-error-text', !!isError);
+		}
+		function bwXuiPopMetric(label, value, sub, track) {
+			return '<div class="bw-metric"><div class="bw-metric-head"><span class="bw-metric-label">' + label + '</span></div>'
+				+ '<div class="bw-metric-value">' + value + '</div><div class="bw-metric-sub">' + sub + '</div>'
+				+ (track || '<div class="bw-xui-track-slot"></div>') + '</div>';
+		}
+		function bwXuiPopConfigLabel(link, idx) {
+			const text = String(link || '');
+			const proto = (text.split('://')[0] || 'کانفیگ');
+			let remark = '';
+			const hash = text.indexOf('#');
+			if (hash >= 0) { try { remark = decodeURIComponent(text.slice(hash + 1)); } catch (e) { remark = text.slice(hash + 1); } }
+			return proto.toUpperCase() + (remark ? ' · ' + remark : ' · ' + (idx + 1));
+		}
 		function populateXuiInboundChecks(selectedIds) {
 			const box = document.getElementById('xui-edit-inbounds');
 			if (!box) return;
+			const st = bwXuiPopState();
+			const own = (st.client && Array.isArray(st.client.inbounds)) ? st.client.inbounds : [];
+			if (own.length) {
+				box.innerHTML = own.map(function(ib) {
+					const label = (ib.remark || ib.protocol || 'اینباند') + (ib.protocol && ib.remark ? ' (' + ib.protocol + ')' : '') + (ib.port ? ' :' + Number(ib.port) : '');
+					return '<span class="bw-xpop-chip">' + xuiEsc(label) + '</span>';
+				}).join('');
+				return;
+			}
 			const sel = (selectedIds || []).map(Number);
-			if (!(window.xuiInbounds || []).length) { box.innerHTML = '<p class="text-[11px] text-gray-400">اینباندی دریافت نشد.</p>'; return; }
-			box.innerHTML = window.xuiInbounds.map(function(ib) {
-				const checked = sel.indexOf(Number(ib.id)) !== -1 ? ' checked' : '';
-				return '<label class="flex items-center gap-2 p-2 rounded-lg bg-gray-50 dark:bg-zinc-900 text-[11px] font-bold text-gray-700 dark:text-zinc-300"><input type="checkbox" disabled class="xui-inbound-check w-4 h-4" style="accent-color:#16a34a" value="' + Number(ib.id) + '"' + checked + '><span>' + xuiEsc(ib.remark || ('اینباند ' + ib.id)) + ' <span class="text-gray-400">(' + xuiEsc(ib.protocol || '') + ' :' + Number(ib.port || 0) + ')</span></span></label>';
-			}).join('');
+			const matched = (window.xuiInbounds || []).filter(function(ib) { return sel.indexOf(Number(ib.id)) !== -1; });
+			box.innerHTML = matched.length ? matched.map(function(ib) {
+				return '<span class="bw-xpop-chip">' + xuiEsc((ib.remark || ('اینباند ' + ib.id)) + ' (' + (ib.protocol || '') + ' :' + Number(ib.port || 0) + ')') + '</span>';
+			}).join('') : '<span class="bw-xpop-empty">اینباندی برای این کلاینت دریافت نشد.</span>';
 		}
-		async function populateXuiLocalUsers(selected) {
+		function bwXuiPopRenderUsers() {
+			const st = bwXuiPopState();
 			const selEl = document.getElementById('xui-edit-local-user');
 			if (!selEl) return;
-			// v1.21.0: picker covers ALL pages, not just the visible page.
-			const seq = (window._xuiPickerSeq = (window._xuiPickerSeq || 0) + 1);
-			const names = new Set((window.allUsers || []).map(function(u) { return u.username; }));
+			const q = String((document.getElementById('xui-pop-user-search') || {}).value || '').trim().toLowerCase();
+			const current = selEl.value || st.selectedUser || '';
+			const names = (st.userNames || []).filter(function(name) { return !q || String(name).toLowerCase().indexOf(q) !== -1; });
+			selEl.innerHTML = names.length ? names.map(function(name) {
+				return '<option value="' + xuiEsc(name) + '"' + (name === current ? ' selected' : '') + '>' + xuiEsc(name) + '</option>';
+			}).join('') : '<option value="">کاربری پیدا نشد</option>';
+			if (current && names.indexOf(current) !== -1) selEl.value = current;
+			st.selectedUser = selEl.value || '';
+		}
+		function bwXuiPopFilterUsers() { bwXuiPopRenderUsers(); bwXuiPopRenderOps(); }
+		async function populateXuiLocalUsers(selected) {
+			const st = bwXuiPopState();
+			const seq = st.seq;
+			const names = new Set((window.allUsers || []).map(function(u) { return u.username; }).filter(Boolean));
 			if (selected) names.add(selected);
-			const renderPicker = function() {
-				const sorted = Array.from(names).sort();
-				selEl.innerHTML = sorted.map(function(name) { return '<option value="' + xuiEsc(name) + '"' + (name === selected ? ' selected' : '') + '>' + xuiEsc(name) + '</option>'; }).join('');
-				if (selected) selEl.value = selected;
-			};
-			renderPicker();
+			st.userNames = Array.from(names).sort();
+			st.selectedUser = selected || st.selectedUser || '';
+			bwXuiPopRenderUsers();
 			try {
 				let page = 1, totalPages = 1;
 				while (page <= totalPages && page <= 200) {
@@ -18859,7 +19076,7 @@ window.fillPatternihaValues = function() {
 					totalPages = Math.max(1, Number(data.totalPages) || 1);
 					page++;
 				}
-				if (seq === window._xuiPickerSeq) renderPicker();
+				if (seq === bwXuiPopState().seq) { st.userNames = Array.from(names).sort(); bwXuiPopRenderUsers(); bwXuiPopRenderOps(); }
 			} catch (e) {}
 			return Array.from(names).sort();
 		}
@@ -18877,66 +19094,344 @@ window.fillPatternihaValues = function() {
 			})();
 			try { return await window._xuiInboundsPromise; } finally { window._xuiInboundsPromise = null; }
 		}
+		function bwXuiPopRenderOps() {
+			const st = bwXuiPopState();
+			const c = st.client || {};
+			const linked = c.linkedUsername || '';
+			const selEl = document.getElementById('xui-edit-local-user');
+			const selected = selEl ? selEl.value : '';
+			if (selected) st.selectedUser = selected;
+			const setBtn = function(id, disabled, text) {
+				const btn = document.getElementById(id);
+				if (!btn) return;
+				btn.disabled = !!disabled;
+				if (text) btn.innerText = text;
+			};
+			setBtn('xui-edit-attach-btn', st.busy || !!linked || !selected, 'وصل');
+			setBtn('xui-edit-move-btn', st.busy || !linked || !selected || selected === linked, 'جابه‌جایی اتصال');
+			setBtn('xui-edit-detach-btn', st.busy || !linked, 'قطع اتصال');
+			setBtn('xui-pop-mirror-btn', st.busy || !!linked);
+			setBtn('xui-pop-edit-local-btn', st.busy || !linked);
+			setBtn('xui-pop-quick-btn', st.busy || !linked);
+			setBtn('xui-pop-test-btn', st.busy || !linked);
+			setBtn('xui-pop-sync-btn', st.busy || !linked);
+			setBtn('xui-pop-footer-sync-btn', st.busy || !linked, linked ? 'همگام‌سازی' : 'همگام‌سازی (بدون لینک)');
+			setBtn('xui-pop-external-retry-btn', st.busy || !linked);
+			setBtn('xui-pop-panel-btn', st.busy || !st.panelUrl);
+			setBtn('xui-pop-refresh-btn', st.loading || st.busy, st.loading ? 'در حال رفرش…' : 'رفرش');
+			const info = document.getElementById('xui-edit-linked-info');
+			if (info) info.innerText = linked
+				? ((c.managed ? 'همگام با ثنایی: ' : 'وصل به کاربر لوکال: ') + linked + '؛ مصرف این کلاینت از حجم او کم می‌شود.')
+				: 'به هیچ کاربر لوکالی وصل نیست.';
+			const note = document.getElementById('xui-pop-link-note');
+			if (note) note.innerText = linked
+				? (c.managed ? 'قطع این میرور، کلاینت ثنایی و کاربر لوکال را حذف نمی‌کند؛ اگر ساخت خودکار روشن باشد، سینک بعدی ممکن است دوباره میرور بسازد. اکسترنال ساب ما هنگام قطع برداشته می‌شود.' : 'قطع اتصال، کلاینت ثنایی و کاربر لوکال را حذف نمی‌کند؛ اکسترنال ساب ما هنگام قطع برداشته می‌شود.')
+				: 'برای وصل‌کردن، کاربر لوکال را انتخاب کنید یا کاربر هم‌نام بسازید.';
+		}
+		function bwXuiPopExternalText(st) {
+			const c = st.client || {};
+			if (!c.linkedUsername) return 'بدون کاربر لوکال؛ اکسترنال ساب ندارد.';
+			const ext = c.externalSub || {};
+			const q = st.externalQueue;
+			const state = ext.state || '';
+			let label = state === 'added' ? 'ثبت‌شده و تأییدشده' : state === 'added_unverified' ? 'ثبت‌شده، تأیید خواندن برگشتی ندارد' : state === 'sent_unverified' ? 'ارسال‌شده، در انتظار تأیید' : state === 'failed' ? 'ناموفق' : state === 'legacy' ? 'ثنایی پشتیبانی نمی‌کند' : ext.hasUrl ? 'ثبت‌شده' : 'هنوز ثبت نشده';
+			if (q) label += ' · در صف (' + (q.reason || 'تلاش') + ')';
+			const retryAt = q && q.nextAttemptAt ? q.nextAttemptAt : ext.retryAt;
+			let when = '';
+			if (retryAt && retryAt > Date.now()) { try { when = ' · تلاش بعدی: ' + new Date(retryAt).toLocaleString('fa-IR'); } catch (e) {} }
+			const err = q && q.lastError ? ' · خطا: ' + q.lastError : '';
+			return label + when + err;
+		}
+		function renderXuiClientModal() {
+			const st = bwXuiPopState();
+			const c = st.client;
+			if (!c) return;
+			window.xuiEditingEmail = c.email;
+			window.xuiModalClient = c;
+			const title = document.getElementById('xui-client-modal-title');
+			if (title) title.innerText = 'کلاینت ثنایی';
+			const emailEl = document.getElementById('xui-pop-email');
+			if (emailEl) { emailEl.innerText = c.email || '-'; emailEl.title = c.email || ''; }
+			const badges = document.getElementById('xui-pop-badges');
+			if (badges) badges.innerHTML = xuiStatusBadges(c)
+				+ (c.linkedUsername ? '<span class="bw-badge bw-badge-dark">' + (c.managed ? 'همگام با ثنایی: ' : 'وصل به: ') + xuiEsc(c.linkedUsername) + '</span>' : '<span class="bw-badge bw-badge-neutral">بدون کاربر لوکال</span>')
+				+ (st.loading ? '<span class="bw-badge bw-badge-neutral">در حال به‌روزرسانی…</span>' : '')
+				+ (st.stale ? '<span class="bw-badge bw-badge-neutral">داده قدیمی</span>' : '');
+			const used = xuiClientUsed(c);
+			const pct = c.total > 0 ? Math.min(100, Math.round(used / c.total * 100)) : 0;
+			const track = c.total > 0 ? '<div class="bw-xui-track-slot"><div class="bw-metric-track"><div class="bw-metric-fill' + (pct >= 90 ? ' bw-danger-fill' : '') + '" style="width:' + pct + '%"></div></div></div>' : '<div class="bw-xui-track-slot"></div>';
+			let timeValue = 'نامحدود', timeSub = 'بدون انقضا';
+			if (xuiPendingFirstConnect(c)) { timeValue = Math.abs(Math.round(c.expiryTime / 86400000)) + ' روز'; timeSub = 'شروع پس از اولین اتصال'; }
+			else if (c.expiryTime > 0) {
+				const days = Math.ceil((c.expiryTime - Date.now()) / 86400000);
+				timeValue = days > 0 ? days + ' روز باقی‌مانده' : 'منقضی';
+				timeSub = xuiExpiryText(c);
+			}
+			const metrics = document.getElementById('xui-pop-metrics');
+			if (metrics) metrics.innerHTML =
+				bwXuiPopMetric('حجم', '<span dir="ltr">' + xuiEsc(c.total > 0 ? xuiFmtBytes(used) + ' / ' + xuiFmtBytes(c.total) : xuiFmtBytes(used)) + '</span>', xuiEsc(c.total > 0 ? 'باقی‌مانده ' + xuiFmtBytes(Math.max(0, c.total - used)) + ' · ' + pct + '٪ مصرف' : 'نامحدود'), track)
+				+ bwXuiPopMetric('آپلود/دانلود', '<span dir="ltr">' + xuiEsc(xuiFmtBytes(used)) + '</span>', '<span dir="ltr">↑ ' + xuiEsc(xuiFmtBytes(c.up)) + ' ↓ ' + xuiEsc(xuiFmtBytes(c.down)) + '</span>')
+				+ bwXuiPopMetric('زمان', xuiEsc(timeValue), xuiEsc(timeSub))
+				+ bwXuiPopMetric('محدودیت IP', c.limitIp > 0 ? String(c.limitIp) : 'نامحدود', c.limitIp > 0 ? 'اتصال هم‌زمان' : 'بدون محدودیت');
+			const row = function(label, value, ltr) {
+				return '<div class="bw-xpop-row"><span class="bw-xpop-row-label">' + label + '</span><span class="bw-xpop-row-value"' + (ltr ? ' dir="ltr"' : '') + ' title="' + xuiEsc(value || '') + '">' + xuiEsc(value || '—') + '</span></div>';
+			};
+			const specs = document.getElementById('xui-pop-specs');
+			if (specs) specs.innerHTML = row('ایمیل / نام کلاینت', c.email, true)
+				+ row('Sub ID', c.subId || '—', true)
+				+ row('کامنت', c.comment || '—')
+				+ row('وضعیت اتصال لوکال', c.linkedUsername ? ((c.managed ? 'همگام با ثنایی: ' : 'وصل به: ') + c.linkedUsername) : 'بدون کاربر لوکال')
+				+ row('آخرین همگام‌سازی', xuiSyncStateText(c).replace('آخرین همگام‌سازی: ', ''));
+			populateXuiInboundChecks(c.inboundIds || []);
+			const subBox = document.getElementById('xui-pop-sub');
+			if (subBox) subBox.innerHTML = st.subUrl
+				? '<div class="bw-xpop-link-row"><span class="bw-xpop-link-text" dir="ltr" title="' + xuiEsc(st.subUrl) + '">' + xuiEsc(st.subUrl) + '</span>'
+					+ '<button type="button" onclick="bwXuiPopCopySub()" class="bw-xpop-btn">کپی ساب</button>'
+					+ '<button type="button" onclick="bwXuiPopQrSub()" class="bw-xpop-btn">QR ساب</button></div>'
+				: '<div class="bw-xpop-empty">' + xuiEsc(st.subUrlReason || (st.loading ? 'در حال دریافت لینک ساب…' : 'لینک ساب ثنایی در دسترس نیست.')) + '</div>';
+			const cfgBox = document.getElementById('xui-edit-configs');
+			if (cfgBox) cfgBox.innerHTML = st.links.length ? st.links.map(function(link, li) {
+				return '<div><div class="bw-xpop-config-label">' + xuiEsc(bwXuiPopConfigLabel(link, li)) + '</div>'
+					+ '<div class="bw-xpop-link-row"><span class="bw-xpop-link-text" dir="ltr" title="' + xuiEsc(link) + '">' + xuiEsc(link) + '</span>'
+					+ '<button type="button" onclick="bwXuiPopCopyConfig(' + li + ')" class="bw-xpop-btn">کپی</button>'
+					+ '<button type="button" onclick="bwXuiPopQrConfig(' + li + ')" class="bw-xpop-btn">QR</button></div></div>';
+			}).join('') : '<div class="bw-xpop-empty">' + (st.loading ? 'در حال دریافت کانفیگ‌ها…' : 'کانفیگی دریافت نشد؛ رفرش کنید یا اینباند و ساب کلاینت را در ثنایی بررسی کنید.') + '</div>';
+			const copyAll = document.getElementById('xui-pop-copy-all-btn');
+			if (copyAll) copyAll.disabled = !st.links.length || st.busy;
+			const extBox = document.getElementById('xui-pop-external');
+			if (extBox) extBox.innerHTML = row('وضعیت اکسترنال ساب', bwXuiPopExternalText(st));
+			const hist = document.getElementById('xui-pop-history');
+			if (hist) hist.innerHTML = st.syncLog.length ? st.syncLog.map(function(item) {
+				let when = '';
+				try { when = new Date(item.ts).toLocaleString('fa-IR'); } catch (e) {}
+				return '<div class="bw-xpop-log-row">' + xuiEsc(when + ' · ' + (item.event || '') + (item.message ? ' — ' + item.message : '')) + '</div>';
+			}).join('') : '<div class="bw-xpop-empty">تاریخچه سینکی برای این کلاینت ثبت نشده است.</div>';
+			bwXuiPopRenderOps();
+			if (st.error) bwXuiPopSetStatus(st.error, true);
+			else if (st.loading) bwXuiPopSetStatus('در حال به‌روزرسانی اطلاعات کلاینت…', false);
+			else bwXuiPopSetStatus('', false);
+		}
+		async function bwXuiPopFetchDetail(seq) {
+			const st = bwXuiPopState();
+			const email = st.email;
+			st.loading = true; st.error = '';
+			renderXuiClientModal();
+			try {
+				const res = await fetch('/api/xui/client?email=' + encodeURIComponent(email));
+				const data = await res.json().catch(function() { return null; });
+				if (seq !== bwXuiPopState().seq || email !== bwXuiPopState().email) return null;
+				if (!res.ok || !data || !data.success || !data.client) throw new Error((data && data.error) || 'دریافت اطلاعات کلاینت ناموفق بود');
+				st.client = data.client;
+				st.links = Array.isArray(data.links) ? data.links : [];
+				st.subUrl = data.subUrl || '';
+				st.subUrlReason = data.subUrlReason || '';
+				st.panelUrl = data.panelUrl || st.panelUrl || '';
+				st.syncLog = Array.isArray(data.syncLog) ? data.syncLog : [];
+				st.externalQueue = data.externalQueue || null;
+				st.stale = false;
+				const idx = (window.xuiTabClients || []).findIndex(function(c) { return c.email === email; });
+				if (idx >= 0) window.xuiTabClients[idx] = Object.assign({}, window.xuiTabClients[idx], data.client);
+				return data;
+			} catch (e) {
+				if (seq !== bwXuiPopState().seq || email !== bwXuiPopState().email) return null;
+				st.stale = true;
+				st.error = 'دریافت اطلاعات تازه ناموفق بود؛ داده قبلی نمایش داده می‌شود. ' + ((e && e.message) || '');
+				return null;
+			} finally {
+				if (seq === bwXuiPopState().seq && email === bwXuiPopState().email) {
+					st.loading = false;
+					renderXuiClientModal();
+				}
+			}
+		}
 		async function openXuiClientEdit(idx) {
 			const base = (window.xuiTabClients || [])[idx];
 			if (!base) return;
-			await ensureXuiInbounds();
-			let c = base, links = [], subUrl = '';
-			try {
-				const res = await fetch('/api/xui/client?email=' + encodeURIComponent(base.email));
-				const data = await res.json();
-				if (data.success && data.client) { c = data.client; links = data.links || []; subUrl = data.subUrl || ''; }
-			} catch (e) {}
-			window.xuiEditingEmail = c.email;
-			window.xuiModalClient = c;
-			document.getElementById('xui-client-modal-title').innerText = 'مشاهده کلاینت ثنایی';
-			const used = (Number(c.up) || 0) + (Number(c.down) || 0);
-			document.getElementById('xui-client-usage').innerText = 'مصرف: ' + xuiFmtBytes(used) + ' (آپلود ' + xuiFmtBytes(c.up) + ' / دانلود ' + xuiFmtBytes(c.down) + ')' + (c.total > 0 ? ' از ' + xuiFmtBytes(c.total) : ' — حجم نامحدود') + ' • انقضا: ' + xuiExpiryText(c);
-			document.getElementById('xui-edit-email').value = c.email || '';
-			document.getElementById('xui-view-total').innerText = c.total > 0 ? xuiFmtBytes(c.total) : 'نامحدود';
-			document.getElementById('xui-view-expiry').innerText = xuiExpiryText(c);
-			document.getElementById('xui-edit-subid').value = c.subId || '';
-			document.getElementById('xui-edit-limit-ip').value = String(c.limitIp || 0);
-			document.getElementById('xui-edit-comment').value = c.comment || '';
-			document.getElementById('xui-edit-enable').checked = !!c.enable;
-			document.getElementById('xui-edit-status').innerText = '';
-			populateXuiInboundChecks(c.inboundIds || []);
-			populateXuiLocalUsers(c.linkedUsername || '');
-			document.getElementById('xui-edit-linked-info').innerText = c.linkedUsername ? ('در حال حاضر به کاربر لوکال «' + c.linkedUsername + '» وصل است و مصرفش از حجم او کم می‌شود.') : 'به هیچ کاربر لوکالی وصل نیست.';
-			const subBox = document.getElementById('xui-edit-suburl');
-			if (subUrl) { subBox.classList.remove('hidden'); subBox.classList.add('flex'); document.getElementById('xui-edit-suburl-input').value = subUrl; }
-			else { subBox.classList.add('hidden'); subBox.classList.remove('flex'); }
-			const cfgBox = document.getElementById('xui-edit-configs');
-			cfgBox.innerHTML = links.length ? links.map(function(l, li) {
-				return '<div class="flex items-center gap-2"><input type="text" readonly dir="ltr" id="xui-cfg-' + li + '" value="' + xuiEsc(l) + '" class="flex-1 min-w-0 p-2 bg-gray-50 dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-lg text-[10px] text-gray-900 dark:text-zinc-100"><button type="button" onclick="copyXuiText(document.getElementById(' + "'xui-cfg-" + li + "'" + ').value)" class="py-1.5 px-2.5 border-2 border-zinc-500 text-zinc-600 dark:text-zinc-300 font-bold rounded-lg text-[11px] cursor-pointer whitespace-nowrap">کپی</button></div>';
-			}).join('') : '<p class="text-[11px] text-gray-400">کانفیگی دریافت نشد.</p>';
+			const st = bwXuiPopState();
+			st.seq = (st.seq || 0) + 1;
+			const seq = st.seq;
+			st.email = base.email;
+			st.client = Object.assign({}, base);
+			st.links = []; st.subUrl = ''; st.subUrlReason = ''; st.syncLog = []; st.externalQueue = null;
+			st.stale = true; st.error = ''; st.busy = false; st.tab = 'specs';
+			st.selectedUser = base.linkedUsername || '';
+			const search = document.getElementById('xui-pop-user-search');
+			if (search) search.value = '';
+			bwXuiPopTab('specs');
+			renderXuiClientModal();
 			setModalState('xui-client-modal', true);
+			populateXuiLocalUsers(base.linkedUsername || '');
+			ensureXuiInbounds().then(function() {
+				if (seq === bwXuiPopState().seq) populateXuiInboundChecks((bwXuiPopState().client || {}).inboundIds || []);
+			});
+			await bwXuiPopFetchDetail(seq);
 		}
-		function closeXuiClientModal() { setModalState('xui-client-modal', false); }
-		function copyXuiText(text) {
-			if (!text) return;
-			if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function() { showToast('کپی شد', 'success'); }).catch(function() {});
-			else showToast('کپی دستی انجام دهید', 'error');
+		function closeXuiClientModal() {
+			const st = bwXuiPopState();
+			st.seq = (st.seq || 0) + 1;
+			st.loading = false; st.busy = false;
+			setModalState('xui-client-modal', false);
+		}
+		async function bwXuiPopRefresh() {
+			const st = bwXuiPopState();
+			if (!st.email || st.loading) return null;
+			st.seq = (st.seq || 0) + 1;
+			const data = await bwXuiPopFetchDetail(st.seq);
+			if (typeof loadXuiUsersTab === 'function') loadXuiUsersTab(true);
+			return data;
+		}
+		async function copyXuiText(text) {
+			if (!text) { bwXuiPopSetStatus('چیزی برای کپی نیست.', true); return false; }
+			try {
+				if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(text);
+				else {
+					const temp = document.createElement('textarea');
+					temp.value = text; temp.style.position = 'fixed'; temp.style.opacity = '0';
+					document.body.appendChild(temp); temp.select();
+					const okCopy = document.execCommand && document.execCommand('copy');
+					document.body.removeChild(temp);
+					if (!okCopy) throw new Error('copy-failed');
+				}
+				if (typeof showToast === 'function') showToast('کپی شد', 'success');
+				bwXuiPopSetStatus('کپی شد.', false);
+				return true;
+			} catch (e) {
+				if (typeof showToast === 'function') showToast('کپی ناموفق بود؛ دستی کپی کنید', 'error');
+				bwXuiPopSetStatus('کپی ناموفق بود؛ متن را دستی کپی کنید.', true);
+				return false;
+			}
+		}
+		function bwXuiPopCopyEmail() { return copyXuiText((bwXuiPopState().client || {}).email || ''); }
+		function bwXuiPopCopySubId() { return copyXuiText((bwXuiPopState().client || {}).subId || ''); }
+		function bwXuiPopCopySub() { return copyXuiText(bwXuiPopState().subUrl || ''); }
+		function bwXuiPopCopyConfig(idx) { return copyXuiText(bwXuiPopState().links[idx] || ''); }
+		function bwXuiPopCopyAllConfigs() { return copyXuiText(bwXuiPopState().links.join('\\n')); }
+		function bwXuiPopQrSub() { if (bwXuiPopState().subUrl) toggleQrModal(true, bwXuiPopState().subUrl); }
+		function bwXuiPopQrConfig(idx) { const link = bwXuiPopState().links[idx]; if (link) toggleQrModal(true, link); }
+		function bwXuiPopSync() {
+			const c = bwXuiPopState().client || {};
+			if (!c.linkedUsername) { bwXuiPopSetStatus('برای همگام‌سازی اول کلاینت را به کاربر لوکال وصل کنید.', true); return null; }
+			return openSingleSync(encodeURIComponent(c.email), encodeURIComponent(c.linkedUsername));
+		}
+		function bwXuiPopEditLocal() {
+			const c = bwXuiPopState().client || {};
+			if (c.linkedUsername) return editUser(encodeURIComponent(c.linkedUsername));
+			return null;
+		}
+		function bwXuiPopQuick() {
+			const c = bwXuiPopState().client || {};
+			if (c.linkedUsername) return openQuickSettings(encodeURIComponent(c.linkedUsername));
+			return null;
+		}
+		async function bwXuiPopCopyTest(el) {
+			const c = bwXuiPopState().client || {};
+			if (!c.linkedUsername) return null;
+			const oldText = el ? el.innerText : '';
+			if (el) { el.disabled = true; el.innerText = 'در حال ساخت…'; }
+			try {
+				const res = await fetch('/api/users/' + encodeURIComponent(c.linkedUsername) + '/test-config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+				const data = await res.json().catch(function() { return null; });
+				if (!res.ok || !data || !data.success || !data.config) throw new Error((data && data.error) || 'کانفیگ تست ساخته نشد');
+				await copyXuiText(data.config);
+				return data;
+			} catch (e) {
+				bwXuiPopSetStatus('خطا: ' + ((e && e.message) || 'کپی کانفیگ تست ناموفق بود'), true);
+				return null;
+			} finally { if (el) { el.disabled = false; el.innerText = oldText || 'کپی کانفیگ تست'; } }
+		}
+		function bwXuiPopOpenPanel() {
+			const url = bwXuiPopState().panelUrl;
+			if (!url) { bwXuiPopSetStatus('آدرس پنل ثنایی هنوز دریافت نشده است؛ رفرش کنید.', true); return null; }
+			return window.open(url, '_blank', 'noopener,noreferrer');
+		}
+		function bwXuiPopCopyHistory() {
+			const st = bwXuiPopState();
+			const lines = ['تاریخچه سینک کلاینت ثنایی', 'کلاینت: ' + st.email, 'کاربر لوکال: ' + ((st.client || {}).linkedUsername || '-'), 'اکسترنال ساب: ' + bwXuiPopExternalText(st)];
+			st.syncLog.forEach(function(item) {
+				lines.push(new Date(item.ts).toISOString() + ' · ' + (item.event || '') + (item.message ? ' — ' + item.message : ''));
+			});
+			return copyXuiText(lines.join('\\n'));
+		}
+		async function bwXuiPopRun(action, successText) {
+			const st = bwXuiPopState();
+			if (st.busy) return null;
+			st.busy = true; bwXuiPopRenderOps();
+			try {
+				const data = await action();
+				if (typeof showToast === 'function') showToast(successText, 'success');
+				bwXuiPopSetStatus(successText, false);
+				st.seq = (st.seq || 0) + 1;
+				await bwXuiPopFetchDetail(st.seq);
+				if (typeof loadXuiUsersTab === 'function') loadXuiUsersTab(true);
+				return data;
+			} catch (e) {
+				bwXuiPopSetStatus('خطا: ' + ((e && e.message) || 'عملیات ناموفق بود'), true);
+				return null;
+			} finally { st.busy = false; renderXuiClientModal(); }
 		}
 		async function attachXuiFromModal() {
-			if (!window.xuiEditingEmail) return;
-			const username = document.getElementById('xui-edit-local-user').value;
-			if (!username) { alert('کاربر لوکال را انتخاب کنید'); return; }
-			try {
-				const res = await fetch('/api/xui/links', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: username, client_email: window.xuiEditingEmail }) });
-				const data = await res.json();
-				if (res.ok && data.success) { showToast('کلاینت به کاربر لوکال وصل شد', 'success'); closeXuiClientModal(); loadXuiUsersTab(true); }
-				else alert('❌ ' + (data.error || 'خطا'));
-			} catch (e) { alert('خطا در ارتباط با سرور'); }
+			const st = bwXuiPopState();
+			const username = (document.getElementById('xui-edit-local-user') || {}).value || '';
+			if (!st.email || !username) { bwXuiPopSetStatus('کاربر لوکال را انتخاب کنید.', true); return null; }
+			return bwXuiPopRun(async function() {
+				const res = await fetch('/api/xui/links', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: username, client_email: st.email }) });
+				const data = await res.json().catch(function() { return null; });
+				if (!res.ok || !data || !data.success) throw new Error((data && data.error) || 'وصل‌کردن ناموفق بود');
+				return data;
+			}, 'کلاینت به کاربر لوکال وصل شد.');
+		}
+		async function moveXuiFromModal() {
+			const st = bwXuiPopState();
+			const c = st.client || {};
+			const username = (document.getElementById('xui-edit-local-user') || {}).value || '';
+			if (!st.email || !c.linkedUsername || !username || username === c.linkedUsername) { bwXuiPopSetStatus('کاربر مقصد دیگری انتخاب کنید.', true); return null; }
+			if (!(await customConfirm('اتصال از «' + c.linkedUsername + '» به «' + username + '» جابه‌جا شود؟ حسابداری مصرف حفظ می‌شود و کلاینت ثنایی تغییر نمی‌کند.'))) return null;
+			return bwXuiPopRun(async function() {
+				const res = await fetch('/api/xui/links', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: username, client_email: st.email, move: true }) });
+				const data = await res.json().catch(function() { return null; });
+				if (!res.ok || !data || !data.success) throw new Error((data && data.error) || 'جابه‌جایی ناموفق بود');
+				return data;
+			}, 'اتصال جابه‌جا شد؛ حسابداری مصرف حفظ شد.');
 		}
 		async function detachXuiFromModal() {
-			if (!window.xuiEditingEmail || !window.xuiModalClient || !window.xuiModalClient.linkedUsername) { alert('این کلاینت به کاربر لوکالی وصل نیست'); return; }
+			const st = bwXuiPopState();
+			const c = st.client || {};
+			if (!st.email || !c.linkedUsername) { bwXuiPopSetStatus('این کلاینت به کاربر لوکالی وصل نیست.', true); return null; }
+			const warn = c.managed
+				? 'اتصال میرور قطع شود؟ کلاینت ثنایی و کاربر لوکال حذف نمی‌شوند و اکسترنال ساب ما برداشته می‌شود. اگر ساخت خودکار روشن باشد، سینک بعدی ممکن است دوباره میرور بسازد.'
+				: 'اتصال قطع شود؟ کلاینت ثنایی و کاربر لوکال حذف نمی‌شوند و اکسترنال ساب ما برداشته می‌شود.';
+			if (!(await customConfirm(warn))) return null;
+			return bwXuiPopRun(async function() {
+				const res = await fetch('/api/xui/links', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: c.linkedUsername, client_email: st.email }) });
+				const data = await res.json().catch(function() { return null; });
+				if (!res.ok || !data || !data.success) throw new Error((data && data.error) || 'قطع اتصال ناموفق بود');
+				return data;
+			}, 'اتصال قطع شد؛ برداشتن اکسترنال ساب در صف است.');
+		}
+		async function bwXuiPopCreateMirror() {
+			const st = bwXuiPopState();
+			if (!st.email || (st.client || {}).linkedUsername) return null;
+			if (!(await customConfirm('کاربر لوکال هم‌نام «' + st.email + '» ساخته و به این کلاینت وصل شود؟'))) return null;
+			return bwXuiPopRun(async function() {
+				const res = await fetch('/api/xui/client/mirror', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_email: st.email }) });
+				const data = await res.json().catch(function() { return null; });
+				if (!res.ok || !data || !data.success) throw new Error((data && data.error) || 'ساخت کاربر هم‌نام ناموفق بود');
+				return data;
+			}, 'کاربر لوکال هم‌نام ساخته و وصل شد.');
+		}
+		async function bwXuiPopExternalRetry(el) {
+			const st = bwXuiPopState();
+			if (!st.email || !(st.client || {}).linkedUsername) return null;
+			const oldText = el ? el.innerText : '';
+			if (el) { el.disabled = true; el.innerText = 'در حال تلاش…'; }
 			try {
-				const res = await fetch('/api/xui/links', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: window.xuiModalClient.linkedUsername, client_email: window.xuiEditingEmail }) });
-				const data = await res.json();
-				if (res.ok && data.success) { showToast('اتصال قطع شد', 'success'); closeXuiClientModal(); loadXuiUsersTab(true); }
-				else alert('❌ ' + (data.error || 'خطا'));
-			} catch (e) { alert('خطا در ارتباط با سرور'); }
+				return await bwXuiPopRun(async function() {
+					const res = await fetch('/api/xui/client/external-retry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_email: st.email }) });
+					const data = await res.json().catch(function() { return null; });
+					if (!res.ok || !data || !data.success) throw new Error((data && data.error) || 'تلاش دوباره ناموفق بود');
+					return data;
+				}, 'تلاش دوباره اکسترنال ساب انجام شد.');
+			} finally { if (el) { el.disabled = false; el.innerText = oldText || 'تلاش دوباره اکسترنال ساب'; } }
 		}
 		(function initUsersSourceTab() {
 			let saved = 'local';
@@ -19270,9 +19765,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.28.0';
+		const CURRENT_VERSION = '1.29.0';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.29.0': 'مرحله چهارم بازطراحی پنل، پاپ‌آپ کلاینت ثنایی: قاب تخت سیاه‌وسفید با سربرگ وضعیت و بج اتصال و نشان داده قدیمی، سه تب مشخصات و مصرف و اینباند و کانفیگ‌ها و اتصال لوکال و عملیات، نمایش فقط‌خواندنی بدون ورودی و چک‌باکس جعلی، متریک حجم و آپلود و دانلود و زمان و محدودیت IP، اینباندهای خود کلاینت و کانفیگ برچسب‌دار با QR و کپی همه، یازده قابلیت افزوده شامل سینک تکی و رفرش کلاینت و ادیت و تنظیمات سریع و کانفیگ تست کاربر لوکال و وضعیت اکسترنال ساب و تاریخچه سینک و ساخت دستی میرور و بازکردن پنل ثنایی، وصل و قطع و جابه‌جایی اتصال با حفظ حسابداری مصرف و برداشتن اکسترنال ساب هنگام قطع، بازشدن فوری با داده کارت و محافظ ترتیب درخواست؛ قانون فقط‌خواندنی ثنایی بدون هیچ استثنای تازه',
 			'1.28.0': 'مرحله سوم بازطراحی پنل، بخش کاربران ثنایی و کارت هر کلاینت: بخش ثنایی داخل همان قاب تخت سیاه‌وسفید کاربران، سربرگ با شمارش و بازه نتیجه و چیپ فیلتر و جستجوی ایمیل و کامنت و Sub ID و اینباند، فیلتر کامل وضعیت و لینک لوکال، نوار تازگی داده با نشان داده قدیمی و در حال به‌روزرسانی، کارت تخت هم‌ابعاد برای همه عرض‌ها با وضعیت متنی و علت انقضا و متریک حجم و آپلود و دانلود و زمان و محدودیت IP و اینباند و کامنت و وضعیت سینک، مشاهده کلاینت و همگام‌سازی فقط برای وصل به لوکال، اسکلت لودینگ و حالت‌های جدا و صفحه‌بندی یکدست؛ اسنپ‌شات و کرون مصرف و پاپ‌آپ کلاینت و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.27.0': 'مرحله دوم بازطراحی پنل، پاپ‌آپ ادیت کارت لوکال: قاب و سربرگ تخت سیاه‌وسفید با وضعیت و خلاصه کاربر، تب‌های مشخصات و محدودیت‌ها و شبکه و فرگمنت و پروکسی و ثنایی با نشان خطا، تب چهارم عملیات و لینک‌ها فقط در ویرایش با فعال و غیرفعال و سه ریست و حذف و چرخش توکن ساب و رفرش پروکسی کشورها و حالت آیفون و کپی کانفیگ تست و کاربر و چهار لینک و سینک تکی ثنایی، یک فوتر ذخیره در همه عرض‌ها و خطای داخل فرم به‌جای هشدار جدا؛ تنظیمات سریع و قفل میرور و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.26.0': 'مرحله اول بازطراحی پنل، بخش کاربران لوکال و کارت هر کاربر: یک کارت واحد برای همه عرض‌ها به‌جای قالب موبایل و جدول دسکتاپ، سربرگ یکپارچه با ابزار برچسب‌دار و سینک خنثی، متریک و وضعیت خوانا با علت انقضا، زبان بصری تخت سیاه‌وسفید بدون بلور و رنگ اضافه، درگ و انتخاب گروهی و صفحه‌بندی و حالت‌های لودینگ و خالی و خطای یکدست؛ همه عملکردها و قانون فقط‌خواندنی ثنایی بدون تغییر و پاپ‌آپ کارت در مرحله بعد',
