@@ -81,8 +81,8 @@ Do not paste tokens into chat or commit them; GitHub secrets only.
 
 ## Versioning
 
-Versions were renumbered from 1 (current: **v1.5.1** = generation 1, fifth
-update, fix counter 1). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
+Versions were renumbered from 1 (current: **v1.5.2** = generation 1, fifth
+update, fix counter 2). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
 fix = patch+1 (`1.4.0 -> 1.4.1`), big rewrite = major+1 (`1.x -> 2.0.0`).
 `CURRENT_VERSION` in `Source.js` is the single source of truth; keep
 `package.json` version in sync. Update checks are manual only (update button);
@@ -102,3 +102,18 @@ in wrangler.toml; toggles + sync log in panel settings);
 curated 12, -1 = all available countries, explicit positive number
 still limits), existing managed mirrors are topped up with missing
 curated countries on reconcile (throttled hourly / on list change).
+1.5.2 performance fix: reconcile is batched (max 10 provisions / 10
+top-ups / 10 external-sub attempts, ~20s budget per run, rest continues
+next cron minute) and no longer runs in the /api/users or
+/api/xui/clients request path (cron + manual button only); conflicts
+and errors back off exponentially via the xui_retry table, legacy
+panels without externalLinks support are negative-cached for 24h
+(cleared on client update), sync log deduped (same event+client+message
+at most once/hour, capped 200); users list is server-paginated
+(default 50, max 100) with server search/filter/sort and a slim payload
+(full user fetched on edit via GET /api/users/:username; backup uses
+?full=1); D1 indexes added; mirrors use a single selectable clean
+IP/domain for all clients (xui settings dropdown + manual entry,
+default first clean IP; existing managed mirrors normalized on
+reconcile, auto-rotate off) so each client gets ~12 local configs
+(one per country) instead of ~130.
