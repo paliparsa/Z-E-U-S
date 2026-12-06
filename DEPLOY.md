@@ -81,8 +81,8 @@ Do not paste tokens into chat or commit them; GitHub secrets only.
 
 ## Versioning
 
-Versions were renumbered from 1 (current: **v1.6.1** = generation 1, sixth
-update, fix counter 1). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
+Versions were renumbered from 1 (current: **v1.6.2** = generation 1, sixth
+update, fix counter 2). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
 fix = patch+1 (`1.4.0 -> 1.4.1`), big rewrite = major+1 (`1.x -> 2.0.0`).
 `CURRENT_VERSION` in `Source.js` is the single source of truth; keep
 `package.json` version in sync. Update checks are manual only (update button);
@@ -179,3 +179,14 @@ server totalWork estimate (active clients + cleanup candidates) with
 per-round processed/total/phase/currentClient, percent =
 processed/totalWork capped at 99 while pending, phase weights, ETA
 and a smooth bar transition.
+
+1.6.2 Sanaei safety rule: Blue Worker never modifies Sanaei/3x-ui
+client traffic counters, totalGB/quota, or expiryTime, and never deletes
+Sanaei clients. Automatic traffic reset and local-consumption write-back
+are removed (local usage is counted internally only; a local volume
+reset only rebases local accounting). External subscription uses only
+the dedicated externalLinks endpoint (no client-update fallback).
+Create/update/enable/delete/reset client mutations are disabled in UI
+and API (403), the Sanaei tab is view/attach/detach/copy only, automatic
+enable propagation to Sanaei is removed, and a central request guard
+blocks every non-GET Sanaei request except externalLinks.
