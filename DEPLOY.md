@@ -346,6 +346,16 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.14.0 user-list redesign: local and Sanaei lists share the top-bar/login
+glass black/white design language — unified tabs, search/filter/sort
+controls and pagination, two-level local cards (status/volume/expiry
+first, usage split/config chips/countries below), unified Sanaei cards,
+44px card/tool/pagination buttons with delete separated in red, and a
+single-column mobile layout without horizontal scroll. All existing
+handlers and flows (quick settings, per-client/overall sync, copy,
+edit, attach/detach, bulk, drag) are preserved. Sanaei read-only rules
+unchanged.
+
 1.13.0 top bar redesign: the dashboard header is replaced with a
 sticky glass black/white bar in the login design language (new logo,
 Blue Worker name + version badge, no Zeus look), compact stat chips

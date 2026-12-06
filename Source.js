@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.13.0";
+const BLUE_WORKER_VERSION = "1.14.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -9774,6 +9774,126 @@ const HTML_TEMPLATES = {
 			.bw-new-user .bw-new-user-text{display:none}
 		}
 		@media (prefers-reduced-motion:reduce){.bw-icon-btn,.bw-new-user,.bw-secondary,.bw-progress>div{transition:none!important}}
+
+		/* v1.14.0 user lists: unified glass cards, login/topbar language */
+		.bw-list-scope{zoom:1;box-sizing:border-box;max-width:100%}
+		.bw-tabs{display:flex;gap:.5rem;flex-wrap:wrap;background:rgba(255,255,255,.82);border:1px solid rgba(0,0,0,.08);border-radius:20px;padding:.5rem;box-shadow:0 10px 30px rgba(0,0,0,.06);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);margin-bottom:1rem}
+		html.dark .bw-tabs{background:rgba(10,10,10,.82);border-color:rgba(255,255,255,.10)}
+		.bw-tab-btn{flex:1 1 10rem;min-height:44px;padding:0 1rem;border-radius:14px;border:1px solid transparent;background:transparent;color:#52525b;font-size:.85rem;font-weight:900;cursor:pointer;transition:opacity .15s ease,background .15s ease}
+		html.dark .bw-tab-btn{color:#d4d4d8}
+		.bw-tab-btn.bw-tab-active{background:#000;color:#fff;border-color:#000}
+		html.dark .bw-tab-btn.bw-tab-active{background:#fff;color:#000;border-color:#fff}
+		.bw-tab-btn.bw-tab-idle:hover{background:#f4f4f5}
+		html.dark .bw-tab-btn.bw-tab-idle:hover{background:#1f1f1f}
+		.bw-sync-all{min-height:44px;padding:0 1rem;border-radius:14px;border:1px solid #16a34a;background:#16a34a;color:#fff;font-size:.82rem;font-weight:900;cursor:pointer;white-space:nowrap}
+		.bw-controls{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;background:rgba(255,255,255,.82);border:1px solid rgba(0,0,0,.08);border-radius:20px;padding:.5rem;box-shadow:0 10px 30px rgba(0,0,0,.05);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);margin-bottom:1rem}
+		html.dark .bw-controls{background:rgba(10,10,10,.82);border-color:rgba(255,255,255,.10)}
+		.bw-search{position:relative;flex:1 1 16rem;min-width:0}
+		.bw-search input,.bw-select{width:100%;min-height:44px;box-sizing:border-box;border-radius:14px;border:1px solid #e4e4e7;background:#fff;color:#18181b;font-size:.82rem;font-weight:700;padding:0 .8rem;outline:none}
+		.bw-search input{padding-inline-end:2.4rem}
+		.bw-search svg{position:absolute;inset-inline-end:.7rem;top:50%;transform:translateY(-50%);width:18px;height:18px;color:#a1a1aa;pointer-events:none}
+		html.dark .bw-search input,html.dark .bw-select{background:#141414;color:#f4f4f5;border-color:#2a2a2a}
+		.bw-select{flex:1 1 9rem;width:auto;cursor:pointer}
+		.bw-refresh-btn{min-height:44px;padding:0 1rem;border-radius:14px;border:1px solid #e4e4e7;background:#fff;color:#27272a;font-size:.8rem;font-weight:900;cursor:pointer;white-space:nowrap}
+		html.dark .bw-refresh-btn{background:#141414;color:#f4f4f5;border-color:#2a2a2a}
+		.bw-list-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;margin-bottom:1rem}
+		.bw-list-title{font-size:1.05rem;font-weight:900;color:#09090b}
+		html.dark .bw-list-title{color:#fff}
+		.bw-tools{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+		.bw-tool-wrap{position:relative;display:inline-flex}
+		.bw-tool-btn{width:44px;height:44px;min-width:44px;min-height:44px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;background:#fff;color:#27272a;border:1px solid #e4e4e7;box-shadow:0 2px 8px rgba(0,0,0,.05);cursor:pointer;transition:transform .15s ease,background .15s ease;box-sizing:border-box}
+		.bw-tool-btn:hover{background:#f4f4f5;transform:translateY(-1px)}
+		.bw-tool-btn svg{width:20px;height:20px}
+		html.dark .bw-tool-btn{background:#141414;color:#f4f4f5;border-color:#2a2a2a}
+		html.dark .bw-tool-btn:hover{background:#1f1f1f}
+		.bw-tool-btn.bw-tool-primary{background:#000;color:#fff;border-color:#000}
+		html.dark .bw-tool-btn.bw-tool-primary{background:#fff;color:#000;border-color:#fff}
+		.bw-placement-btn{position:absolute;bottom:-.55rem;inset-inline-start:50%;transform:translateX(50%);z-index:2;min-width:44px;min-height:24px;height:24px;padding:0 .45rem;border-radius:9999px;border:1px solid #e4e4e7;background:#fff;color:#52525b;display:inline-flex;align-items:center;justify-content:center;gap:.25rem;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.10)}
+		html.dark .bw-placement-btn{background:#141414;color:#d4d4d8;border-color:#2a2a2a}
+		.bw-placement-btn svg{width:14px;height:14px}
+		.bw-table-wrap{overflow:visible;padding:.15rem .1rem 1rem}
+		.bw-users-table{width:100%;border-collapse:separate;border-spacing:0 .65rem}
+		.bw-thead th{background:rgba(255,255,255,.72);color:#71717a;font-size:.7rem;font-weight:900;padding:.65rem .4rem;border-top:1px solid rgba(0,0,0,.07);border-bottom:1px solid rgba(0,0,0,.07)}
+		html.dark .bw-thead th{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.09)}
+		.bw-thead th:first-child{border-inline-start:1px solid rgba(0,0,0,.07);border-start-start-radius:16px;border-end-start-radius:16px}
+		.bw-thead th:last-child{border-inline-end:1px solid rgba(0,0,0,.07);border-start-end-radius:16px;border-end-end-radius:16px}
+		.bw-user-card{filter:drop-shadow(0 8px 20px rgba(0,0,0,.06))}
+		.bw-cell{background:rgba(255,255,255,.86);border-top:1px solid rgba(0,0,0,.07);border-bottom:1px solid rgba(0,0,0,.07);padding:.65rem .45rem;vertical-align:middle}
+		html.dark .bw-cell{background:rgba(16,16,16,.92);border-color:rgba(255,255,255,.09)}
+		.bw-cell:first-child{border-inline-start:1px solid rgba(0,0,0,.07);border-start-start-radius:20px;border-end-start-radius:20px}
+		.bw-cell:last-child{border-inline-end:1px solid rgba(0,0,0,.07);border-start-end-radius:20px;border-end-end-radius:20px}
+		.bw-card-main{background:rgba(255,255,255,.92);border:1px solid rgba(0,0,0,.08);border-radius:22px;padding:1rem;box-shadow:0 10px 30px rgba(0,0,0,.06);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+		html.dark .bw-card-main{background:rgba(14,14,14,.94);border-color:rgba(255,255,255,.10)}
+		.bw-card-btn{width:100%;min-height:44px;padding:0 .8rem;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:.45rem;font-size:.78rem;font-weight:900;cursor:pointer;white-space:nowrap;box-sizing:border-box;transition:opacity .15s ease,background .15s ease}
+		.bw-card-btn svg{width:17px;height:17px;flex:0 0 17px}
+		.bw-card-btn-primary{background:#000;color:#fff;border:1px solid #000}
+		html.dark .bw-card-btn-primary{background:#fff;color:#000;border-color:#fff}
+		.bw-card-btn-ghost{background:#fff;color:#27272a;border:1px solid #e4e4e7}
+		html.dark .bw-card-btn-ghost{background:#141414;color:#f4f4f5;border-color:#2a2a2a}
+		.bw-sub-btn{flex:1;min-height:44px;padding:0 .6rem;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:.4rem;background:#fff;color:#27272a;border:1px solid #e4e4e7;font-size:.75rem;font-weight:900;cursor:pointer;white-space:nowrap;box-sizing:border-box}
+		html.dark .bw-sub-btn{background:#141414;color:#f4f4f5;border-color:#2a2a2a}
+		.bw-sub-btn svg{width:16px;height:16px}
+		.bw-sub-btn.bw-qr-btn{flex:0 0 44px;width:44px;padding:0}
+		.bw-icon-action{width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;background:#fff;color:#27272a;border:1px solid #e4e4e7;cursor:pointer;box-sizing:border-box;transition:background .15s ease,transform .15s ease}
+		.bw-icon-action:hover{background:#f4f4f5;transform:translateY(-1px)}
+		html.dark .bw-icon-action{background:#141414;color:#f4f4f5;border-color:#2a2a2a}
+		html.dark .bw-icon-action:hover{background:#1f1f1f}
+		.bw-icon-action svg{width:18px;height:18px}
+		.bw-icon-action.bw-danger{color:#dc2626;border-color:#fecaca;background:#fef2f2}
+		html.dark .bw-icon-action.bw-danger{color:#f87171;border-color:rgba(248,113,113,.4);background:rgba(153,27,27,.25)}
+		.bw-chip{display:inline-flex;align-items:center;padding:.2rem .55rem;border-radius:9999px;font-size:.64rem;font-weight:900;border:1px solid #e4e4e7;background:#f4f4f5;color:#71717a;white-space:nowrap}
+		.bw-chip-on{background:#dcfce7;color:#166534;border-color:#bbf7d0}
+		html.dark .bw-chip{background:#18181b;color:#a1a1aa;border-color:#27272a}
+		html.dark .bw-chip-on{background:rgba(22,101,52,.28);color:#4ade80;border-color:rgba(74,222,128,.35)}
+		.bw-badge{display:inline-flex;align-items:center;padding:.22rem .6rem;border-radius:9999px;font-size:.66rem;font-weight:900;white-space:nowrap;border:1px solid transparent}
+		.bw-badge-ok{background:#dcfce7;color:#166534;border-color:#bbf7d0}
+		.bw-badge-bad{background:#fee2e2;color:#991b1b;border-color:#fecaca}
+		.bw-badge-neutral{background:#f4f4f5;color:#52525b;border-color:#e4e4e7}
+		.bw-badge-dark{background:#000;color:#fff;border-color:#000}
+		html.dark .bw-badge-ok{background:rgba(22,101,52,.28);color:#4ade80;border-color:rgba(74,222,128,.35)}
+		html.dark .bw-badge-bad{background:rgba(153,27,27,.30);color:#f87171;border-color:rgba(248,113,113,.35)}
+		html.dark .bw-badge-neutral{background:#18181b;color:#a1a1aa;border-color:#27272a}
+		html.dark .bw-badge-dark{background:#fff;color:#000;border-color:#fff}
+		.bw-mini-chip{display:inline-flex;align-items:center;justify-content:center;padding:.18rem .5rem;min-height:24px;border-radius:9999px;border:1px solid #e4e4e7;background:#f4f4f5;color:#3f3f46;font-size:.66rem;font-weight:800;white-space:nowrap}
+		html.dark .bw-mini-chip{background:#18181b;color:#d4d4d8;border-color:#27272a}
+		.bw-count{display:inline-flex;align-items:center;justify-content:center;min-width:32px;padding:.25rem .55rem;border-radius:9999px;background:#000;color:#fff;font-size:.75rem;font-weight:900}
+		html.dark .bw-count{background:#fff;color:#000}
+		.bw-pagination{align-items:center;justify-content:space-between;gap:.6rem;background:rgba(255,255,255,.82);border:1px solid rgba(0,0,0,.08);border-radius:20px;padding:.5rem;box-shadow:0 10px 30px rgba(0,0,0,.05);margin-bottom:1rem}
+		html.dark .bw-pagination{background:rgba(10,10,10,.82);border-color:rgba(255,255,255,.10)}
+		.bw-page-btn{min-height:44px;padding:0 1.1rem;border-radius:14px;border:1px solid #e4e4e7;background:#fff;color:#27272a;font-size:.8rem;font-weight:900;cursor:pointer}
+		.bw-page-btn:disabled{opacity:.4;cursor:not-allowed}
+		html.dark .bw-page-btn{background:#141414;color:#f4f4f5;border-color:#2a2a2a}
+		.bw-page-info{font-size:.78rem;font-weight:900;color:#52525b;text-align:center}
+		html.dark .bw-page-info{color:#d4d4d8}
+		.bw-empty{background:rgba(255,255,255,.82);border:1px dashed rgba(0,0,0,.18);border-radius:22px;padding:2rem 1.25rem;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.05)}
+		html.dark .bw-empty{background:rgba(10,10,10,.82);border-color:rgba(255,255,255,.18)}
+		.bw-xui-grid{display:grid;grid-template-columns:repeat(1,minmax(0,1fr));gap:.75rem;padding-bottom:1rem}
+		@media (min-width:768px){.bw-xui-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+		@media (min-width:1280px){.bw-xui-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+		.bw-xui-card{background:rgba(255,255,255,.92);border:1px solid rgba(0,0,0,.08);border-radius:22px;padding:1rem;box-shadow:0 10px 30px rgba(0,0,0,.06);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);cursor:pointer;min-width:0;box-sizing:border-box;transition:transform .15s ease,border-color .15s ease}
+		.bw-xui-card:hover{transform:translateY(-2px);border-color:rgba(0,0,0,.22)}
+		html.dark .bw-xui-card{background:rgba(14,14,14,.94);border-color:rgba(255,255,255,.10)}
+		html.dark .bw-xui-card:hover{border-color:rgba(255,255,255,.28)}
+		.bw-xui-name{font-size:.92rem;font-weight:900;color:#09090b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+		html.dark .bw-xui-name{color:#fff}
+		.bw-xui-meta{font-size:.72rem;font-weight:700;color:#71717a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+		.bw-usage-track{height:6px;border-radius:9999px;background:#e4e4e7;overflow:hidden}
+		html.dark .bw-usage-track{background:#27272a}
+		.bw-usage-fill{height:100%;border-radius:9999px;background:#000;transition:width .5s ease}
+		html.dark .bw-usage-fill{background:#fff}
+		.bw-bulk-bar{border-radius:22px!important;background:rgba(255,255,255,.92)!important;border:1px solid rgba(0,0,0,.08)!important;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+		html.dark .bw-bulk-bar{background:rgba(14,14,14,.94)!important;border-color:rgba(255,255,255,.10)!important}
+		.bw-bulk-btn{min-height:44px;padding:0 .9rem;border-radius:14px;display:inline-flex;align-items:center;gap:.4rem;font-size:.78rem;font-weight:900;cursor:pointer;background:#fff;color:#27272a;border:1px solid #e4e4e7}
+		html.dark .bw-bulk-btn{background:#141414;color:#f4f4f5;border-color:#2a2a2a}
+		.bw-bulk-btn.bw-danger{color:#dc2626;border-color:#fecaca;background:#fef2f2}
+		@media (max-width:768px){
+			.bw-tabs,.bw-controls{border-radius:18px}
+			.bw-sync-all{flex:1 1 100%}
+			.bw-select{flex:1 1 40%}
+			.bw-table-wrap{overflow:visible}
+			.bw-user-card{display:block;margin-bottom:.75rem}
+		}
+		@media (prefers-reduced-motion:reduce){.bw-tab-btn,.bw-tool-btn,.bw-card-btn,.bw-icon-action,.bw-xui-card,.bw-usage-fill{transition:none!important}}
 	</style>
 </head>
 <body class="bg-gray-100 dark:bg-amoled-bg text-gray-900 dark:text-zinc-100 min-h-screen transition-colors duration-200">
@@ -9911,65 +10031,60 @@ const HTML_TEMPLATES = {
 	</div>
 </div>
 </div>
-		<div id="users-source-tabs" class="mb-4 flex gap-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-1.5 shadow-sm">
-			<button type="button" id="tab-btn-local-users" onclick="switchUsersSourceTab('local')" class="flex-1 py-2 px-3 rounded-md text-xs sm:text-sm font-black transition bg-black text-white dark:bg-white dark:text-black cursor-pointer">کاربران لوکال <span id="local-users-count" class="opacity-70 font-bold"></span></button>
-			<button type="button" id="tab-btn-xui-users" onclick="switchUsersSourceTab('xui')" class="flex-1 py-2 px-3 rounded-md text-xs sm:text-sm font-black transition bg-transparent text-gray-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 cursor-pointer">کاربران ثنایی <span id="xui-users-count" class="opacity-70 font-bold"></span></button>
-			<button type="button" id="xui-sync-now-btn" onclick="syncXuiLocalNow()" class="py-2 px-3 sm:px-4 rounded-md text-xs sm:text-sm font-black transition bg-green-600 text-white hover:bg-green-700 cursor-pointer whitespace-nowrap shadow-sm">همگام‌سازی ثنایی و لوکال</button>
+		<div id="users-source-tabs" class="bw-list-scope bw-tabs">
+			<button type="button" id="tab-btn-local-users" onclick="switchUsersSourceTab('local')" class="bw-tab-btn bw-tab-active">کاربران لوکال <span id="local-users-count" class="opacity-70 font-bold"></span></button>
+			<button type="button" id="tab-btn-xui-users" onclick="switchUsersSourceTab('xui')" class="bw-tab-btn bw-tab-idle">کاربران ثنایی <span id="xui-users-count" class="opacity-70 font-bold"></span></button>
+			<button type="button" id="xui-sync-now-btn" onclick="syncXuiLocalNow()" class="bw-sync-all">همگام‌سازی ثنایی و لوکال</button>
 		</div>
 		<div id="loading-state" class="text-center py-12">
 			<span class="text-gray-500 dark:text-gray-400">در حال بارگذاری کاربران...</span>
 		</div>
-		<div id="local-users-controls" class="mb-5 flex flex-col md:flex-row gap-2 justify-between items-center bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-2 shadow-sm">
-			<div class="relative w-full md:w-80">
-				<input type="text" id="search-input" oninput="filterAndRenderUsers()" placeholder="جستجوی نام کاربری یا UUID..." class="w-full pl-3 pr-8 py-1.5 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md focus:outline-none focus:ring-2 focus:ring-zinc-500 text-xs">
-				<div class="absolute inset-y-0 right-0 flex items-center pr-2.5 pointer-events-none text-gray-400">
-					<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-				</div>
+		<div id="local-users-controls" class="bw-list-scope bw-controls">
+			<div class="bw-search">
+				<input type="text" id="search-input" oninput="filterAndRenderUsers()" placeholder="جستجوی نام کاربری یا UUID...">
+				<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
 			</div>
-			<div class="flex items-center gap-2 w-full md:w-auto">
-				<select id="filter-status" onchange="filterAndRenderUsers()" class="flex-1 min-w-0 px-2 py-1.5 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md text-xs focus:outline-none focus:ring-2 focus:ring-zinc-500 text-gray-700 dark:text-zinc-300 cursor-pointer truncate">
-					<option value="all">🔍 همه</option>
-					<option value="active">✅ فعال</option>
-					<option value="inactive">❌ غیرفعال</option>
-					<option value="online">⚡ آنلاین</option>
-					<option value="offline">💤 آفلاین</option>
-					<option value="expired">⏳ منقضی</option>
+				<select id="filter-status" onchange="filterAndRenderUsers()" class="bw-select">
+					<option value="all">همه</option>
+					<option value="active">فعال</option>
+					<option value="inactive">غیرفعال</option>
+					<option value="online">آنلاین</option>
+					<option value="offline">آفلاین</option>
+					<option value="expired">منقضی</option>
 				</select>
-				<select id="sort-users" onchange="filterAndRenderUsers()" class="flex-1 min-w-0 px-2 py-1.5 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md text-xs focus:outline-none focus:ring-2 focus:ring-zinc-500 text-gray-700 dark:text-zinc-300 cursor-pointer truncate">
-					<option value="newest">📅 جدیدترین</option>
-					<option value="name">🔤 نام کاربری (الفبا)</option>
-					<option value="usage-desc">📊 بیشترین مصرف</option>
-					<option value="usage-asc">📈 کمترین مصرف</option>
-					<option value="expiry-asc">⏳ کمترین زمان باقی‌مانده</option>
+				<select id="sort-users" onchange="filterAndRenderUsers()" class="bw-select">
+					<option value="newest">جدیدترین</option>
+					<option value="name">نام کاربری (الفبا)</option>
+					<option value="usage-desc">بیشترین مصرف</option>
+					<option value="usage-asc">کمترین مصرف</option>
+					<option value="expiry-asc">کمترین زمان باقی‌مانده</option>
 				</select>
-			</div>
 		</div>
-		<div id="local-users-header" class="flex items-center justify-between mb-4">
-			<h2 class="hidden sm:block text-lg font-bold text-gray-800 dark:text-zinc-200">لیست کاربران</h2>
-			<div class="sm:hidden"></div>
-			<div class="flex items-center gap-5">
-				<div class="relative inline-flex items-center justify-center">
-					<button onclick="createDirectUser(this)" title="افزودن کاربر مستقیم (بدون پروکسی)" class="p-2 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border-2 border-zinc-500 dark:border-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900/60 transition-all duration-300 text-zinc-600 dark:text-zinc-400 shadow-[0_0_15px_rgba(63,63,70,0.6)] hover:shadow-[0_0_25px_rgba(63,63,70,0.95)] hover:scale-125 active:scale-110 cursor-pointer inline-flex items-center justify-center relative group">
-						<span class="absolute -inset-1 rounded-full bg-black/20 animate-ping opacity-75 group-hover:opacity-100 pointer-events-none" style="animation-delay: 0s;"></span>
+		<div id="local-users-header" class="bw-list-scope bw-list-head">
+			<h2 class="bw-list-title">لیست کاربران</h2>
+			<div class="bw-tools">
+				<div class="bw-tool-wrap">
+					<button onclick="createDirectUser(this)" title="افزودن کاربر مستقیم (بدون پروکسی)" class="bw-tool-btn">
+						
 						<svg id="direct-add-icon" class="w-6 h-6 transition-transform duration-300 group-hover:rotate-12 drop-shadow-[0_0_6px_rgba(63,63,70,0.8)] relative z-10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
 							<circle cx="12" cy="12" r="10"></circle>
 							<path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
 							<path d="M2 12h20"></path>
 						</svg>
 					</button>
-					<button onclick="openPlacementModal()" title="تغییر لوکیشن کانفیگ ها" dir="ltr" class="absolute -bottom-2.5 left-1/2 z-20 h-[29px] w-[58px] p-0 rounded-full border-2 border-gray-200 dark:border-amoled-border flex items-stretch overflow-hidden shadow-lg transition-transform hover:scale-110 active:scale-95 cursor-pointer group/cap">
-						<div class="w-1/2 h-full bg-red-500 group-hover/cap:bg-red-600 flex items-center justify-center text-white transition-colors">
+					<button onclick="openPlacementModal()" title="تغییر لوکیشن کانفیگ ها" dir="ltr" class="bw-placement-btn">
+						<span>
 							<svg class="w-[19px] h-[19px] flex-shrink-0 transition-transform duration-300 group-hover/cap:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
-						</div>
-						<div class="w-1/2 h-full bg-white dark:bg-amoled-card flex items-center justify-center border-l border-gray-200 dark:border-amoled-border transition-colors">
+						</span>
+						<span>
 							<span id="placement-flag-emoji" class="w-full h-full flex items-center justify-center select-none -translate-x-0.5">
 								<svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
 							</span>
-						</div>
+						</span>
 					</button>
 				</div>
-				<button onclick="openRocketModal(this)" title="افزودن کاربر تک لوکیشن" class="p-2 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border-2 border-zinc-500 dark:border-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900/60 transition-all duration-300 text-zinc-600 dark:text-zinc-400 shadow-[0_0_15px_rgba(82,82,91,0.6)] hover:shadow-[0_0_25px_rgba(82,82,91,0.95)] hover:scale-125 active:scale-110 cursor-pointer inline-flex items-center justify-center relative group">
-					<span class="absolute -inset-1 rounded-full bg-black/20 animate-ping opacity-75 group-hover:opacity-100 pointer-events-none" style="animation-delay: 0.33s;"></span>
+				<button onclick="openRocketModal(this)" title="افزودن کاربر تک لوکیشن" class="bw-tool-btn">
+					
 					<svg id="rocket-add-icon" class="w-6 h-6 transition-transform duration-300 group-hover:-translate-y-1 group-hover:translate-x-1 drop-shadow-[0_0_6px_rgba(82,82,91,0.8)] relative z-10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
 						<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path>
 						<path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path>
@@ -9977,12 +10092,12 @@ const HTML_TEMPLATES = {
 						<path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"></path>
 					</svg>
 				</button>
-				<button onclick="quickCreateUser(this)" title="افزودن کاربر مولتی لوکیشن" class="p-2 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border-2 border-zinc-500 dark:border-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900/60 transition-all duration-300 text-zinc-600 dark:text-zinc-400 shadow-[0_0_15px_rgba(24,24,27,0.6)] hover:shadow-[0_0_25px_rgba(24,24,27,0.95)] hover:scale-125 active:scale-110 cursor-pointer inline-flex items-center justify-center relative group">
-					<span class="absolute -inset-1 rounded-full bg-black/20 animate-ping opacity-75 group-hover:opacity-100 pointer-events-none" style="animation-delay: 0.66s;"></span>
+				<button onclick="quickCreateUser(this)" title="افزودن کاربر مولتی لوکیشن" class="bw-tool-btn">
+					
 					<svg id="quick-add-icon" class="w-6 h-6 transition-transform duration-300 group-hover:rotate-12 drop-shadow-[0_0_6px_rgba(24,24,27,0.8)] relative z-10" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
 				</button>
-				<button onclick="openTgProxyModal()" title="پروکسی تلگرام" class="p-2 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border-2 border-zinc-500 dark:border-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900/60 transition-all duration-300 text-zinc-600 dark:text-zinc-400 shadow-[0_0_15px_rgba(63,63,70,0.6)] hover:shadow-[0_0_25px_rgba(63,63,70,0.95)] hover:scale-125 active:scale-110 cursor-pointer inline-flex items-center justify-center relative group">
-					<span class="absolute -inset-1 rounded-full bg-black/20 animate-ping opacity-75 group-hover:opacity-100 pointer-events-none" style="animation-delay: 0.99s;"></span>
+				<button onclick="openTgProxyModal()" title="پروکسی تلگرام" class="bw-tool-btn">
+					
 					<svg class="w-6 h-6 transition-transform duration-300 group-hover:rotate-12 drop-shadow-[0_0_6px_rgba(63,63,70,0.8)] relative z-10" fill="currentColor" viewBox="0 0 24 24">
 						<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.94-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.37.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .24z"/>
 					</svg>
@@ -9991,14 +10106,14 @@ const HTML_TEMPLATES = {
 						<span class="relative inline-flex rounded-full h-3 w-3 bg-green-500 border-2 border-white dark:border-amoled-card" style="animation: pulse 1s cubic-bezier(0.4, 0, 0.6, 1) infinite;"></span>
 					</span>
 				</button>
-				<button onclick="openCreateModal()" title="افزودن کاربر" class="p-2 rounded-full bg-green-50 dark:bg-green-950/30 border-2 border-green-600 dark:border-green-700/60 hover:bg-green-100 dark:hover:bg-green-900/50 transition-all duration-300 text-green-700 dark:text-green-400 shadow-sm hover:shadow hover:scale-110 cursor-pointer inline-flex items-center justify-center">
+				<button onclick="openCreateModal()" title="افزودن کاربر" class="bw-tool-btn bw-tool-primary">
 					<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
 				</button>
 			</div>
 		</div>
-		<div id="users-table-container" class="hidden overflow-x-auto pb-4 px-1">
-			<table class="w-full text-right border-separate" style="border-spacing: 0 8px;">
-				<thead class="hidden md:table-header-group text-xs font-bold text-gray-700 dark:text-gray-300">
+		<div id="users-table-container" class="bw-list-scope bw-table-wrap hidden">
+			<table class="bw-users-table">
+				<thead class="bw-thead hidden md:table-header-group">
 					<tr class="text-center [&>th]:bg-white [&>th]:dark:bg-amoled-card/60 drop-shadow-sm">
 						<th class="py-3 px-1.5 w-10 text-center rounded-r-xl border-y border-r border-gray-200 dark:border-amoled-border align-middle">
 							<div class="flex flex-col items-center justify-center h-full">
@@ -10080,12 +10195,12 @@ const HTML_TEMPLATES = {
 				<tbody id="users-tbody" class="text-sm"></tbody>
 			</table>
 		</div>
-		<div id="users-pagination" class="hidden items-center justify-between gap-2 mb-4 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-2 shadow-sm">
-			<button type="button" id="users-page-prev" onclick="changeUsersPage(-1)" class="py-1.5 px-3 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 font-bold rounded-md text-xs cursor-pointer">قبلی</button>
-			<span id="users-page-info" class="text-xs font-black text-gray-600 dark:text-zinc-300"></span>
-			<button type="button" id="users-page-next" onclick="changeUsersPage(1)" class="py-1.5 px-3 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 font-bold rounded-md text-xs cursor-pointer">بعدی</button>
+		<div id="users-pagination" class="bw-list-scope bw-pagination hidden">
+			<button type="button" id="users-page-prev" onclick="changeUsersPage(-1)" class="bw-page-btn">قبلی</button>
+			<span id="users-page-info" class="bw-page-info"></span>
+			<button type="button" id="users-page-next" onclick="changeUsersPage(1)" class="bw-page-btn">بعدی</button>
 		</div>
-		<div id="empty-state" class="hidden p-8 border-2 border-dashed border-red-500/60 dark:border-red-500/50 bg-red-50 dark:bg-red-900/10 rounded-md text-center animate-pulse shadow-sm">
+		<div id="empty-state" class="bw-list-scope bw-empty hidden">
 			<p class="text-red-600 dark:text-red-400 font-bold text-lg flex items-center justify-center flex-wrap gap-2 leading-loose">
 				<span>کاربری وجود ندارد. برای ساخت کاربر روی</span>
 				<span class="inline-flex items-center justify-center p-1.5 rounded-full bg-green-50 dark:bg-green-950/30 border border-green-600 dark:border-green-700/60 text-green-700 dark:text-green-400 shadow-sm"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg></span>
@@ -10098,33 +10213,29 @@ const HTML_TEMPLATES = {
 				<span>برای ایجاد سریع استفاده کنید.</span>
 			</p>
 		</div>
-		<div id="xui-users-section" class="hidden">
-			<div class="mb-5 flex flex-col md:flex-row gap-2 justify-between items-center bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-2 shadow-sm">
-				<div class="relative w-full md:w-80">
-					<input type="text" id="xui-users-search" oninput="xuiUsersFilterChanged()" placeholder="جستجوی ایمیل کلاینت ثنایی..." class="w-full pl-3 pr-8 py-1.5 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md focus:outline-none focus:ring-2 focus:ring-zinc-500 text-xs">
-				</div>
-				<div class="flex items-center gap-2 w-full md:w-auto">
-					<select id="xui-filter-status" onchange="xuiUsersFilterChanged()" class="flex-1 min-w-0 px-2 py-1.5 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md text-xs focus:outline-none focus:ring-2 focus:ring-zinc-500 text-gray-700 dark:text-zinc-300 cursor-pointer truncate">
-						<option value="all">🔍 همه</option>
-						<option value="active">✅ فعال</option>
-						<option value="inactive">❌ غیرفعال</option>
-						<option value="expired">⏳ منقضی</option>
+		<div id="xui-users-section" class="bw-list-scope hidden">
+			<div class="bw-controls">
+				<div class="bw-search"><input type="text" id="xui-users-search" oninput="xuiUsersFilterChanged()" placeholder="جستجوی ایمیل کلاینت ثنایی..."><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg></div>
+					<select id="xui-filter-status" onchange="xuiUsersFilterChanged()" class="bw-select">
+						<option value="all">همه</option>
+						<option value="active">فعال</option>
+						<option value="inactive">غیرفعال</option>
+						<option value="expired">منقضی</option>
 					</select>
-					<select id="xui-sort-users" onchange="xuiUsersFilterChanged()" class="flex-1 min-w-0 px-2 py-1.5 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md text-xs focus:outline-none focus:ring-2 focus:ring-zinc-500 text-gray-700 dark:text-zinc-300 cursor-pointer truncate">
-						<option value="name">🔤 نام (الفبا)</option>
-						<option value="usage-desc">📊 بیشترین مصرف</option>
-						<option value="usage-asc">📈 کمترین مصرف</option>
-						<option value="expiry-asc">⏳ کمترین زمان باقی‌مانده</option>
+					<select id="xui-sort-users" onchange="xuiUsersFilterChanged()" class="bw-select">
+						<option value="name">نام (الفبا)</option>
+						<option value="usage-desc">بیشترین مصرف</option>
+						<option value="usage-asc">کمترین مصرف</option>
+						<option value="expiry-asc">کمترین زمان باقی‌مانده</option>
 					</select>
-					<button type="button" id="xui-users-refresh-btn" onclick="loadXuiUsersTab(true)" class="py-1.5 px-3 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 font-bold rounded-md text-xs cursor-pointer whitespace-nowrap">رفرش</button>
-				</div>
+					<button type="button" id="xui-users-refresh-btn" onclick="loadXuiUsersTab(true)" class="bw-refresh-btn">رفرش</button>
 			</div>
-			<div id="xui-users-status" class="hidden mb-4 p-4 border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-card rounded-md text-center text-sm font-bold text-gray-600 dark:text-zinc-300"></div>
-			<div id="xui-users-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 pb-4"></div>
-			<div id="xui-users-pagination" class="hidden items-center justify-between gap-2 mb-4 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-2 shadow-sm">
-				<button type="button" id="xui-users-page-prev" onclick="changeXuiUsersPage(-1)" class="py-1.5 px-3 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 font-bold rounded-md text-xs cursor-pointer">قبلی</button>
-				<span id="xui-users-page-info" class="text-xs font-black text-gray-600 dark:text-zinc-300"></span>
-				<button type="button" id="xui-users-page-next" onclick="changeXuiUsersPage(1)" class="py-1.5 px-3 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 font-bold rounded-md text-xs cursor-pointer">بعدی</button>
+			<div id="xui-users-status" class="bw-empty hidden" style="margin-bottom:1rem"></div>
+			<div id="xui-users-grid" class="bw-xui-grid"></div>
+			<div id="xui-users-pagination" class="bw-pagination hidden">
+				<button type="button" id="xui-users-page-prev" onclick="changeXuiUsersPage(-1)" class="bw-page-btn">قبلی</button>
+				<span id="xui-users-page-info" class="bw-page-info"></span>
+				<button type="button" id="xui-users-page-next" onclick="changeXuiUsersPage(1)" class="bw-page-btn">بعدی</button>
 			</div>
 		</div>
 	</main>
@@ -11562,28 +11673,28 @@ const HTML_TEMPLATES = {
 		</button>
 	</div>
 </div>
-	<div id="bulk-actions-bar" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[40] bg-white dark:bg-zinc-900/90 border border-gray-200 dark:border-amoled-border/80 px-6 py-4 rounded-md shadow-2xl flex flex-wrap items-center justify-between gap-4 w-[95%] max-w-4xl transition-all duration-300 transform translate-y-28 opacity-0 pointer-events-none ">
+	<div id="bulk-actions-bar" class="bw-bulk-bar fixed bottom-4 left-1/2 -translate-x-1/2 z-[40] bg-white dark:bg-zinc-900/90 border border-gray-200 dark:border-amoled-border/80 px-6 py-4 rounded-md shadow-2xl flex flex-wrap items-center justify-between gap-4 w-[95%] max-w-4xl transition-all duration-300 transform translate-y-28 opacity-0 pointer-events-none ">
 		<div class="flex items-center gap-2">
 			<span class="w-3 h-3 bg-black rounded-full animate-pulse shadow-sm shadow-zinc-500/50"></span>
 			<span id="bulk-selected-count" class="text-sm font-bold text-gray-800 dark:text-zinc-200">۰ کاربر انتخاب شده</span>
 		</div>
 		<div class="flex flex-wrap gap-2 justify-end">
-			<button onclick="bulkToggleStatus(1)" class="px-3 py-1.5 bg-green-50 dark:bg-green-950/20 text-green-700 dark:text-green-500 hover:bg-green-100 dark:hover:bg-green-900/30 rounded-md text-xs font-bold transition border border-green-200 dark:border-green-900/50 flex items-center gap-1">
+			<button onclick="bulkToggleStatus(1)" class="bw-bulk-btn">
 				<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg> فعال‌سازی
 			</button>
-			<button onclick="bulkToggleStatus(0)" class="px-3 py-1.5 bg-zinc-50 dark:bg-zinc-950/20 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/30 rounded-md text-xs font-bold transition border border-zinc-200 dark:border-zinc-900/50 flex items-center gap-1">
+			<button onclick="bulkToggleStatus(0)" class="bw-bulk-btn">
 				<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg> غیرفعال‌سازی
 			</button>
-			<button onclick="bulkReset('volume')" class="px-3 py-1.5 bg-zinc-50 dark:bg-zinc-950/20 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/30 rounded-md text-xs font-bold transition border border-zinc-200 dark:border-zinc-900/50 flex items-center gap-1">
+			<button onclick="bulkReset('volume')" class="bw-bulk-btn">
 				<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path></svg> ریست حجم
 			</button>
-			<button onclick="bulkReset('req')" class="px-3 py-1.5 bg-zinc-50 dark:bg-zinc-950/20 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/30 rounded-md text-xs font-bold transition border border-zinc-200 dark:border-zinc-900/50 flex items-center gap-1">
+			<button onclick="bulkReset('req')" class="bw-bulk-btn">
 				<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg> ریست ریکوئست
 			</button>
-			<button onclick="bulkReset('time')" class="px-3 py-1.5 bg-zinc-50 dark:bg-zinc-950/20 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/30 rounded-md text-xs font-bold transition border border-zinc-200 dark:border-zinc-900/50 flex items-center gap-1">
+			<button onclick="bulkReset('time')" class="bw-bulk-btn">
 				<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg> ریست زمان
 			</button>
-			<button onclick="bulkDelete()" class="px-3 py-1.5 bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-500 hover:bg-red-100 dark:hover:bg-red-900/40 rounded-md text-xs font-bold transition border border-red-200 dark:border-red-900/50 flex items-center gap-1">
+			<button onclick="bulkDelete()" class="bw-bulk-btn bw-danger">
 				<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg> حذف گروهی
 			</button>
 		</div>
@@ -13785,7 +13896,7 @@ async function executeRocketCreate() {
 			window._usersFilterTimer = setTimeout(function() { loadUsers(true); }, 300);
 		}
 		function qChip(label, on) {
-			return '<span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-black border whitespace-nowrap ' + (on ? 'bg-green-50 text-green-700 border-green-200 dark:bg-green-950/30 dark:text-green-400 dark:border-green-800' : 'bg-zinc-100 text-zinc-500 border-zinc-200 dark:bg-zinc-900/30 dark:text-zinc-400 dark:border-zinc-800') + '">' + label + '</span>';
+			return '<span class="bw-chip' + (on ? ' bw-chip-on' : '') + '">' + label + '</span>';
 		}
 		function renderFilteredUsers(users, serverTime) {
 			// Tab separation: periodic local refresh must never unhide the
@@ -14016,11 +14127,11 @@ async function executeRocketCreate() {
 						const effectiveDirectIata = activePanelIso !== undefined ? activePanelIso : (user.user_proxy_iata || '');
 						if (effectiveDirectIata) {
 							const iata = effectiveDirectIata.toUpperCase();
-							const flag = typeof getFlagEmoji === 'function' ? getFlagEmoji(iata) : '<span class="blue-worker-flag-globe">🌐</span>';
+							const flag = typeof getFlagEmoji === 'function' ? getFlagEmoji(iata) : '<span class="bw-mini-chip">مستقیم</span>';
 							const directTitle = iata === 'SMART' ? 'مستقیم (هوشمند/خودکار)' : ('مستقیم (پنل): ' + iata);
 							allFlagsHtml.push('<span title="' + directTitle + '" class="leading-none flex items-center justify-center">' + flag + '</span>');
 						} else {
-							allFlagsHtml.push('<span title="مستقیم (هوشمند/دیفالت)" class="leading-none flex items-center justify-center"><span class="blue-worker-flag-globe">🌐</span></span>');
+							allFlagsHtml.push('<span title="مستقیم (هوشمند/دیفالت)" class="leading-none flex items-center justify-center"><span class="bw-mini-chip">مستقیم</span></span>');
 						}
 					}
 					if (proxyList.length > 0 && proxyList[0]) {
@@ -14034,7 +14145,7 @@ async function executeRocketCreate() {
 								if (cachedFlag && typeof cachedFlag === 'string' && /^[a-zA-Z]{2}$/.test(cachedFlag) && typeof getFlagEmoji === 'function') {
 									allFlagsHtml.push('<span title="پروکسی اختصاصی" class="leading-none flex items-center justify-center">' + getFlagEmoji(cachedFlag) + '</span>');
 								} else {
-									allFlagsHtml.push('<span data-proxy="' + targetProxy + '" title="پروکسی نامشخص" class="async-proxy-flag leading-none flex items-center justify-center">⏳</span>');
+									allFlagsHtml.push('<span data-proxy="' + targetProxy + '" title="پروکسی نامشخص" class="async-proxy-flag bw-mini-chip">…</span>');
 								}
 							}
 						});
@@ -14078,8 +14189,8 @@ async function executeRocketCreate() {
 					}
 					let locBadge = '';
 					const xuiBadge = (user.xui_links && user.xui_links.some(function(l) { return l.managed; }))
-						? '<span class="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-black text-white dark:bg-white dark:text-black whitespace-nowrap">همگام با ثنایی</span>'
-						: (user.xui_links && user.xui_links.length ? '<span class="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 whitespace-nowrap">وصل به ثنایی</span>' : '');
+						? '<span class="bw-badge bw-badge-dark">همگام با ثنایی</span>'
+						: (user.xui_links && user.xui_links.length ? '<span class="bw-badge bw-badge-neutral">وصل به ثنایی</span>' : '');
 					if (allFlagsHtml.length > 0) {
 						locBadge = '<div class="flex flex-col gap-0.5 justify-center items-center mt-1 w-max mx-auto drop-shadow-sm" dir="ltr">' + rowsHtml + '</div>';
 					}
@@ -14120,7 +14231,7 @@ async function executeRocketCreate() {
 					else if (totalConfigs > 80) configColorClass = 'bg-zinc-100 text-zinc-700 dark:bg-zinc-900/30 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800';
 					else if (totalConfigs > 55) configColorClass = 'bg-zinc-100 text-zinc-700 dark:bg-zinc-900/30 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800';
 					else if (totalConfigs > 20) configColorClass = 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border border-green-200 dark:border-green-800';
-					let configsCountHtml = '<span class="inline-flex items-center justify-center min-w-[28px] px-2 h-6 text-xs font-black rounded-md shadow-sm ' + configColorClass + '" dir="ltr">' + totalConfigs + '</span>';
+					let configsCountHtml = '<span class="bw-count" dir="ltr">' + totalConfigs + '</span>';
 					
 					const qEnc = encodeURIComponent(user.username);
 					const qFragOn = !!(user.frag_len && user.frag_int);
@@ -14130,10 +14241,10 @@ async function executeRocketCreate() {
 						+ '</div>';
 					const qSyncLink = (user.xui_links && user.xui_links.length) ? user.xui_links[0] : null;
 					const qLastSync = user.xui_last_sync ? '<p class="text-[10px] font-bold text-gray-500 dark:text-zinc-400 text-center">آخرین همگام‌سازی: ' + ssEsc(new Date(user.xui_last_sync.finished_at || user.xui_last_sync.started_at).toLocaleString('fa-IR')) + ' · ' + ssEsc(user.xui_last_sync.status === 'done' ? 'کامل شد' : user.xui_last_sync.status === 'error' ? 'خطا' : user.xui_last_sync.status === 'stopped' ? 'متوقف شد' : user.xui_last_sync.status) + '</p>' : '';
-					const qSyncButton = qSyncLink ? '<button type="button" data-user="' + qEnc + '" data-email="' + encodeURIComponent(qSyncLink.client_email || '') + '" onclick="openSingleSync(this.dataset.email, this.dataset.user)" class="w-full min-h-[40px] md:min-h-[28px] px-3 py-1.5 flex items-center justify-center gap-1.5 bg-transparent border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-xl md:rounded-lg text-[11px] md:text-[10px] font-black shadow-sm transition whitespace-nowrap"><svg class="w-4 h-4 md:w-3.5 md:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>همگام‌سازی</button>' + qLastSync : '';
-					const qQuickButton = '<button type="button" data-user="' + qEnc + '" onclick="openQuickSettings(this.dataset.user)" class="w-full min-h-[40px] md:min-h-[28px] px-3 py-1.5 flex items-center justify-center gap-1.5 bg-black text-white dark:bg-white dark:text-black hover:opacity-85 rounded-xl md:rounded-lg text-[11px] md:text-[10px] font-black shadow-sm transition whitespace-nowrap"><svg class="w-4 h-4 md:w-3.5 md:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>تنظیمات سریع</button>';
-					return '<tr class="group transition-all drop-shadow-sm bg-white dark:bg-amoled-card md:bg-white/40 md:dark:bg-amoled-card/40 block md:table-row mb-4 md:mb-0 border border-gray-200 dark:border-amoled-border md:border-none rounded-xl md:rounded-none overflow-visible md:overflow-hidden relative shadow-sm md:shadow-none" data-username="' + user.username + '">' +
-								'<td class="block md:hidden p-4">' +
+					const qSyncButton = qSyncLink ? '<button type="button" data-user="' + qEnc + '" data-email="' + encodeURIComponent(qSyncLink.client_email || '') + '" onclick="openSingleSync(this.dataset.email, this.dataset.user)" class=\"bw-card-btn bw-card-btn-ghost\"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>همگام‌سازی</button>' + qLastSync : '';
+					const qQuickButton = '<button type="button" data-user="' + qEnc + '" onclick="openQuickSettings(this.dataset.user)" class=\"bw-card-btn bw-card-btn-primary\"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>تنظیمات سریع</button>';
+					return '<tr class="bw-user-card group" data-username="' + user.username + '">' +
+								'<td class="bw-card-main block md:hidden">' +
 									'<div class="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-amoled-border mb-3">' +
 										'<div class="flex items-center gap-2.5 flex-1 min-w-0 pl-2">' +
 											'<input type="checkbox" name="select-user" value="' + encodeURIComponent(user.username) + '" onchange="onUserSelectChange(this)" ' + isChecked + ' class="w-4 h-4 rounded border-2 border-gray-300 dark:border-zinc-700 text-green-600 bg-white dark:bg-zinc-900 checked:bg-green-600 checked:border-green-600 focus:ring-green-500/50 focus:ring-offset-0 transition-all cursor-pointer flex-shrink-0" style="filter: none !important; accent-color: #16a34a !important;">' +
@@ -14142,11 +14253,11 @@ async function executeRocketCreate() {
 											'<div class="scale-90 origin-right flex-shrink-0">' + locBadge + xuiBadge + '</div>' +
 										'</div>' +
 										'<div class="flex items-center flex-shrink-0">' +
-											'<div class="grid grid-cols-2 gap-1.5">' +
-												'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copyConfig(this.dataset.user)" title="کپی کـانفـیگ" class="w-[28px] h-[28px] p-0 flex items-center justify-center bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-300 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-900/60 text-zinc-600 dark:text-zinc-400 rounded-lg transition shadow-sm"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg></button>' +
-												'<button data-user="' + encodeURIComponent(user.username) + '" onclick="editUser(this.dataset.user)" title="ویرایش" class="w-[28px] h-[28px] p-0 flex items-center justify-center bg-green-50 dark:bg-green-950/40 border border-green-300 dark:border-green-800 hover:bg-green-100 dark:hover:bg-green-900/60 text-green-600 dark:text-green-400 rounded-lg transition shadow-sm"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>' +
-												'<button data-user="' + encodeURIComponent(user.username) + '" onclick="deleteUser(this.dataset.user)" title="حذف" class="w-[28px] h-[28px] p-0 flex items-center justify-center bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 hover:bg-red-100 dark:hover:bg-red-900/60 text-red-600 dark:text-red-400 rounded-lg transition shadow-sm"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>' +
-												'<button data-user="' + encodeURIComponent(user.username) + '" onclick="toggleUserStatus(this.dataset.user)" title="' + statusBtnTitle + '" class="w-[28px] h-[28px] p-0 flex items-center justify-center border ' + statusBtnClass + ' rounded-lg transition shadow-sm">' + statusBtnIcon.replace('w-3.5 h-3.5', 'w-4 h-4') + '</button>' +
+											'<div class="grid grid-cols-2 gap-2">' +
+												'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copyConfig(this.dataset.user)" title="کپی کانفیگ" class=\"bw-icon-action"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg></button>' +
+												'<button data-user="' + encodeURIComponent(user.username) + '" onclick="editUser(this.dataset.user)" title="ویرایش" class=\"bw-icon-action"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>' +
+												'<button data-user="' + encodeURIComponent(user.username) + '" onclick="deleteUser(this.dataset.user)" title="حذف" class=\"bw-icon-action bw-danger"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>' +
+												'<button data-user="' + encodeURIComponent(user.username) + '" onclick="toggleUserStatus(this.dataset.user)" title="' + statusBtnTitle + '" class=\"bw-icon-action">' + statusBtnIcon.replace('w-3.5 h-3.5', 'w-4 h-4') + '</button>' +
 											'</div>' +
 										'</div>' +
 									'</div>' +
@@ -14161,9 +14272,9 @@ async function executeRocketCreate() {
 											'<div class="flex items-center gap-1 flex-1 min-w-0">' +
 												'<span class="text-[10px] font-bold text-gray-500 dark:text-zinc-400">پروتکل:</span>' +
 												'<div class="flex items-center gap-1 flex-wrap">' +
-													(enableVless ? '<span class="inline-flex items-center justify-center px-1.5 py-0.5 text-[9px] font-semibold rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400">VLESS</span>' : '') +
-													(enableTrojan ? '<span class="inline-flex items-center justify-center px-1.5 py-0.5 text-[9px] font-semibold rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400">Trojan</span>' : '') +
-													(enableSS ? '<span class="inline-flex items-center justify-center px-1.5 py-0.5 text-[9px] font-semibold rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400">SS</span>' : '') +
+													(enableVless ? '<span class="bw-mini-chip">VLESS</span>' : '') +
+													(enableTrojan ? '<span class="bw-mini-chip">Trojan</span>' : '') +
+													(enableSS ? '<span class="bw-mini-chip">SS</span>' : '') +
 												'</div>' +
 											'</div>' +
 											'<div class="w-px h-5 bg-gray-300 dark:bg-black mx-2 rounded-full"></div>' +
@@ -14193,7 +14304,7 @@ async function executeRocketCreate() {
 															var colorClass = isTls ? 'bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800' : 
 																			 isNonTls ? 'bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800' : 
 																			 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800';
-															return '<span class="inline-flex items-center justify-center px-1.5 py-0.5 text-[9px] font-semibold rounded-md border ' + colorClass + '">' + p + '</span>';
+															return '<span class="bw-mini-chip">' + p + '</span>';
 														}).join("") + '</div>';
 													}
 													return rowsHtml;
@@ -14202,81 +14313,81 @@ async function executeRocketCreate() {
 										'</div>' +
 									'</div>' +
 									'<div class="mt-3 space-y-2">' + qChips + qQuickButton + qSyncButton + '</div>' +
-									'<div class="flex flex-col gap-1.5 w-full mt-3">' +
-										'<div class="flex flex-row gap-1.5 w-full h-[32px]">' +
-											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="openStatusLink(this.dataset.user)" class="flex-1 h-[32px] p-0 flex items-center justify-center gap-1.5 bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-500 hover:bg-green-100 dark:hover:bg-green-900/50 rounded-lg text-[11px] font-bold transition border border-green-200 dark:border-green-800 whitespace-nowrap shadow-sm">' +
+									'<div class="flex flex-col gap-2 w-full mt-3">' +
+										'<div class="flex flex-row gap-2 w-full">' +
+											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="openStatusLink(this.dataset.user)" class="bw-sub-btn">' +
 												'<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg> صفحه وضعیت' +
 											'</button>' +
-											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copyYamlSubLink(this.dataset.user)" class="flex-1 h-[32px] p-0 flex items-center justify-center gap-1.5 bg-zinc-50 dark:bg-zinc-900/30 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 rounded-lg text-[11px] font-bold transition border border-zinc-200 dark:border-zinc-800 whitespace-nowrap shadow-sm">' +
+											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copyYamlSubLink(this.dataset.user)" class="bw-sub-btn">' +
 												'<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7"></path></svg> ساب YAML' +
 											'</button>' +
 										'</div>' +
-										'<div class="flex flex-row gap-1.5 w-full h-[32px]">' +
-											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copySubLink(this.dataset.user)" class="flex-1 h-[32px] p-0 flex items-center justify-center gap-1.5 bg-zinc-50 dark:bg-zinc-900/30 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 rounded-lg text-[11px] font-bold transition border border-zinc-200 dark:border-zinc-800 whitespace-nowrap shadow-sm">' +
+										'<div class="flex flex-row gap-2 w-full">' +
+											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copySubLink(this.dataset.user)" class="bw-sub-btn">' +
 												'<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg> ساب متنی' +
 											'</button>' +
-											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="showSubQr(this.dataset.user)" title="QR ساب متنی" class="w-[32px] h-[32px] flex-shrink-0 p-0 flex items-center justify-center bg-zinc-50 dark:bg-zinc-900/30 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 rounded-lg transition border border-zinc-200 dark:border-zinc-800 shadow-sm">' +
+											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="showSubQr(this.dataset.user)" title="QR ساب متنی" class="bw-sub-btn bw-qr-btn">' +
 												'<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm14 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 19h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path></svg>' +
 											'</button>' +
 										'</div>' +
 									'</div>' +
 								'</td>' +
-								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1 rounded-r-xl border-y border-r border-gray-200 dark:border-amoled-border text-center select-none">' +
+								'<td class="bw-cell hidden md:table-cell">' +
 									'<div class="flex items-center justify-center gap-1.5">' +
 										'<input type="checkbox" name="select-user" value="' + encodeURIComponent(user.username) + '" onchange="onUserSelectChange(this)" ' + isChecked + ' class="w-3.5 h-3.5 rounded border-2 border-gray-300 dark:border-zinc-700 text-green-600 bg-white dark:bg-zinc-900 checked:bg-green-600 checked:border-green-600 focus:ring-green-500/50 focus:ring-offset-0 transition-all duration-200 cursor-pointer hover:scale-105 active:scale-95" style="filter: none !important; accent-color: #16a34a !important;">' +
 										'<span class="drag-handle text-gray-400 hover:text-gray-600 dark:hover:text-zinc-200 cursor-grab active:cursor-grabbing font-bold text-lg select-none px-0.5" title="جابجایی">☰</span>' +
 									'</div>' +
 								'</td>' +
-								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1.5 border-y border-gray-200 dark:border-amoled-border text-center">' +
+								'<td class="bw-cell hidden md:table-cell">' +
 									'<div class="flex flex-col items-center justify-center gap-1.5 w-full max-w-[120px] mx-auto select-none">' +
 										'<div class="flex flex-row items-center justify-center gap-1">' +
-											(!isEffectivelyActive ? '<span class="px-1 py-0 h-3.5 inline-flex items-center justify-center leading-none text-[9px] font-medium bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400 rounded">غیرفعال</span>' : '<span class="px-1 py-0 h-3.5 inline-flex items-center justify-center leading-none text-[9px] font-medium bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 rounded">فعال</span>') +
-											(user.is_online === 1 ? '<span class="px-1 py-0 h-3.5 inline-flex items-center justify-center leading-none text-[9px] font-medium bg-green-600 text-white rounded animate-pulse" dir="rtl">' + user.online_count + '</span>' : '<span class="px-1 py-0 h-3.5 inline-flex items-center justify-center leading-none text-[9px] font-medium bg-gray-200 text-gray-600 dark:bg-zinc-800 dark:text-zinc-400 rounded">آفلاین</span>') +
+											(!isEffectivelyActive ? '<span class="bw-badge bw-badge-bad">غیرفعال</span>' : '<span class="bw-badge bw-badge-ok">فعال</span>') +
+											(user.is_online === 1 ? '<span class="bw-badge bw-badge-ok" dir="rtl">' + user.online_count + '</span>' : '<span class="bw-badge bw-badge-neutral">آفلاین</span>') +
 										'</div>' +
 										'<span class="font-bold text-gray-900 dark:text-zinc-100 text-xs truncate max-w-full pt-0.5 leading-normal">' + user.username + '</span>' +
 										locBadge +
 										qChips +
 									'</div>' +
 								'</td>' +
-								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1.5 border-y border-gray-200 dark:border-amoled-border text-center">' +
-									'<div class="grid grid-cols-2 gap-1 w-max mx-auto">' +
-										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copyConfig(this.dataset.user)" title="کپی کـانفـیگ" class="w-[24px] h-[24px] p-0 flex items-center justify-center bg-zinc-50  dark:bg-zinc-950/40  border border-zinc-300 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-900/60 text-zinc-600 dark:text-zinc-400 rounded-md transition shadow-sm"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg></button>' +
-										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="editUser(this.dataset.user)" title="ویرایش" class="w-[24px] h-[24px] p-0 flex items-center justify-center bg-green-50 dark:bg-green-950/40 border border-green-300 dark:border-green-800 hover:bg-green-100 dark:hover:bg-green-900/60 text-green-600 dark:text-green-400 rounded-md transition shadow-sm"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>' +
-										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="deleteUser(this.dataset.user)" title="حذف" class="w-[24px] h-[24px] p-0 flex items-center justify-center bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 hover:bg-red-100 dark:hover:bg-red-900/60 text-red-600 dark:text-red-400 rounded-md transition shadow-sm"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>' +
-										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="toggleUserStatus(this.dataset.user)" title="' + statusBtnTitle + '" class="w-[24px] h-[24px] p-0 flex items-center justify-center border ' + statusBtnClass + ' rounded-md transition shadow-sm">' + statusBtnIcon + '</button>' +
+								'<td class="bw-cell hidden md:table-cell">' +
+									'<div class="grid grid-cols-2 gap-1.5 w-max mx-auto">' +
+										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copyConfig(this.dataset.user)" title="کپی کانفیگ" class=\"bw-icon-action"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg></button>' +
+										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="editUser(this.dataset.user)" title="ویرایش" class=\"bw-icon-action"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>' +
+										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="deleteUser(this.dataset.user)" title="حذف" class=\"bw-icon-action bw-danger"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>' +
+										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="toggleUserStatus(this.dataset.user)" title="' + statusBtnTitle + '" class=\"bw-icon-action">' + statusBtnIcon + '</button>' +
 									'</div>' +
 								'</td>' +
-								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1 border-y border-gray-200 dark:border-amoled-border text-xs text-center">' +
+								'<td class="bw-cell hidden md:table-cell">' +
 									'<div class="grid grid-flow-row gap-1 w-max mx-auto items-center">' +
-										(enableVless ? '<span class="inline-flex items-center justify-center px-1.5 h-[18px] text-[10px] font-semibold rounded-md border border-zinc-200 dark:border-zinc-800 shadow-sm bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400">VLESS</span>' : '') +
-										(enableTrojan ? '<span class="inline-flex items-center justify-center px-1.5 h-[18px] text-[10px] font-semibold rounded-md border border-zinc-200 dark:border-zinc-800 shadow-sm bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400">Trojan</span>' : '') +
-										(enableSS ? '<span class="inline-flex items-center justify-center px-1.5 h-[18px] text-[10px] font-semibold rounded-md border border-zinc-200 dark:border-zinc-800 shadow-sm bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400">SS</span>' : '') +
+										(enableVless ? '<span class="bw-mini-chip">VLESS</span>' : '') +
+										(enableTrojan ? '<span class="bw-mini-chip">Trojan</span>' : '') +
+										(enableSS ? '<span class="bw-mini-chip">SS</span>' : '') +
 									'</div>' +
 								'</td>' +
-								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1.5 border-y border-gray-200 dark:border-amoled-border">' +
-									'<div class="flex flex-col gap-1 w-[115px] mx-auto">' +
-										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="openStatusLink(this.dataset.user)" class="w-full h-[20px] p-0 flex items-center justify-center gap-1 bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-500 hover:bg-green-100 dark:hover:bg-green-900/50 rounded-md text-[9px] font-bold transition border border-green-200 dark:border-green-800 whitespace-nowrap shadow-sm">' +
+								'<td class="bw-cell hidden md:table-cell">' +
+									'<div class="flex flex-col gap-1.5 w-[150px] mx-auto">' +
+										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="openStatusLink(this.dataset.user)" class="bw-sub-btn">' +
 											'<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>' +
 											'صفحه وضعیت' +
 										'</button>' +
-										'<div class="flex flex-row gap-1 w-full h-[20px]">' +
-											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copySubLink(this.dataset.user)" class="flex-1 h-[20px] p-0 flex items-center justify-center gap-1 bg-zinc-50 dark:bg-zinc-900/30 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 rounded-md text-[9px] font-bold transition border border-zinc-200 dark:border-zinc-800 whitespace-nowrap shadow-sm">' +
+										'<div class="flex flex-row gap-1.5 w-full">' +
+											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copySubLink(this.dataset.user)" class="bw-sub-btn">' +
 												'<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg>' +
 												'ساب متنی' +
 											'</button>' +
-											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="showSubQr(this.dataset.user)" title="QR ساب متنی" class="w-[20px] h-[20px] flex-shrink-0 p-0 flex items-center justify-center bg-zinc-50 dark:bg-zinc-900/30 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 rounded-md transition border border-zinc-200 dark:border-zinc-800 shadow-sm">' +
+											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="showSubQr(this.dataset.user)" title="QR ساب متنی" class="bw-sub-btn bw-qr-btn">' +
 												'<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm14 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 19h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path></svg>' +
 											'</button>' +
 										'</div>' +
-										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copyYamlSubLink(this.dataset.user)" class="w-full h-[20px] p-0 flex items-center justify-center gap-1 bg-zinc-50 dark:bg-zinc-900/30 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900/50 rounded-md text-[9px] font-bold transition border border-zinc-200 dark:border-zinc-800 whitespace-nowrap shadow-sm">' +
+										'<button data-user="' + encodeURIComponent(user.username) + '" onclick="copyYamlSubLink(this.dataset.user)" class="bw-sub-btn">' +
 											'<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7"></path></svg>' +
 											'ساب YAML' +
 										'</button>' +
 										qQuickButton + qSyncButton +
 									'</div>' +
 								'</td>' +
-								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1 border-y border-gray-200 dark:border-amoled-border text-center">' + configsCountHtml + '</td>' +
-								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1 border-y border-gray-200 dark:border-amoled-border text-xs">' +
+								'<td class="bw-cell hidden md:table-cell">' + configsCountHtml + '</td>' +
+								'<td class="bw-cell hidden md:table-cell">' +
 									(function() {
 										var pts = String(user.port || "").split(",").map(function(p){ return p.trim(); }).filter(function(p){ return p !== ""; });
 										if (pts.length === 0) return "";
@@ -14288,15 +14399,15 @@ async function executeRocketCreate() {
 												var colorClass = isTls ? 'bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800' : 
 																 isNonTls ? 'bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800' : 
 																 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800';
-												return '<span class="inline-flex items-center justify-center px-1.5 h-[18px] text-[10px] font-semibold rounded-md border shadow-sm ' + colorClass + '">' + p + '</span>';
+												return '<span class="bw-mini-chip">' + p + '</span>';
 											}).join("") +
 										'</div>';
 									})() +
 								'</td>' +
-								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1.5 border-y border-gray-200 dark:border-amoled-border">' + volumeHtml + '</td>' +
-								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1.5 border-y border-gray-200 dark:border-amoled-border">' + reqHtml + '</td>' +
-								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1.5 border-y border-gray-200 dark:border-amoled-border">' + expiryHtml + '</td>' +
-								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1.5 rounded-l-xl border-y border-l border-gray-200 dark:border-amoled-border">' + onlineHtml + '</td>' +
+								'<td class="bw-cell hidden md:table-cell">' + volumeHtml + '</td>' +
+								'<td class="bw-cell hidden md:table-cell">' + reqHtml + '</td>' +
+								'<td class="bw-cell hidden md:table-cell">' + expiryHtml + '</td>' +
+								'<td class="bw-cell hidden md:table-cell">' + onlineHtml + '</td>' +
 								'</tr>';
 				}).join('');
 				updateBulkActionsBar();
@@ -16137,8 +16248,8 @@ window.fillPatternihaValues = function() {
 			try { localStorage.setItem('blue_worker_users_source_tab', isXui ? 'xui' : 'local'); } catch (e) {}
 			const localBtn = document.getElementById('tab-btn-local-users');
 			const xuiBtn = document.getElementById('tab-btn-xui-users');
-			const activeCls = 'flex-1 py-2 px-3 rounded-md text-xs sm:text-sm font-black transition bg-black text-white dark:bg-white dark:text-black cursor-pointer';
-			const idleCls = 'flex-1 py-2 px-3 rounded-md text-xs sm:text-sm font-black transition bg-transparent text-gray-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 cursor-pointer';
+			const activeCls = 'bw-tab-btn bw-tab-active';
+			const idleCls = 'bw-tab-btn bw-tab-idle';
 			if (localBtn) localBtn.className = isXui ? idleCls : activeCls;
 			if (xuiBtn) xuiBtn.className = isXui ? activeCls : idleCls;
 			const localEls = ['local-users-controls', 'local-users-header', 'users-table-container', 'empty-state', 'loading-state', 'users-pagination'];
@@ -16215,27 +16326,27 @@ window.fillPatternihaValues = function() {
 				}
 			}
 			list = list.slice(((window.xuiUsersPage || 1) - 1) * (window.xuiUsersPageSize || 10), (window.xuiUsersPage || 1) * (window.xuiUsersPageSize || 10));
-			if (!list.length) { grid.innerHTML = '<p class="text-sm font-bold text-gray-400 text-center py-8 md:col-span-2 xl:col-span-3">کلاینتی پیدا نشد.</p>'; return; }
+			if (!list.length) { grid.innerHTML = '<div class="bw-empty" style="grid-column:1/-1">کلاینتی پیدا نشد.</div>'; return; }
 			grid.innerHTML = list.map(function(x) {
 				const c = x.c;
 				const used = (Number(c.up) || 0) + (Number(c.down) || 0);
 				const pct = c.total > 0 ? Math.min(100, Math.round(used / c.total * 100)) : 0;
 				const expired = xuiIsExpired(c);
 				const stateBadge = !c.enable
-					? '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400 border border-red-300 dark:border-red-700">غیرفعال</span>'
+					? '<span class=\"bw-badge bw-badge-bad\">غیرفعال</span>'
 					: expired
-						? '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400 border border-red-300 dark:border-red-700">منقضی</span>'
-						: '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-400 border border-green-300 dark:border-green-700">فعال</span>';
+						? '<span class=\"bw-badge bw-badge-bad\">منقضی</span>'
+						: '<span class="bw-badge bw-badge-ok">فعال</span>';
 				const inbounds = (c.inbounds || []).map(function(i) { return (i.remark || i.protocol || '') + (i.protocol ? ' (' + i.protocol + ')' : ''); }).join('، ');
-				const linked = c.linkedUsername ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-black text-white dark:bg-white dark:text-black">' + (c.managed ? 'همگام با ثنایی: ' : 'وصل به: ') + xuiEsc(c.linkedUsername) + '</span>' : '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">بدون کاربر لوکال</span>';
-				return '<div class="bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-3 shadow-sm hover:shadow-md hover:border-zinc-400 dark:hover:border-zinc-500/50 transition cursor-pointer" onclick="openXuiClientEdit(' + x.i + ')">'
-					+ '<div class="flex items-center justify-between gap-2 mb-2"><span dir="ltr" class="font-black text-sm text-gray-900 dark:text-zinc-100 truncate">' + xuiEsc(c.email) + '</span>' + stateBadge + '</div>'
-					+ '<div class="text-[11px] text-gray-500 dark:text-zinc-400 mb-2">' + xuiEsc(inbounds || 'بدون اینباند') + '</div>'
+				const linked = c.linkedUsername ? '<span class="bw-badge bw-badge-dark">' + (c.managed ? 'همگام با ثنایی: ' : 'وصل به: ') + xuiEsc(c.linkedUsername) + '</span>' : '<span class="bw-badge bw-badge-neutral">بدون کاربر لوکال</span>';
+				return '<div class="bw-xui-card" onclick="openXuiClientEdit(' + x.i + ')">'
+					+ '<div class="flex items-center justify-between gap-2 mb-2"><span dir="ltr" class="bw-xui-name">' + xuiEsc(c.email) + '</span>' + stateBadge + '</div>'
+					+ '<div class="bw-xui-meta mb-2">' + xuiEsc(inbounds || 'بدون اینباند') + '</div>'
 					+ '<div class="flex items-center justify-between text-[11px] font-bold text-gray-600 dark:text-zinc-300 mb-1"><span>مصرف: ' + xuiFmtBytes(used) + (c.total > 0 ? ' از ' + xuiFmtBytes(c.total) : ' (نامحدود)') + '</span><span dir="ltr">↑ ' + xuiFmtBytes(c.up) + ' ↓ ' + xuiFmtBytes(c.down) + '</span></div>'
-					+ (c.total > 0 ? '<div class="w-full bg-gray-200 dark:bg-zinc-800 rounded-full h-1.5 mb-2"><div class="bg-black dark:bg-white h-1.5 rounded-full" style="width:' + pct + '%"></div></div>' : '')
+					+ (c.total > 0 ? '<div class="bw-usage-track mb-2"><div class="bw-usage-fill" style="width:' + pct + '%"></div></div>' : '')
 					+ '<div class="flex items-center justify-between gap-2"><span class="text-[11px] text-gray-500 dark:text-zinc-400">انقضا: ' + xuiEsc(xuiExpiryText(c)) + '</span>' + linked + '</div>'
 					+ (c.lastSync ? '<p class="text-[10px] font-bold text-gray-500 dark:text-zinc-400 mt-2">آخرین همگام‌سازی: ' + ssEsc(new Date(c.lastSync.finished_at || c.lastSync.started_at).toLocaleString('fa-IR')) + ' · ' + ssEsc(c.lastSync.status === 'done' ? 'کامل شد' : c.lastSync.status === 'error' ? 'خطا' : c.lastSync.status === 'stopped' ? 'متوقف شد' : c.lastSync.status) + '</p>' : '')
-					+ '<button type="button" data-email="' + encodeURIComponent(c.email) + '" data-user="' + encodeURIComponent(c.linkedUsername || '') + '" onclick="event.stopPropagation(); openSingleSync(this.dataset.email, this.dataset.user)" class="w-full min-h-[40px] mt-3 px-3 py-2 flex items-center justify-center gap-1.5 bg-black text-white dark:bg-white dark:text-black hover:opacity-85 rounded-xl text-[11px] font-black shadow-sm transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>همگام‌سازی</button>'
+					+ '<button type="button" data-email="' + encodeURIComponent(c.email) + '" data-user="' + encodeURIComponent(c.linkedUsername || '') + '" onclick="event.stopPropagation(); openSingleSync(this.dataset.email, this.dataset.user)" class="bw-card-btn bw-card-btn-primary" style="margin-top:.75rem"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>همگام‌سازی</button>'
 					+ '</div>';
 			}).join('');
 		}
@@ -16655,8 +16766,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.13.0';
+		const CURRENT_VERSION = '1.14.0';
 		const CHANGELOG = {
+			'1.14.0': 'بازطراحی لیست کاربران لوکال و ثنایی هم‌سبک هدر جدید: کارت‌های شیشه‌ای سیاه‌وسفید دو سطحی، تب و جستجو و صفحه‌بندی یکدست و دکمه‌های لمسی بزرگ',
 			'1.13.0': 'بازطراحی کامل نوار بالای پنل: هدر شیشه‌ای سیاه‌وسفید هم‌سبک صفحه ورود با لوگوی جدید، چیپ‌های آمار فشرده با نوار پیشرفت، کپسول وضعیت ثنایی و دکمه‌های یکدست با اندازه لمسی مناسب',
 			'1.12.2': 'رفع گیر کردن اکسترنال ساب ثنایی: خواندن فقط از clients/get طبق payload رسمی، صف ماندگار با بودجه subrequest و حداکثر چند کلاینت در هر اجرا، حذف rev اجباری و توقف چرخه تلاش با backoff واقعی',
 			'1.12.1': 'لینک ساب شبیه ثنایی: /sub با بدنه base64 استاندارد و /clash برای YAML، هدرهای درست حجم و انقضا، لود سریع بدون گیر کردن روی کندی ثنایی و حفظ لینک قدیمی /feed',
