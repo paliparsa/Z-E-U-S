@@ -259,3 +259,15 @@ Controls populate from the full user record and save immediately via
 the existing quick endpoint; the modal stays open with updated state
 and the card chips refresh. All v1.8.0 accounting/propagation and
 Sanaei read-only behavior is unchanged.
+
+1.8.2 load fixes: defined the missing qChip helper that broke local
+user-list rendering; silent 5s refresh no longer aborts an in-flight
+loadUsers; /api/users no longer blocks on traffic flush or Cloudflare
+usage stats (background flush, 3s usage timeout, 60s cache, 2.5s race);
+user fields normalized before render and load failures show a retry
+button + toast. Sanaei GETs use a 25s timeout with one retry on
+abort/network errors, clients+inbounds load in parallel, timeouts no
+longer fall through to the legacy list call, stale client cache is
+served on failure, and errors are friendly Persian instead of raw
+"operation aborted". Version badges are single-sourced from
+BLUE_WORKER_VERSION. Sanaei read-only rules unchanged.

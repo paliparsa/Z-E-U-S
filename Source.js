@@ -1,4 +1,5 @@
 import { connect } from "cloudflare:sockets";
+const BLUE_WORKER_VERSION = "1.8.2";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -3115,7 +3116,7 @@ const Router = {
 				}
 			} else {
 				if (request.method === "GET") {
-					try { await flushExpiredTraffic(env); } catch (e) { }
+					try { const _flush = flushExpiredTraffic(env).catch(() => {}); if (ctx && ctx.waitUntil) ctx.waitUntil(_flush); } catch (e) { }
 					try {
 						// NOTE: no reconcile/sync in the request path (v1.5.3) —
 						// the 1-minute cron + manual button own reconciliation,
@@ -3184,7 +3185,7 @@ const Router = {
 						} catch (_) {}
 						let cfReqs = { today: 0, total: 0, d1Reads: 0, d1Writes: 0 };
 						try {
-							const liveCf = await getCfUsage(env);
+							const liveCf = await Promise.race([getCfUsage(env), new Promise((res) => setTimeout(() => res(CF_USAGE_CACHE || { today: 0, total: 0, d1Reads: 0, d1Writes: 0 }), 2500))]);
 							const todayStr = new Date().toISOString().split("T")[0];
 							const dateRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'req_last_date'").first();
 							const totalRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'req_total'").first();
@@ -3466,7 +3467,13 @@ const XuiService = {
         };
     },
     isConfigured(cfg) { return !!(cfg && cfg.base && (cfg.token || cfg.username)); },
-    async fetchTimeout(url, opts, ms = 8000) {
+    friendlyError(e) {
+        const m = String((e && e.message) || e || "");
+        if (/abort|timed? ?out|operation aborted/i.test(m)) return "پنل ثنایی دیر پاسخ داد و اتصال قطع شد؛ چند لحظه دیگر دوباره تلاش کنید.";
+        if (/fetch failed|network|ECONN|ENOTFOUND|socket/i.test(m)) return "ارتباط با پنل ثنایی برقرار نشد؛ آدرس پنل و وضعیت سرور ثنایی را بررسی کنید.";
+        return m.slice(0, 300);
+    },
+    async fetchTimeout(url, opts, ms = 15000) {
         const ctrl = new AbortController();
         const t = setTimeout(() => ctrl.abort(), ms);
         try { return await fetch(url, { ...opts, signal: ctrl.signal, redirect: "manual" }); }
@@ -3515,9 +3522,16 @@ const XuiService = {
             return this.fetchTimeout(cfg.base + "/panel/api" + path, {
                 method: opts.method || "GET", headers,
                 body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
-            }, opts.timeout || 8000);
+            }, opts.timeout || (String(opts.method || "GET").toUpperCase() === "GET" ? 25000 : 15000));
         };
-        let r = await doFetch();
+        const method = String(opts.method || "GET").toUpperCase();
+        let r;
+        for (let attempt = 0; ; attempt++) {
+            try { r = await doFetch(); break; }
+            catch (e) {
+                if (method !== "GET" || attempt >= 1 || !/abort|timed? ?out|fetch failed|network|socket/i.test(String((e && e.message) || e))) throw new Error(this.friendlyError(e));
+            }
+        }
         if ((r.status === 401 || r.status === 403) && !cfg.token && cfg.username) {
             XUI_CACHE.cookie = null;
             await this.login(cfg);
@@ -3562,18 +3576,25 @@ const XuiService = {
     async listClients(env, force = false, maxAgeMs = 30000) {
         if (!force && XUI_CACHE.clients && Date.now() - XUI_CACHE.clientsAt < maxAgeMs) return XUI_CACHE.clients;
         let clients = null;
+        const inboundsPromise = this.listInbounds(env).catch(() => null);
         try {
             const obj = await this.request(env, "/clients/list");
             if (Array.isArray(obj)) {
-                let inboundMap = null;
-                try { inboundMap = new Map((await this.listInbounds(env)).map((ib) => [Number(ib.id), ib])); } catch (_) {}
+                const inboundList = await inboundsPromise;
+                const inboundMap = inboundList ? new Map(inboundList.map((ib) => [Number(ib.id), ib])) : null;
                 clients = obj.map((it) => this.normalizeClient(it, inboundMap)).filter(Boolean);
                 if (inboundMap) for (const cl of clients) cl._inboundRaw = cl.inboundIds.map((id) => inboundMap.get(id)).filter(Boolean);
             }
-        } catch (_) { clients = null; }
+        } catch (e) {
+            if (!/-> HTTP/.test(String((e && e.message) || e))) {
+                if (XUI_CACHE.clients && XUI_CACHE.clients.length) return XUI_CACHE.clients;
+                throw new Error(this.friendlyError(e));
+            }
+            clients = null;
+        }
         if (!clients) {
             // Legacy panels: derive clients from inbounds/list
-            const inbounds = await this.listInbounds(env);
+            const inbounds = (await inboundsPromise) || await this.listInbounds(env);
             const byEmail = new Map();
             for (const ib of inbounds) {
                 const settings = xuiParseMaybe(ib.settings) || {};
@@ -4833,7 +4854,7 @@ const XuiService = {
             }
             return json({ success: false, error: "مسیر نامعتبر" }, 404);
         } catch (e) {
-            return json({ success: false, error: String((e && e.message) || e).slice(0, 300) }, 400);
+            return json({ success: false, error: this.friendlyError(e) }, 400);
         }
     }
 };
@@ -6439,7 +6460,7 @@ let CF_RESOLVED_ACCOUNT_ID = "";
 async function getCfUsage(env) {
 	const nowTime = Date.now();
 	const todayStr = new Date().toISOString().split("T")[0];
-	if (CF_USAGE_CACHE && (nowTime - CF_USAGE_LAST_FETCH < 15000) && CF_USAGE_CACHE_DATE === todayStr) {
+	if (CF_USAGE_CACHE && (nowTime - CF_USAGE_LAST_FETCH < 60000) && CF_USAGE_CACHE_DATE === todayStr) {
 		return CF_USAGE_CACHE;
 	}
 	let apiToken = env.CF_API_TOKEN || "";
@@ -6461,9 +6482,10 @@ async function getCfUsage(env) {
 	}
 	if (!accountId) {
 		try {
+			const _ac1 = new AbortController(); const _t1 = setTimeout(() => _ac1.abort(), 3000);
 			const accRes = await fetch("https://api.cloudflare.com/client/v4/accounts", {
-				headers: { Authorization: "Bearer " + apiToken }
-			});
+				headers: { Authorization: "Bearer " + apiToken }, signal: _ac1.signal
+			}).finally(() => clearTimeout(_t1));
 			const accData = await accRes.json().catch(() => ({}));
 			if (accData.success && accData.result && accData.result.length > 0) {
 				accountId = accData.result[0].id;
@@ -6494,12 +6516,13 @@ async function getCfUsage(env) {
 		}
 	  }
 	}`;
+		const _ac2 = new AbortController(); const _t2 = setTimeout(() => _ac2.abort(), 3000);
 		const res = await fetch("https://api.cloudflare.com/client/v4/graphql", {
 			method: "POST",
 			headers: { Authorization: "Bearer " + apiToken, "Content-Type": "application/json" },
 			body: JSON.stringify({ query: q }),
-			cache: "no-store"
-		});
+			cache: "no-store", signal: _ac2.signal
+		}).finally(() => clearTimeout(_t2));
 		const j = await res.json();
 		const acc = j?.data?.viewer?.accounts?.[0];
 		const todayReqs = acc?.today?.[0]?.sum?.requests || 0;
@@ -8079,7 +8102,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-8 text-center flex flex-col items-center gap-4 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.8.1</span>
+			<span>v${BLUE_WORKER_VERSION}</span>
 		</div>
 		<div class="p-4 bg-zinc-50 dark:bg-zinc-900/20 text-zinc-500 rounded-full mb-2">
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -8140,7 +8163,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.8.1</span>
+			<span>v${BLUE_WORKER_VERSION}</span>
 		</div>
 		<h2 class="text-xl font-bold mb-2 text-center text-zinc-600 dark:text-zinc-400">تنظیم رمز عبور جدید</h2>
 		<p class="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">این اولین ورود شما به پـنـل مدیریت است. لطفاً رمز عبور خود را تعیین کنید.</p>
@@ -8229,7 +8252,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.8.1</span>
+			<span>v${BLUE_WORKER_VERSION}</span>
 		</div>
 		<div id="login-section">
 			<h2 class="text-xl font-bold mb-6 text-center text-zinc-600 dark:text-zinc-400">ورود به پـنـل مدیریت</h2>
@@ -8555,7 +8578,7 @@ const HTML_TEMPLATES = {
 			<div class="flex flex-row justify-between items-center w-full md:w-auto gap-2">
 				<h1 class="text-lg font-bold flex items-center gap-2 flex-shrink-0" dir="ltr">
 					⚡️ BLUE WORKER
-					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.8.1</span>
+					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v${BLUE_WORKER_VERSION}</span>
 				</h1>
 				<div class="flex items-center gap-2">
 					<div class="flex items-center gap-2 sm:gap-3 bg-gray-100 dark:bg-zinc-800/60 px-3 py-1.5 rounded-full border border-gray-200 dark:border-amoled-border/80 shadow-sm flex-shrink-0" dir="ltr">
@@ -12387,10 +12410,12 @@ async function executeRocketCreate() {
 		window.loadUsersSeq = 0;
 		window.loadUsersAbortController = null;
 		window.loadUsersExplicitInFlight = false;
+		window.loadUsersInFlight = false;
 		async function loadUsers(silent = false) {
 			if (window.isDraggingRow) return; 
-			if (silent && window.loadUsersExplicitInFlight) return;
+			if (silent && (window.loadUsersExplicitInFlight || window.loadUsersInFlight)) return;
 			if (!silent) window.loadUsersExplicitInFlight = true;
+			window.loadUsersInFlight = true;
 			const reqSeq = ++window.loadUsersSeq;
 			if (window.loadUsersAbortController) { window.loadUsersAbortController.abort(); }
 			const abortController = new AbortController();
@@ -12417,10 +12442,17 @@ async function executeRocketCreate() {
 			} catch (err) {
 				if (err && err.name === 'AbortError') return;
 				if (reqSeq !== window.loadUsersSeq) return;
-				if (!silent) { loadingState.innerHTML = '<span class="text-red-500">خطا در دریافت اطلاعات از سرور</span>'; }
+				const _hasUsers = window.allUsers && window.allUsers.length;
+				if (!silent || !_hasUsers) {
+					loadingState.innerHTML = '<span class="text-red-500 font-bold">خطا در دریافت کاربران</span> <button type="button" onclick="loadUsers()" class="px-3 py-1.5 bg-black text-white dark:bg-white dark:text-black rounded-lg text-xs font-black cursor-pointer">تلاش دوباره</button>';
+					loadingState.classList.remove('hidden');
+					if (!_hasUsers) tableContainer.classList.add('hidden');
+				}
+				if (typeof showToast === 'function') showToast('خطا در دریافت کاربران؛ دوباره تلاش کنید', 'error');
 			} finally {
 				if (window.loadUsersAbortController === abortController) {
 					window.loadUsersAbortController = null;
+					window.loadUsersInFlight = false;
 					if (!silent) window.loadUsersExplicitInFlight = false;
 				}
 			}
@@ -12438,10 +12470,19 @@ async function executeRocketCreate() {
 					document.getElementById('empty-state').classList.add('hidden');
 					return;
 				}
-				const users = data.users || [];
+				const users = (Array.isArray(data.users) ? data.users : []).filter(u => u && typeof u === 'object');
 				window.smoothCache = window.smoothCache || {};
 				const nowMs = Date.now();
 				users.forEach(u => {
+					u.username = String(u.username || '');
+					u.used_gb = Number(u.used_gb) || 0; u.used_req = Number(u.used_req) || 0;
+					u.limit_gb = (u.limit_gb === null || u.limit_gb === undefined || u.limit_gb === '') ? null : Number(u.limit_gb);
+					u.limit_req = (u.limit_req === null || u.limit_req === undefined || u.limit_req === '') ? null : Number(u.limit_req);
+					u.ech = u.ech ? String(u.ech) : null; u.ips = u.ips ? String(u.ips) : null;
+					u.user_socks5 = u.user_socks5 ? String(u.user_socks5) : null;
+					u.port = u.port ? String(u.port) : '443'; u.fingerprint = u.fingerprint ? String(u.fingerprint) : 'chrome';
+					if (!Array.isArray(u.proxy_countries)) u.proxy_countries = [];
+					if (!Array.isArray(u.xui_links)) u.xui_links = [];
 					let cache = window.smoothCache[u.username];
 					if (!cache) {
 						cache = { gb: u.used_gb, req: u.used_req, onlineHistory: [] };
@@ -12514,7 +12555,9 @@ async function executeRocketCreate() {
 				renderFilteredUsers(users, serverTime);
 				updateUsersPagination();
 			} catch (err) {
-				document.getElementById('loading-state').innerHTML = '<span class="text-red-500">خطا در پردازش اطلاعات کاربران</span>';
+				const _ls = document.getElementById('loading-state');
+				_ls.innerHTML = '<span class="text-red-500 font-bold">خطا در پردازش اطلاعات کاربران</span> <button type="button" onclick="loadUsers()" class="px-3 py-1.5 bg-black text-white dark:bg-white dark:text-black rounded-lg text-xs font-black cursor-pointer">تلاش دوباره</button>';
+				_ls.classList.remove('hidden');
 			}
 		}
 		function updateUsersPagination() {
@@ -12543,6 +12586,9 @@ async function executeRocketCreate() {
 			if (resetPage) window.usersPage = 1;
 			if (window._usersFilterTimer) clearTimeout(window._usersFilterTimer);
 			window._usersFilterTimer = setTimeout(function() { loadUsers(true); }, 300);
+		}
+		function qChip(label, on) {
+			return '<span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-black border whitespace-nowrap ' + (on ? 'bg-green-50 text-green-700 border-green-200 dark:bg-green-950/30 dark:text-green-400 dark:border-green-800' : 'bg-zinc-100 text-zinc-500 border-zinc-200 dark:bg-zinc-900/30 dark:text-zinc-400 dark:border-zinc-800') + '">' + label + '</span>';
 		}
 		function renderFilteredUsers(users, serverTime) {
 			// Tab separation: periodic local refresh must never unhide the
@@ -12580,6 +12626,10 @@ async function executeRocketCreate() {
 				let proxyFlagCache = {};
 				try { proxyFlagCache = JSON.parse(localStorage.getItem('proxy_flag_cache_v2') || '{}'); } catch(e) {}
 				tbody.innerHTML = users.map(user => {
+					user.username = String(user.username || ''); user.used_gb = Number(user.used_gb) || 0; user.used_req = Number(user.used_req) || 0;
+					user.limit_gb = (user.limit_gb === null || user.limit_gb === undefined || user.limit_gb === '') ? null : Number(user.limit_gb);
+					user.limit_req = (user.limit_req === null || user.limit_req === undefined || user.limit_req === '') ? null : Number(user.limit_req);
+					user.ech = user.ech ? String(user.ech) : null; user.ips = user.ips ? String(user.ips) : null; user.user_socks5 = user.user_socks5 ? String(user.user_socks5) : null;
 					let daysRemaining = 'نامحدود';
 					let daysPercent = 100;
 					let isTimerPending = false;
@@ -13051,8 +13101,8 @@ async function executeRocketCreate() {
 				}).join('');
 				updateBulkActionsBar();
 				if (typeof loadProxyFlags === 'function') { setTimeout(loadProxyFlags, 50); }
-				if (window.usersSortable) { window.usersSortable.destroy(); }
-				window.usersSortable = new Sortable(document.getElementById('users-tbody'), {
+				if (window.usersSortable) { try { window.usersSortable.destroy(); } catch (e) {} window.usersSortable = null; }
+				if (typeof Sortable !== 'undefined') window.usersSortable = new Sortable(document.getElementById('users-tbody'), {
 					handle: '.drag-handle',
 					animation: 250,
 					ghostClass: "opacity-30",
@@ -14541,12 +14591,9 @@ window.fillPatternihaValues = function() {
 			if (btn) btn.disabled = true;
 			if (status) { status.classList.remove('hidden'); status.innerText = 'در حال دریافت کلاینت‌های ثنایی...'; }
 			try {
-				const results = await Promise.all([
-					fetch('/api/xui/clients' + (force ? '?force=1' : '')),
-					fetch('/api/xui/inbounds').catch(function() { return null; })
-				]);
+				fetch('/api/xui/inbounds').then(function(r) { return r.json(); }).then(function(ib) { if (ib && ib.success) window.xuiInbounds = ib.inbounds || []; }).catch(function() {});
+				const results = [await fetch('/api/xui/clients' + (force ? '?force=1' : ''))];
 				const data = await results[0].json();
-				if (results[1]) { const ib = await results[1].json().catch(function() { return null; }); if (ib && ib.success) window.xuiInbounds = ib.inbounds || []; }
 				if (!results[0].ok || !data.success) {
 					window.xuiTabClients = [];
 					if (grid) grid.innerHTML = '';
@@ -15160,8 +15207,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.8.1';
+		const CURRENT_VERSION = '1.8.2';
 		const CHANGELOG = {
+			'1.8.2': 'رفع لود نشدن کاربران لوکال و خطای operation aborted تب ثنایی: تایم‌اوت و تلاش دوباره اتصال ثنایی، پیام فارسی و لود سریع‌تر لیست',
 			'1.8.1': 'پاپ‌آپ تنظیمات سریع هماهنگ با پنل روی کارت کاربر لوکال',
 			'1.8.0': 'تنظیمات سریع روی کارت کاربر لوکال و آپدیت فوری ساب ثنایی با هر تغییر',
 			'1.7.0': 'نمایش دقیق حجم روی کارت کاربر لوکال: کل حجم، مصرف لوکال، مصرف ثنایی و باقی‌مانده با شمارنده‌های جدا',
