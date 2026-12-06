@@ -346,6 +346,20 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.17.0 per-minute Sanaei usage cron: scheduled() fetches
+clients/list once and shares it between new-client detection and
+syncUsageCron, which adds each linked client's usage delta (atomic
+last_up/last_down claim in syncUser, counter-reset safe, no double
+count vs manual sync) to users.xui_used_gb + used_gb so the local
+card split stays current without manual sync. Writes only changed
+users/links (no-change minute ~0 writes; last-usage-check setting
+at most every 5 minutes, shown in Sanaei settings). Changed
+clients' snapshot up/down refreshed without touching snapshot age.
+List UI state (active tab, search, filter, sort, page for both
+lists) persists in localStorage and restores on refresh; local
+page is clamped server-side and Sanaei page in render so a stale
+page never blanks the list. Sanaei read-only rules unchanged.
+
 1.16.0 persistent Sanaei client snapshot: clients are stored in
 D1 (xui_client_snapshot, display fields only, no uuid/password);
 panel refresh serves the stored snapshot immediately, background/

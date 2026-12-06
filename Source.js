@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.16.0";
+const BLUE_WORKER_VERSION = "1.17.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -1722,10 +1722,20 @@ export default {
 			const externalBudget = XuiService.newSubrequestBudget(9);
 			const cfg = await XuiService.getConfig(env, true);
 			const sync = await XuiService.getSyncSettings(env);
-			await XuiService.detectNewClients(env, { source: "cron", externalBudget, cfg, sync });
+			// v1.17.0: ONE clients/list per cron, shared by new-client
+			// detection and the per-minute usage check below.
+			let cronClients = null, cronFetchFailed = false;
+			if (XuiService.isConfigured(cfg)) {
+				try { cronClients = await XuiService.listClients(env, true, 0, { cfg, skipInbounds: true, timeout: 15000 }); }
+				catch (e) { cronFetchFailed = true; }
+			}
+			await XuiService.detectNewClients(env, { source: "cron", externalBudget, cfg, sync, clients: cronClients });
 			// v1.12.2: gradually drain the persistent external-sub queue
 			// (max 3 clients / shared 9-subrequest budget per cron).
 			await XuiService.drainExternalQueue(env, { source: "cron", maxClients: 3, budget: externalBudget, cfg, sync });
+			// v1.17.0: per-minute Sanaei usage check for linked clients
+			// (read-only; delta claimed atomically inside syncUser).
+			if (!cronFetchFailed) await XuiService.syncUsageCron(env, { cfg, sync, clients: cronClients });
 		} catch (e) { }
 	},
 };
@@ -3229,7 +3239,7 @@ const Router = {
 						// so the users list renders instantly at any scale.
 						const full = url.searchParams.get("full") === "1";
 						const pageSize = full ? 100000 : Math.min(100, Math.max(1, parseInt(url.searchParams.get("pageSize")) || 10));
-						const page = full ? 1 : Math.max(1, parseInt(url.searchParams.get("page")) || 1);
+						let page = full ? 1 : Math.max(1, parseInt(url.searchParams.get("page")) || 1);
 						const q = String(url.searchParams.get("q") || "").trim();
 						const status = String(url.searchParams.get("status") || "all");
 						const sort = String(url.searchParams.get("sort") || "newest");
@@ -3254,6 +3264,9 @@ const Router = {
 							? await env.DB.prepare("SELECT COUNT(*) AS totalUsers, COALESCE(SUM(COALESCE(lifetime_used_gb, used_gb, 0)), 0) AS totalUsageGb, (SELECT COUNT(*) FROM users" + whereSql + ") AS total FROM users").bind(...binds).first()
 							: await env.DB.prepare("SELECT COUNT(*) AS total FROM users" + whereSql).bind(...binds).first();
 						const total = aggRow ? Number(aggRow.total) || 0 : 0;
+						// Clamp stale restored page to available pages so the
+						// list never renders empty from an out-of-range page.
+						page = Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
 						const cols = full ? "*" : "id, username, uuid, limit_gb, expiry_days, connection_type, tls, port, fingerprint, used_gb, local_used_gb, xui_used_gb, lifetime_used_gb, is_active, created_at, used_req, limit_req, ip_limit, max_connections, enable_direct, user_proxy_iata, start_on_first_connect, first_connection_time, auto_rotate_ip, ech, proxy_countries, proxy_count, ips_count, xui_last_sync_status, xui_last_sync_summary, xui_last_sync_at, frag_len, frag_int";
 						const { results } = await env.DB.prepare("SELECT " + cols + " FROM users" + whereSql + " ORDER BY " + orderSql + " LIMIT ? OFFSET ?").bind(...binds, pageSize, (page - 1) * pageSize).all();
 						const now = Date.now();
@@ -3580,7 +3593,7 @@ const XUI_CACHE = { clients: null, clientsAt: 0, inbounds: null, inboundsAt: 0, 
 // connection, manual sync/reconcile, cron).
 const XUI_SETTINGS_CACHE = { map: null, at: 0, ttlMs: 45000 };
 function invalidateXuiSettingsCache() { XUI_SETTINGS_CACHE.map = null; XUI_SETTINGS_CACHE.at = 0; }
-const XUI_ALL_SETTING_KEYS = ["xui_panel_url","xui_api_token","xui_username","xui_password","xui_sub_url","xui_auto_provision","xui_external_sub","xui_countries_count","xui_countries_all_migrated","xui_public_host","xui_last_sync_at","xui_last_sync_status","xui_external_sub_unsupported_until","xui_clean_ip","xui_clean_ips","xui_last_check_at","xui_last_new_client","xui_last_new_at","xui_known_clients","xui_known_baseline_v111","xui_reconcile_cursor","xui_external_fallback_v154","xui_external_reverify_v161"];
+const XUI_ALL_SETTING_KEYS = ["xui_panel_url","xui_api_token","xui_username","xui_password","xui_sub_url","xui_auto_provision","xui_external_sub","xui_countries_count","xui_countries_all_migrated","xui_public_host","xui_last_sync_at","xui_last_sync_status","xui_external_sub_unsupported_until","xui_clean_ip","xui_clean_ips","xui_last_check_at","xui_last_usage_check_at","xui_last_new_client","xui_last_new_at","xui_known_clients","xui_known_baseline_v111","xui_reconcile_cursor","xui_external_fallback_v154","xui_external_reverify_v161"];
 // v1.11.1: in-flight sync job runners in THIS isolate, so the stop
 // endpoint can abort their Sanaei fetches immediately. Cross-isolate
 // runners notice stop_requested via a short DB poll in runSyncJob.
@@ -3943,7 +3956,7 @@ const XuiService = {
                 const { link, client } = m;
                 const newBaseline = m.baseline + totalMatchedDeltaBytes / 1073741824; // xui-sourced usage is not local consumption
                 const newSubId = client.subId || link.sub_id || "";
-                const newInboundIds = JSON.stringify(client.inboundIds || []);
+                const newInboundIds = (client.inboundIds && client.inboundIds.length) ? JSON.stringify(client.inboundIds) : (link.inbound_ids || "[]");
                 const newTotal = xuiNum(client.total);
                 const newUsed = xuiNum(client.up) + xuiNum(client.down);
                 const parseTs2 = (v) => { const t = Date.parse(String(v || "").replace(" ", "T") + (String(v || "").includes("Z") ? "" : "Z")); return Number.isFinite(t) ? t : 0; };
@@ -3951,7 +3964,7 @@ const XuiService = {
                 const changed = m.dBytes > 0 || newSubId !== (link.sub_id || "") || newInboundIds !== (link.inbound_ids || "[]")
                     || Math.abs(newBaseline - (Number(link.local_baseline_gb) || 0)) > 1e-12
                     || newTotal !== xuiNum(link.client_total_bytes) || newUsed !== xuiNum(link.client_used_bytes);
-                if (!changed && !syncStale) { m.won = false; continue; }
+                if (!changed && ((opts && opts.noTouch) || !syncStale)) { m.won = false; continue; }
                 // Atomic conditional claim (see above). No-change rows are
                 // only touched to refresh the throttle timestamp, at most
                 // once per throttle window.
@@ -4016,6 +4029,65 @@ const XuiService = {
                 if (user) await this.syncUser(env, user, force, clients, links);
             }
         } catch (_) {}
+    },
+    async syncUsageCron(env, opts = {}) {
+        // v1.17.0: every cron minute, read Sanaei usage once (clients
+        // prefetched by scheduled()) and add each linked client's delta
+        // to the local user's xui_used_gb + used_gb via syncUser's
+        // atomic last_up/last_down claim, so manual sync + cron can
+        // never double-count and counter resets stay safe. Sanaei is
+        // only read. No-change minute writes ~nothing (noTouch skips
+        // the throttle-timestamp refresh; last-usage-check setting is
+        // written at most every 5 minutes).
+        const counts = { checked: 0, updatedUsers: 0, deltaGb: 0, configured: true };
+        try {
+            const cfg = opts.cfg || await this.getConfig(env);
+            if (!this.isConfigured(cfg)) return { ...counts, configured: false };
+            const clients = Array.isArray(opts.clients) ? opts.clients
+                : await this.listClients(env, true, 0, { cfg, skipInbounds: true, timeout: 15000 });
+            if (!clients.length) return counts; // outage guard
+            const sync = opts.sync || await this.getSyncSettings(env);
+            // One JOIN read: links + the user fields syncUser needs.
+            const rows = (await env.DB.prepare(
+                "SELECT l.id, l.username, l.client_email, l.sub_id, l.inbound_ids, l.last_up, l.last_down, l.last_sync_at, l.local_baseline_gb, l.client_total_bytes, l.client_used_bytes, " +
+                "u.used_gb, u.lifetime_used_gb, u.xui_used_gb, u.limit_gb, u.expiry_days, u.created_at, u.start_on_first_connect, u.first_connection_time, u.is_active, u.xui_quota_disabled " +
+                "FROM xui_links l JOIN users u ON u.username = l.username").all()).results || [];
+            if (!rows.length) return counts;
+            const byEmail = new Map(clients.map((c) => [c.email, c]));
+            const bySubId = new Map(clients.filter((c) => c.subId).map((c) => [c.subId, c]));
+            const usersByName = new Map(), linksByUser = new Map(), changedSnapshot = [];
+            for (const row of rows) {
+                const client = byEmail.get(row.client_email) || (row.sub_id ? bySubId.get(row.sub_id) : null);
+                if (!client) continue;
+                counts.checked++;
+                if (xuiNum(client.up) !== xuiNum(row.last_up) || xuiNum(client.down) !== xuiNum(row.last_down))
+                    changedSnapshot.push({ email: client.email, up: xuiNum(client.up), down: xuiNum(client.down) });
+                if (!usersByName.has(row.username)) usersByName.set(row.username, {
+                    username: row.username, used_gb: row.used_gb, lifetime_used_gb: row.lifetime_used_gb,
+                    xui_used_gb: row.xui_used_gb, limit_gb: row.limit_gb, expiry_days: row.expiry_days,
+                    created_at: row.created_at, start_on_first_connect: row.start_on_first_connect,
+                    first_connection_time: row.first_connection_time, is_active: row.is_active,
+                    xui_quota_disabled: row.xui_quota_disabled });
+                if (!linksByUser.has(row.username)) linksByUser.set(row.username, []);
+                linksByUser.get(row.username).push(row);
+            }
+            for (const [username, links] of linksByUser) {
+                const user = usersByName.get(username);
+                const before = Number(user.used_gb) || 0;
+                const after = await this.syncUser(env, user, true, clients, links, { cfg, prefetchedUser: true, noTouch: true });
+                const delta = (Number(after && after.used_gb) || 0) - before;
+                if (delta > 0) { counts.updatedUsers++; counts.deltaGb += delta; }
+            }
+            // Keep the Sanaei-tab snapshot usage fresh for changed
+            // clients only, without touching updated_at (snapshot age
+            // still drives the tab's background full refresh).
+            for (const ch of changedSnapshot) {
+                try { await env.DB.prepare("UPDATE xui_client_snapshot SET up = ?, down = ? WHERE email = ? AND panel_base = ?").bind(ch.up, ch.down, ch.email, cfg.base).run(); } catch (_) {}
+            }
+            if (Date.now() - (Number(sync.lastUsageCheckAt) || 0) >= 300000)
+                await this.setSetting(env, "xui_last_usage_check_at", Date.now());
+            return counts;
+        } catch (_) { return counts; }
     },
     parseLinkList(obj) {
         const one = (x) => typeof x === "string" ? x : (x && typeof x === "object" ? (x.link || x.url || x.value || x.href || "") : "");
@@ -4231,7 +4303,7 @@ const XuiService = {
     async getSyncSettings(env, force = false) {
         // countries: 0/empty = curated 12-country default; -1 = ALL
         // available countries; positive = explicit numeric limit.
-        const out = { autoProvision: true, externalSub: true, countries: 0, publicHost: "", lastSyncAt: 0, lastSyncStatus: "", externalUnsupportedUntil: 0, cleanIp: "", cleanIps: [], reconcileCursor: "", externalFallbackV154: false, externalReverifyV161: false, lastCheckAt: 0, lastNewClient: "", lastNewAt: 0, knownClients: null, knownBaseline: false };
+        const out = { autoProvision: true, externalSub: true, countries: 0, publicHost: "", lastSyncAt: 0, lastSyncStatus: "", externalUnsupportedUntil: 0, cleanIp: "", cleanIps: [], reconcileCursor: "", externalFallbackV154: false, externalReverifyV161: false, lastCheckAt: 0, lastUsageCheckAt: 0, lastNewClient: "", lastNewAt: 0, knownClients: null, knownBaseline: false };
         try {
             const settingsMap = await this.getSettingsMap(env, force);
             let rawCountries = null, countriesMigrated = false;
@@ -4247,6 +4319,7 @@ const XuiService = {
                 if (r.key === "xui_clean_ip") out.cleanIp = String(r.value || "").trim();
                 if (r.key === "xui_clean_ips") out.cleanIps = this.parseCleanIpList(r.value).list;
                 if (r.key === "xui_last_check_at") out.lastCheckAt = parseInt(r.value) || 0;
+                if (r.key === "xui_last_usage_check_at") out.lastUsageCheckAt = parseInt(r.value) || 0;
                 if (r.key === "xui_last_new_client") out.lastNewClient = String(r.value || "");
                 if (r.key === "xui_last_new_at") out.lastNewAt = parseInt(r.value) || 0;
                 if (r.key === "xui_known_clients") { try { const arr = JSON.parse(r.value || "[]"); out.knownClients = Array.isArray(arr) ? arr.map(String) : []; } catch (_) { out.knownClients = []; } }
@@ -5121,7 +5194,7 @@ const XuiService = {
             const sync = opts.sync || await this.getSyncSettings(env);
             if (!sync.autoProvision) { await touchLastCheck(sync); return counts; }
             const host = String(opts.host || sync.publicHost || env.PUBLIC_HOSTNAME || "");
-            const clients = await this.listClients(env, true, 0, { cfg, signal: opts.signal, skipInbounds: true, timeout: 15000 });
+            const clients = Array.isArray(opts.clients) ? opts.clients : await this.listClients(env, true, 0, { cfg, signal: opts.signal, skipInbounds: true, timeout: 15000 });
             counts.checked = clients.length;
             if (!clients.length) { await touchLastCheck(sync); return counts; } // empty list = outage guard, never wipe known set
             const currentEmails = clients.map((c) => c.email);
@@ -6038,7 +6111,7 @@ const XuiService = {
                 sync.cleanIpResolved = await this.resolveCleanIp(env, sync, url.hostname);
                 const mirrorRow = await env.DB.prepare("SELECT COALESCE(SUM(managed), 0) AS mirror_count FROM xui_links").first().catch(() => null);
                 const pendingMatch = String(sync.lastSyncStatus || "").match(/pending=(\d+)/);
-                return json({ success: true, configured: this.isConfigured(cfg), mirror_count: mirrorRow ? Number(mirrorRow.mirror_count) || 0 : 0, pending_count: Math.max(pendingMatch ? parseInt(pendingMatch[1]) || 0 : 0, await this.externalQueueCount(env)), panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ips: (sync.cleanIps || []).join("\n"), clean_ip_options: await this.cleanIpOptions(), last_check_at: sync.lastCheckAt, last_new_client: sync.lastNewClient, last_new_at: sync.lastNewAt, last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, sync_log: await this.getSyncLog(env, 20) });
+                return json({ success: true, configured: this.isConfigured(cfg), mirror_count: mirrorRow ? Number(mirrorRow.mirror_count) || 0 : 0, pending_count: Math.max(pendingMatch ? parseInt(pendingMatch[1]) || 0 : 0, await this.externalQueueCount(env)), panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ips: (sync.cleanIps || []).join("\n"), clean_ip_options: await this.cleanIpOptions(), last_check_at: sync.lastCheckAt, last_usage_check_at: sync.lastUsageCheckAt, last_new_client: sync.lastNewClient, last_new_at: sync.lastNewAt, last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, sync_log: await this.getSyncLog(env, 20) });
             }
             if (url.pathname === "/api/xui/settings" && request.method === "POST") {
                 const body = await request.json().catch(() => ({}));
@@ -14001,7 +14074,50 @@ async function executeRocketCreate() {
 		}
 		async function restartCore() { await handleCoreAction('restart'); }
 		const DEFAULT_USERS_LOADING_HTML = '<span class="text-gray-500 dark:text-gray-400">در حال بارگذاری کاربران...</span>';
-		window.usersPage = 1;
+		// v1.17.0: persist list UI (tab/search/filter/sort/page for
+		// BOTH lists) in localStorage; restore on panel refresh.
+		function clampListPage(page, totalPages) {
+			const tp = Math.max(1, parseInt(totalPages) || 1);
+			return Math.min(tp, Math.max(1, parseInt(page) || 1));
+		}
+		function parseListUiState(raw) {
+			const pick = (v, allowed, dflt) => allowed.indexOf(v) !== -1 ? v : dflt;
+			const pageOf = (v) => Math.min(100000, Math.max(1, parseInt(v) || 1));
+			let o = {};
+			try { o = (typeof raw === 'string' ? JSON.parse(raw || '{}') : raw) || {}; } catch (e) { o = {}; }
+			const L = o.local || {}, X = o.xui || {};
+			return {
+				tab: o.tab === 'xui' ? 'xui' : 'local',
+				local: { q: String(L.q || ''), status: pick(L.status, ['all','active','inactive','online','offline','expired'], 'all'), sort: pick(L.sort, ['newest','name','usage-desc','usage-asc','expiry-asc'], 'newest'), page: pageOf(L.page) },
+				xui: { q: String(X.q || ''), status: pick(X.status, ['all','active','inactive','expired'], 'all'), sort: pick(X.sort, ['name','usage-desc','usage-asc','expiry-asc'], 'name'), page: pageOf(X.page) }
+			};
+		}
+		function readListUiState() {
+			try { return parseListUiState(localStorage.getItem('blue_worker_list_ui_v1')); }
+			catch (e) { return parseListUiState(null); }
+		}
+		function saveListUiState() {
+			if (!window._listUiReady) return;
+			try {
+				const val = (id) => (document.getElementById(id) || {}).value || '';
+				localStorage.setItem('blue_worker_list_ui_v1', JSON.stringify({
+					tab: window.usersSourceTab === 'xui' ? 'xui' : 'local',
+					local: { q: val('search-input'), status: val('filter-status') || 'all', sort: val('sort-users') || 'newest', page: window.usersPage || 1 },
+					xui: { q: val('xui-users-search'), status: val('xui-filter-status') || 'all', sort: val('xui-sort-users') || 'name', page: window.xuiUsersPage || 1 }
+				}));
+			} catch (e) {}
+		}
+		function applyListUiState() {
+			const st = readListUiState();
+			const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+			set('search-input', st.local.q); set('filter-status', st.local.status); set('sort-users', st.local.sort);
+			set('xui-users-search', st.xui.q); set('xui-filter-status', st.xui.status); set('xui-sort-users', st.xui.sort);
+			window.usersPage = st.local.page;
+			window.xuiUsersPage = st.xui.page;
+			window._listUiReady = true;
+			return st;
+		}
+		applyListUiState();
 		window.usersPageSize = 10;
 		window.usersTotal = 0;
 		window.usersTotalPages = 1;
@@ -14108,7 +14224,8 @@ async function executeRocketCreate() {
 				if (data.totalUsers !== undefined && data.totalUsers !== null) window.lastTotalUsersCount = data.totalUsers;
 				window.usersTotal = (data.total !== undefined ? data.total : users.length);
 				window.usersTotalPages = data.totalPages || 1;
-				window.usersPage = data.page || window.usersPage || 1;
+				window.usersPage = clampListPage(data.page || window.usersPage || 1, window.usersTotalPages || 1);
+				saveListUiState();
 				const activeUsersCount = (data.onlineTotal !== undefined ? data.onlineTotal : users.reduce((sum, u) => sum + (u.online_count || 0), 0));
 				const deletedGb = (data.deletedGb === undefined || data.deletedGb === null) ? (window.lastDeletedGb || 0) : data.deletedGb;
 				if (data.deletedGb !== undefined && data.deletedGb !== null) window.lastDeletedGb = data.deletedGb;
@@ -14175,6 +14292,7 @@ async function executeRocketCreate() {
 			const box = document.getElementById('users-pagination');
 			if (!box) return;
 			const totalPages = window.usersTotalPages || 1;
+			window.usersPage = clampListPage(window.usersPage || 1, totalPages);
 			if (window.usersSourceTab === 'xui') { box.classList.add('hidden'); box.classList.remove('flex'); return; }
 			box.classList.remove('hidden'); box.classList.add('flex');
 			const info = document.getElementById('users-page-info');
@@ -14188,6 +14306,7 @@ async function executeRocketCreate() {
 			const next = Math.min(window.usersTotalPages || 1, Math.max(1, (window.usersPage || 1) + delta));
 			if (next === window.usersPage) return;
 			window.usersPage = next;
+			saveListUiState();
 			loadUsers(true);
 		}
 		window._usersFilterTimer = null;
@@ -14195,6 +14314,7 @@ async function executeRocketCreate() {
 			// Search/filter/sort are server-side now (paginated list);
 			// debounce typing and restart from page 1 on filter changes.
 			if (resetPage) window.usersPage = 1;
+			saveListUiState();
 			if (window._usersFilterTimer) clearTimeout(window._usersFilterTimer);
 			window._usersFilterTimer = setTimeout(function() { loadUsers(true); }, 300);
 		}
@@ -16107,7 +16227,7 @@ window.fillPatternihaValues = function() {
 				const st = document.getElementById('xui-sync-status');
 				if (st) st.innerText = data.last_sync_at ? ('آخرین همگام‌سازی: ' + new Date(data.last_sync_at).toLocaleString('fa-IR') + ' — ' + (data.last_sync_status || '')) : 'هنوز همگام‌سازی انجام نشده است.';
 				const nc = document.getElementById('xui-new-client-status');
-				if (nc) nc.innerText = 'آخرین چک کلاینت جدید: ' + (data.last_check_at ? new Date(data.last_check_at).toLocaleString('fa-IR') : 'هنوز انجام نشده') + (data.last_new_client ? ' · آخرین کلاینت جدید: ' + data.last_new_client + (data.last_new_at ? ' (' + new Date(data.last_new_at).toLocaleString('fa-IR') + ')' : '') : '');
+				if (nc) nc.innerText = 'آخرین چک مصرف ثنایی (هر ۱ دقیقه): ' + (data.last_usage_check_at ? new Date(data.last_usage_check_at).toLocaleString('fa-IR') : 'هنوز انجام نشده') + ' · آخرین چک کلاینت جدید: ' + (data.last_check_at ? new Date(data.last_check_at).toLocaleString('fa-IR') : 'هنوز انجام نشده') + (data.last_new_client ? ' · آخرین کلاینت جدید: ' + data.last_new_client + (data.last_new_at ? ' (' + new Date(data.last_new_at).toLocaleString('fa-IR') + ')' : '') : '');
 				const lg = document.getElementById('xui-sync-log');
 				if (lg) lg.innerHTML = (data.sync_log || []).map(function(l) { return '<p class="text-[10px] ' + (l.level === 'error' ? 'text-red-500' : l.level === 'warn' ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-zinc-400') + '">' + xuiEsc(l.client_email || '') + ' ' + xuiEsc(l.message || l.event || '') + '</p>'; }).join('');
 			} catch (e) {}
@@ -16536,7 +16656,7 @@ window.fillPatternihaValues = function() {
 				window.xuiTabCachedAt = Number(_xuiCached.at) || 0;
 			}
 		} catch (e) {}
-		window.xuiUsersPage = 1;
+		window.xuiUsersPage = window.xuiUsersPage || 1;
 		window.xuiUsersPageSize = 10;
 		window.xuiTabLoaded = window.xuiTabClients.length > 0;
 		window.xuiTabLoadPromise = null;
@@ -16558,6 +16678,7 @@ window.fillPatternihaValues = function() {
 			const isXui = tab === 'xui';
 			window.usersSourceTab = isXui ? 'xui' : 'local';
 			try { localStorage.setItem('blue_worker_users_source_tab', isXui ? 'xui' : 'local'); } catch (e) {}
+			saveListUiState();
 			const localBtn = document.getElementById('tab-btn-local-users');
 			const xuiBtn = document.getElementById('tab-btn-xui-users');
 			const activeCls = 'bw-tab-btn bw-tab-active';
@@ -16638,8 +16759,8 @@ window.fillPatternihaValues = function() {
 			el.classList.remove('hidden');
 			el.innerText = 'آخرین بروزرسانی ثنایی: ' + t + (stale ? ' · قدیمی (در حال بروزرسانی یا ثنایی کند/قطع است)' : '');
 		}
-		function xuiUsersFilterChanged() { window.xuiUsersPage = 1; renderXuiUsersTab(); }
-		function changeXuiUsersPage(delta) { window.xuiUsersPage = Math.max(1, (window.xuiUsersPage || 1) + delta); renderXuiUsersTab(); }
+		function xuiUsersFilterChanged() { window.xuiUsersPage = 1; saveListUiState(); renderXuiUsersTab(); }
+		function changeXuiUsersPage(delta) { window.xuiUsersPage = Math.max(1, (window.xuiUsersPage || 1) + delta); saveListUiState(); renderXuiUsersTab(); }
 		function renderXuiUsersTab() {
 			const grid = document.getElementById('xui-users-grid');
 			if (!grid) return;
@@ -16663,7 +16784,8 @@ window.fillPatternihaValues = function() {
 			});
 			const xuiPageSize = Math.min(10, Math.max(1, window.xuiUsersPageSize || 10));
 			const xuiTotalPages = Math.max(1, Math.ceil(list.length / xuiPageSize));
-			if ((window.xuiUsersPage || 1) > xuiTotalPages) window.xuiUsersPage = xuiTotalPages;
+			window.xuiUsersPage = clampListPage(window.xuiUsersPage || 1, xuiTotalPages);
+			saveListUiState();
 			const xuiPageBox = document.getElementById('xui-users-pagination');
 			if (xuiPageBox) {
 				{
@@ -16792,7 +16914,7 @@ window.fillPatternihaValues = function() {
 		}
 		(function initUsersSourceTab() {
 			let saved = 'local';
-			try { saved = localStorage.getItem('blue_worker_users_source_tab') || 'local'; } catch (e) {}
+			try { saved = readListUiState().tab || localStorage.getItem('blue_worker_users_source_tab') || 'local'; } catch (e) {}
 			if (saved === 'xui') setTimeout(function() { switchUsersSourceTab('xui'); }, 0);
 		})();
 	function saveSettings() {
@@ -17115,9 +17237,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.16.0';
+		const CURRENT_VERSION = '1.17.0';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.17.0': 'چک مصرف ثنایی هر ۱ دقیقه در کرون: دلتای مصرف کلاینت‌های وصل‌شده به مصرف ثنایی و حجم کل کاربر لوکال اضافه می‌شود و روی کارت دیده می‌شود؛ بدون دوباره‌شماری و بدون دست‌کاری ثنایی؛ تنظیمات لیست‌ها (تب، جستجو، فیلتر، مرتب‌سازی و صفحه هر دو لیست) بعد از رفرش پنل حفظ می‌شود',
 			'1.15.0': 'کاهش شدید مصرف D1 و درخواست‌ها: رفرش ۳۰ ثانیه‌ای و توقف در تب مخفی، کرون بیکار سریع، کش تنظیمات و کلاینت‌های ثنایی با نمایش فوری کش، لود سریع‌تر تب ثنایی بدون گیر کردن روی اینباند کند، ایندکس و کوئری سبک‌تر ساب و لیست کاربران، فیکس عرض لیست در تبلت و اسکرول شدن آمار در موبایل',
 			'1.14.0': 'بازطراحی لیست کاربران لوکال و ثنایی هم‌سبک هدر جدید: کارت‌های شیشه‌ای سیاه‌وسفید دو سطحی، تب و جستجو و صفحه‌بندی یکدست و دکمه‌های لمسی بزرگ',
 			'1.13.0': 'بازطراحی کامل نوار بالای پنل: هدر شیشه‌ای سیاه‌وسفید هم‌سبک صفحه ورود با لوگوی جدید، چیپ‌های آمار فشرده با نوار پیشرفت، کپسول وضعیت ثنایی و دکمه‌های یکدست با اندازه لمسی مناسب',
