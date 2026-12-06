@@ -7892,6 +7892,7 @@ const HTML_TEMPLATES = {
 		</button>
 	</div>
 </div>
+<div id="pattng-info-modal" class="fixed inset-0 z-[115] flex items-center justify-center p-4 bg-black/60 opacity-0 pointer-events-none transition-all duration-300 ease-out">
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-green-500/50 dark:border-[#33FB1F]/50 rounded-md shadow-2xl overflow-hidden p-6 text-center transition-all transform duration-300 opacity-0 scale-95 ease-out">
 		<div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-green-500/10 dark:bg-[#33FB1F]/10 text-green-600 dark:text-[#33FB1F] mb-4 shadow-sm dark:shadow-[0_0_15px_rgba(51,251,31,0.2)]">
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -12314,6 +12315,7 @@ function downloadBlueWorkerSource() {
 		let pattNgReleasesLoaded = false;
 		function applyPattNgReleases(data) {
 			if (!data || typeof data !== 'object') return;
+			document.querySelectorAll('#pattng-info-modal a[data-app-id]').forEach(el => {
 				const item = data[el.getAttribute('data-app-id')];
 				if (item && item.url) {
 					el.href = item.url;
@@ -12347,6 +12349,7 @@ function downloadBlueWorkerSource() {
 			} catch (e) { }
 		}
 		function togglePattNgModal(show) {
+			const modal = document.getElementById('pattng-info-modal');
 			if (!modal) return;
 			const card = modal.querySelector('div');
 			if (show) {
@@ -12827,7 +12830,7 @@ window.fillPatternihaValues = function() {
 				else {
 					box.innerHTML = links.map(function(l) {
 						const used = (Number(l.last_up) || 0) + (Number(l.last_down) || 0);
-						return '<div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-gray-50 dark:bg-zinc-900 text-[11px]"><span dir="ltr" class="font-bold text-gray-800 dark:text-zinc-200">' + xuiEsc(l.client_email) + '</span><span class="text-gray-500">' + xuiFmtBytes(used) + '</span><button type="button" onclick="detachXuiClient(\'' + xuiEsc(l.client_email).replace(/'/g, "\\'") + '\')" class="py-1 px-2 border border-red-500 text-red-600 rounded-lg font-bold">قطع</button></div>';
+						return '<div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-gray-50 dark:bg-zinc-900 text-[11px]"><span dir="ltr" class="font-bold text-gray-800 dark:text-zinc-200">' + xuiEsc(l.client_email) + '</span><span class="text-gray-500">' + xuiFmtBytes(used) + '</span><button type="button" onclick="detachXuiClient(\\'' + xuiEsc(l.client_email).replace(/'/g, "\\\\'") + '\\')" class="py-1 px-2 border border-red-500 text-red-600 rounded-lg font-bold">قطع</button></div>';
 					}).join('');
 				}
 			} catch (e) { box.innerHTML = ''; }
@@ -12856,8 +12859,8 @@ window.fillPatternihaValues = function() {
 				const linked = window.xuiLinkedEmails.indexOf(c.email) !== -1;
 				const inbounds = (c.inbounds || []).map(function(i) { return i.remark || i.protocol; }).join('، ');
 				const btn = linked
-					? '<button type="button" onclick="detachXuiClient(\'' + xuiEsc(c.email).replace(/'/g, "\\'") + '\')" class="py-1 px-2 border border-red-500 text-red-600 rounded-lg font-bold">قطع</button>'
-					: '<button type="button" onclick="attachXuiClient(\'' + xuiEsc(c.email).replace(/'/g, "\\'") + '\')" class="py-1 px-2 border border-green-600 text-green-600 rounded-lg font-bold">وصل</button>';
+					? '<button type="button" onclick="detachXuiClient(\\'' + xuiEsc(c.email).replace(/'/g, "\\\\'") + '\\')" class="py-1 px-2 border border-red-500 text-red-600 rounded-lg font-bold">قطع</button>'
+					: '<button type="button" onclick="attachXuiClient(\\'' + xuiEsc(c.email).replace(/'/g, "\\\\'") + '\\')" class="py-1 px-2 border border-green-600 text-green-600 rounded-lg font-bold">وصل</button>';
 				return '<div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-gray-50 dark:bg-zinc-900 text-[11px]"><span class="min-w-0"><span dir="ltr" class="font-bold text-gray-800 dark:text-zinc-200">' + xuiEsc(c.email) + '</span> <span class="text-gray-500">' + xuiEsc(inbounds) + ' • ' + xuiFmtBytes((Number(c.up) || 0) + (Number(c.down) || 0)) + (c.enable ? '' : ' • غیرفعال') + '</span></span>' + btn + '</div>';
 			}).join('');
 		}
@@ -13887,27 +13890,6 @@ if (selectedItems.length === 0) { alert('موردی در مخزن انتخاب �
 		}
 		document.addEventListener('DOMContentLoaded', () => {
 			if (window.location.search.includes('t=')) { window.history.replaceState(null, '', window.location.pathname); }
-			setTimeout(() => {
-			}, 36000000);
-			const hasFreeCookie = document.cookie.includes('blue_worker_free_warn=1');
-			const lastFreeWarning = parseInt(localStorage.getItem('blue_worker_free_warning_accepted') || '0', 10);
-			if (!hasFreeCookie && (Date.now() - lastFreeWarning >= 86400000)) {
-				setTimeout(() => {
-					const freeCard = freeModal.querySelector('div');
-					freeModal.classList.remove('opacity-0', 'pointer-events-none');
-					freeModal.classList.add('opacity-100', 'pointer-events-auto');
-					freeCard.classList.remove('opacity-0', 'scale-95');
-					freeCard.classList.add('opacity-100', 'scale-100');
-					const oldBtn = document.getElementById('free-panel-close-btn');
-					if (oldBtn) { const newBtn = oldBtn.cloneNode(true); oldBtn.parentNode.replaceChild(newBtn, oldBtn); }
-					const btn = document.getElementById('free-panel-close-btn');
-					const prog = document.getElementById('free-panel-progress');
-					attachHoldButtonAction(btn, prog, 2000, () => {
-						document.cookie = 'blue_worker_free_warn=1; path=/; max-age=86400; SameSite=Lax';
-						try { localStorage.setItem('blue_worker_free_warning_accepted', String(Date.now())); } catch (e) { }
-					});
-				}, 6000);
-			}
 			const gfxToggle = document.getElementById('gfx-toggle');
 			if (gfxToggle) {
 				if (window.GLOBAL_GFX && !window.GLOBAL_GFX.startsWith('/*')) {
@@ -14006,6 +13988,7 @@ if (selectedItems.length === 0) { alert('موردی در مخزن انتخاب �
 				if (e.target.id === 'usage-warning-modal') closeUsageWarning();
 				if (e.target.id === 'online-counter-warning-modal') closeOnlineCounterWarning();
 				if (e.target.id === 'config-count-warning-modal') closeConfigCountWarning();
+				if (e.target.id === 'pattng-info-modal') togglePattNgModal(false);
 				if (!e.target.closest('.action-dropdown') && !e.target.closest('button[onclick*="action-menu"]')) {
 					document.querySelectorAll('.action-dropdown').forEach(m => m.classList.add('hidden'));
 					window.openActionMenu = null;
