@@ -626,7 +626,7 @@ function obfuscateSourceForUpdate(sourceCode) {
 	const fixRegex = new RegExp("(?:const|let|var)\\s+UPDATE_" + "FIX\\s*=\\s*(['\"])([^'\"]+)\\1");
 	const verMatch = code.match(verRegex);
 	const fixMatch = code.match(fixRegex);
-	const versionStr = verMatch ? verMatch[2] : "1.4.1";
+	const versionStr = verMatch ? verMatch[2] : "1.5.0";
 	const updateFixStr = fixMatch ? fixMatch[2] : "constsCURRENT_VERSION='d.d.d'";
 	const xorKey1 = 198;
 	const xorKey2 = 124;
@@ -1709,6 +1709,13 @@ export default {
 			}
 			return new Response("Internal Server Error", { status: 500 });
 		}
+	},
+	async scheduled(event, env, ctx) {
+		try {
+			if (!env.DB) return;
+			await DbService.ensureSchema(env.DB);
+			await XuiService.reconcile(env, { force: true, source: "cron" });
+		} catch (e) { }
 	},
 };
 /*
@@ -3018,7 +3025,7 @@ const Router = {
 				if (request.method === "GET") {
 					try { await flushExpiredTraffic(env); } catch (e) { }
 					try {
-						await XuiService.syncAll(env);
+						try { await XuiService.reconcile(env, { host: url.hostname, source: "panel" }); } catch (_) { await XuiService.syncAll(env); }
 					const { results } = await env.DB.prepare("SELECT * FROM users ORDER BY id DESC").all();
 						const now = Date.now();
 						const cachedIpsData = await getCachedIps();
@@ -3205,7 +3212,8 @@ const DbService = {
 		schemaPromise = (async () => {
 			try { await db.prepare(`CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, uuid TEXT, limit_gb REAL, expiry_days INTEGER, ips TEXT, connection_type TEXT, tls TEXT, port INTEGER, used_gb REAL DEFAULT 0, is_active INTEGER DEFAULT 1, last_active INTEGER, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`).run(); } catch (e) { }
 			try { await db.prepare("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)").run(); } catch (e) { }
-			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_links (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, client_email TEXT NOT NULL UNIQUE, sub_id TEXT DEFAULT '', inbound_ids TEXT DEFAULT '[]', last_up INTEGER DEFAULT 0, last_down INTEGER DEFAULT 0, last_sync_at TEXT, local_baseline_gb REAL DEFAULT NULL, client_total_bytes INTEGER DEFAULT 0, client_used_bytes INTEGER DEFAULT 0)").run(); } catch (e) { }
+			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_links (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, client_email TEXT NOT NULL UNIQUE, sub_id TEXT DEFAULT '', inbound_ids TEXT DEFAULT '[]', last_up INTEGER DEFAULT 0, last_down INTEGER DEFAULT 0, last_sync_at TEXT, local_baseline_gb REAL DEFAULT NULL, client_total_bytes INTEGER DEFAULT 0, client_used_bytes INTEGER DEFAULT 0, managed INTEGER DEFAULT 0, client_enable INTEGER DEFAULT NULL, external_sub_url TEXT DEFAULT '')").run(); } catch (e) { }
+			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_sync_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, level TEXT, event TEXT, client_email TEXT, username TEXT, message TEXT)").run(); } catch (e) { }
 			try {
 				const { results } = await db.prepare("PRAGMA table_info(users)").all();
 				const existingCols = new Set((results || []).map((r) => r.name));
@@ -3227,7 +3235,7 @@ const DbService = {
 			try {
 				const { results } = await db.prepare("PRAGMA table_info(xui_links)").all();
 				const existingLinkCols = new Set((results || []).map((r) => r.name));
-				for (const col of [{ name: "local_baseline_gb", def: "REAL DEFAULT NULL" }, { name: "client_total_bytes", def: "INTEGER DEFAULT 0" }, { name: "client_used_bytes", def: "INTEGER DEFAULT 0" }]) {
+				for (const col of [{ name: "local_baseline_gb", def: "REAL DEFAULT NULL" }, { name: "client_total_bytes", def: "INTEGER DEFAULT 0" }, { name: "client_used_bytes", def: "INTEGER DEFAULT 0" }, { name: "managed", def: "INTEGER DEFAULT 0" }, { name: "client_enable", def: "INTEGER DEFAULT NULL" }, { name: "external_sub_url", def: "TEXT DEFAULT ''" }]) {
 					if (!existingLinkCols.has(col.name)) { try { await db.prepare(`ALTER TABLE xui_links ADD COLUMN ${col.name} ${col.def}`).run(); } catch (colErr) { } }
 				}
 			} catch (e) { }
@@ -3292,7 +3300,7 @@ function getActiveIpCount(activeIpsJson) {
 // Attach existing 3x-ui clients to Blue Worker users: their configs are
 // merged into the user's subscription and their traffic is synced into
 // the user's shared quota (users.used_gb).
-const XUI_CACHE = { clients: null, clientsAt: 0, cookie: null, cookieAt: 0, cookieKey: "", links: new Map(), syncAt: new Map(), syncAllAt: 0, syncing: new Set() };
+const XUI_CACHE = { clients: null, clientsAt: 0, cookie: null, cookieAt: 0, cookieKey: "", links: new Map(), syncAt: new Map(), syncAllAt: 0, syncing: new Set(), reconcileAt: 0, reconciling: null };
 const XUI_SETTING_KEYS = ["xui_panel_url", "xui_api_token", "xui_username", "xui_password", "xui_sub_url"];
 const xuiNum = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
 const xuiParseMaybe = (v) => { if (typeof v === "string") { try { return JSON.parse(v); } catch (_) { return null; } } return v && typeof v === "object" ? v : null; };
@@ -3386,6 +3394,7 @@ const XuiService = {
             comment: String(c.comment || traffic.comment || ""),
             limitIp: xuiNum(c.limitIp ?? traffic.limitIp),
             inboundIds: ids, inbounds,
+            externalLinks: Array.isArray(c.externalLinks) ? c.externalLinks : (Array.isArray(item.externalLinks) ? item.externalLinks : null),
             _raw: c
         };
     },
@@ -3433,8 +3442,9 @@ const XuiService = {
         XUI_CACHE.clients = clients; XUI_CACHE.clientsAt = Date.now();
         return clients;
     },
-    publicClient(c, linkedUsername) {
-        return { email: c.email, subId: c.subId, enable: c.enable, up: c.up, down: c.down, total: c.total, expiryTime: c.expiryTime, comment: c.comment || "", limitIp: c.limitIp || 0, inboundIds: c.inboundIds, inbounds: c.inbounds, linkedUsername: linkedUsername || null };
+    publicClient(c, linkInfo) {
+        const li = linkInfo && typeof linkInfo === "object" ? linkInfo : { username: linkInfo || null, managed: 0 };
+        return { email: c.email, subId: c.subId, enable: c.enable, up: c.up, down: c.down, total: c.total, expiryTime: c.expiryTime, comment: c.comment || "", limitIp: c.limitIp || 0, inboundIds: c.inboundIds, inbounds: c.inbounds, linkedUsername: li.username || null, managed: li.managed ? 1 : 0, mirror: !!(li.username && li.managed) };
     },
     async setClientEnable(env, client, enable) {
         // New API: POST /clients/update/:email replaces the client row.
@@ -3728,7 +3738,7 @@ const XuiService = {
         if (links.length) XUI_CACHE.links.set(cacheKey, { links, at: Date.now() });
         return links;
     },
-    async getSubscriptionLinks(env, user) {
+    async getSubscriptionLinks(env, user, host = "") {
         try {
             const links = await this.getLinks(env, user.username);
             if (!links.length) return [];
@@ -3740,7 +3750,7 @@ const XuiService = {
             for (const link of links) {
                 const client = clients.find((c) => c.email === link.client_email) || null;
                 const got = await this.fetchClientLinks(env, cfg, link, client);
-                for (const l of got) if (!out.includes(l)) out.push(l);
+                for (const l of got) if (!out.includes(l) && !this.isOwnConfigLink(l, host, user)) out.push(l);
             }
             return out;
         } catch (_) { return []; }
@@ -3763,7 +3773,7 @@ const XuiService = {
             return { name: m ? m[1].trim() : "", text };
         }).filter((p) => p.name);
     },
-    async getClashProxies(env, user) {
+    async getClashProxies(env, user, host = "") {
         try {
             const links = await this.getLinks(env, user.username);
             if (!links.length) return [];
@@ -3780,7 +3790,7 @@ const XuiService = {
                 }
                 try {
                     const r = await this.fetchTimeout(base, { headers: { "User-Agent": "clash" } }, 6000);
-                    if (r.ok) out.push(...this.parseClashProxies(await r.text()));
+                    if (r.ok) out.push(...this.parseClashProxies(await r.text()).filter((p) => !(host && p.text.includes(host))));
                 } catch (_) {}
             }
             return out;
@@ -3792,8 +3802,8 @@ const XuiService = {
     async linkedMap(env) {
         const map = new Map();
         try {
-            const rows = await env.DB.prepare("SELECT username, client_email FROM xui_links").all();
-            for (const r of (rows.results || [])) map.set(r.client_email, r.username);
+            const rows = await env.DB.prepare("SELECT username, client_email, managed FROM xui_links").all();
+            for (const r of (rows.results || [])) map.set(r.client_email, { username: r.username, managed: r.managed ? 1 : 0 });
         } catch (_) {}
         return map;
     },
@@ -3925,7 +3935,15 @@ const XuiService = {
         }
         XUI_CACHE.clients = null;
         if (fields.email && fields.email !== originalEmail) {
+            const renLink = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(originalEmail).first().catch(() => null);
             await env.DB.prepare("UPDATE xui_links SET client_email = ? WHERE client_email = ?").bind(fields.email, originalEmail).run();
+            if (renLink && renLink.managed) {
+                const conflict = await env.DB.prepare("SELECT username FROM users WHERE username = ? COLLATE NOCASE").bind(fields.email).first().catch(() => null);
+                if (!conflict || conflict.username === renLink.username) {
+                    await env.DB.prepare("UPDATE users SET username = ? WHERE username = ?").bind(fields.email, renLink.username).run();
+                    await env.DB.prepare("UPDATE xui_links SET username = ? WHERE client_email = ?").bind(fields.email, fields.email).run();
+                }
+            }
             XUI_CACHE.links.delete(originalEmail);
         }
         try {
@@ -3958,7 +3976,12 @@ const XuiService = {
             }
         }
         if (!done) throw new Error("حذف کلاینت در پنل ثنایی ناموفق بود");
+        const delLink = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(email).first().catch(() => null);
         await env.DB.prepare("DELETE FROM xui_links WHERE client_email = ?").bind(email).run();
+        if (delLink && delLink.managed) {
+            await env.DB.prepare("DELETE FROM users WHERE username = ?").bind(delLink.username).run();
+            await this.logSync(env, "info", "mirror_deleted", email, delLink.username, "کلاینت ثنایی حذف شد؛ کاربر لوکال هم حذف شد");
+        }
         XUI_CACHE.clients = null; XUI_CACHE.links.delete(email);
         return true;
     },
@@ -3982,12 +4005,293 @@ const XuiService = {
         if (linkedUser) await this.syncUser(env, linkedUser, true);
         return this.findClient(env, email, true);
     },
+    // ---------- mirror provisioning + reconciliation (v1.5.0) ----------
+    async getSyncSettings(env) {
+        const out = { autoProvision: true, externalSub: true, countries: 5, publicHost: "", lastSyncAt: 0, lastSyncStatus: "" };
+        try {
+            const rows = await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('xui_auto_provision','xui_external_sub','xui_countries_count','xui_public_host','xui_last_sync_at','xui_last_sync_status')").all();
+            for (const r of (rows.results || [])) {
+                if (r.key === "xui_auto_provision") out.autoProvision = r.value !== "0";
+                if (r.key === "xui_external_sub") out.externalSub = r.value !== "0";
+                if (r.key === "xui_countries_count") out.countries = Math.min(12, Math.max(1, parseInt(r.value) || 5));
+                if (r.key === "xui_public_host") out.publicHost = String(r.value || "");
+                if (r.key === "xui_last_sync_at") out.lastSyncAt = parseInt(r.value) || 0;
+                if (r.key === "xui_last_sync_status") out.lastSyncStatus = String(r.value || "");
+            }
+        } catch (_) {}
+        return out;
+    },
+    async setSetting(env, key, value) {
+        try { await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(key, String(value)).run(); } catch (_) {}
+    },
+    async logSync(env, level, event, clientEmail, username, message) {
+        try {
+            await env.DB.prepare("INSERT INTO xui_sync_log (ts, level, event, client_email, username, message) VALUES (?, ?, ?, ?, ?, ?)")
+                .bind(Date.now(), level || "info", event || "", clientEmail || "", username || "", String(message || "").slice(0, 300)).run();
+            await env.DB.prepare("DELETE FROM xui_sync_log WHERE id NOT IN (SELECT id FROM xui_sync_log ORDER BY id DESC LIMIT 200)").run();
+        } catch (_) {}
+    },
+    async getSyncLog(env, limit = 20) {
+        try {
+            const rows = await env.DB.prepare("SELECT * FROM xui_sync_log ORDER BY id DESC LIMIT ?").bind(limit).all();
+            return rows.results || [];
+        } catch (_) { return []; }
+    },
+    expiryFields(client) {
+        const exp = Number(client && client.expiryTime) || 0;
+        if (!exp) return { expiry_days: null, created_at: new Date().toISOString(), start_on_first_connect: 0 };
+        if (exp < 0) return { expiry_days: Math.max(1, Math.ceil(Math.abs(exp) / 86400000)), created_at: new Date().toISOString(), start_on_first_connect: 1 };
+        const days = Math.max(1, Math.ceil((exp - Date.now()) / 86400000));
+        return { expiry_days: days, created_at: new Date(exp - days * 86400000).toISOString(), start_on_first_connect: 0 };
+    },
+    shuffleArr(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; },
+    async pickMirrorProxies(count) {
+        // Server-side equivalent of the flash quick-create: fastest VIP
+        // proxies from distinct countries. Falls back to untested
+        // distinct-country picks when latency tests cannot run/pass
+        // (auto-rotate replaces broken ones later); [] when lists fail.
+        try {
+            let countries = [];
+            try {
+                const files = await getCachedRepoFile("vip-list");
+                if (Array.isArray(files)) countries = files.filter((f) => f && f.name && f.name.endsWith(".txt")).map((f) => f.name.replace(".txt", "").toUpperCase());
+            } catch (_) {}
+            if (!countries.length) countries = ["DE", "US", "GB", "NL", "FR", "TR"];
+            this.shuffleArr(countries);
+            const candidates = [];
+            for (const cc of countries.slice(0, 12)) {
+                try {
+                    const text = await getCachedRepoFile("proxy_vip/" + cc + ".txt");
+                    if (text) for (const line of parseCleanLines(text)) candidates.push({ proxy: line, country: cc });
+                } catch (_) {}
+            }
+            if (!candidates.length) return [];
+            this.shuffleArr(candidates);
+            const toTest = candidates.slice(0, 50);
+            const tested = await Promise.all(toTest.map(async (item) => {
+                const t0 = Date.now();
+                try {
+                    const s = await Promise.race([
+                        connectProxy(item.proxy, "1.1.1.1", 443, null, true, "one.one.one.one"),
+                        new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 2500))
+                    ]);
+                    if (s) { try { s.close(); } catch (_) {} return { proxy: item.proxy, country: item.country, ping: Date.now() - t0 }; }
+                } catch (_) {}
+                return null;
+            }));
+            const okList = tested.filter(Boolean).sort((a, b) => a.ping - b.ping);
+            const picked = [], seen = new Set();
+            for (const p of okList) { if (!seen.has(p.country)) { seen.add(p.country); picked.push({ proxy: p.proxy, country: p.country }); if (picked.length >= count) break; } }
+            if (!picked.length) {
+                for (const c of candidates) { if (!seen.has(c.country)) { seen.add(c.country); picked.push({ proxy: c.proxy, country: c.country }); if (picked.length >= count) break; } }
+            }
+            return picked;
+        } catch (_) { return []; }
+    },
+    async mirrorIps(host) {
+        try {
+            const data = await getCachedIps();
+            const ips = (data.ips || []).concat(data.ipv6 || []);
+            const doms = data.domains || [];
+            const pick = (list, n) => this.shuffleArr(list.slice()).slice(0, n);
+            let selected = pick(ips, 3).concat(pick(doms, 2));
+            if (selected.length < 5) selected = selected.concat(pick(ips.concat(doms), 5 - selected.length));
+            selected = [...new Set(selected)].slice(0, 5);
+            if (host && !selected.includes(host)) selected.unshift(host);
+            return selected.join("\n");
+        } catch (_) { return host || ""; }
+    },
+    localSubUrl(host, username) {
+        if (!host) return "";
+        return "https://" + host + "/feed/" + encodeURIComponent(username);
+    },
+    async ensureExternalSub(env, client, username, host, sync) {
+        if (!sync.externalSub) return false;
+        const value = this.localSubUrl(host, username);
+        if (!value) { await this.logSync(env, "warn", "external_sub_no_host", client.email, username, "دامنه عمومی پنل هنوز مشخص نیست"); return false; }
+        let existing = Array.isArray(client.externalLinks) ? client.externalLinks : null;
+        if (existing === null) {
+            const got = await this.getClientRaw(env, client.email).catch(() => null);
+            if (!got) { await this.logSync(env, "warn", "external_sub_legacy", client.email, username, "پنل ثنایی قدیمی است؛ اکسترنال ساب پشتیبانی نمی‌شود"); return false; }
+            existing = Array.isArray(got.raw.externalLinks) ? got.raw.externalLinks : [];
+        }
+        const norm = (e) => {
+            const o = { kind: String(e.kind || "link"), value: String(e.value || ""), remark: String(e.remark || ""), enable: e.enable !== false, expiryTime: Number(e.expiryTime) || 0 };
+            if (e.namePrefix) o.namePrefix = String(e.namePrefix);
+            return o;
+        };
+        const kept = existing.map(norm).filter((e) => e.value && e.value !== value && !(e.kind === "subscription" && e.remark === "Blue Worker"));
+        if (existing.some((e) => String(e.value || "") === value)) {
+            try { await env.DB.prepare("UPDATE xui_links SET external_sub_url = ? WHERE client_email = ?").bind(value, client.email).run(); } catch (_) {}
+            return false;
+        }
+        const entry = { kind: "subscription", value, remark: "Blue Worker", enable: true, expiryTime: client.expiryTime > 0 ? client.expiryTime : 0 };
+        try {
+            await this.request(env, "/clients/" + encodeURIComponent(client.email) + "/externalLinks", { method: "POST", body: { externalLinks: kept.concat([entry]) } });
+            try { await env.DB.prepare("UPDATE xui_links SET external_sub_url = ? WHERE client_email = ?").bind(value, client.email).run(); } catch (_) {}
+            await this.logSync(env, "info", "external_sub_added", client.email, username, value);
+            return true;
+        } catch (e) {
+            await this.logSync(env, "warn", "external_sub_failed", client.email, username, String((e && e.message) || e));
+            return false;
+        }
+    },
+    isOwnConfigLink(link, host, user) {
+        const l = String(link || "");
+        if (!l) return true;
+        if (host && (l.includes("@" + host + ":") || l.includes("host=" + host) || l.includes("sni=" + host) || l.includes(encodeURIComponent(host)))) return true;
+        if (user && user.uuid && l.includes(user.uuid) && l.includes("/stream/")) return true;
+        return false;
+    },
+    async provisionMirror(env, client, sync, host, counts) {
+        const email = client.email;
+        const existingUser = await env.DB.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE").bind(email).first();
+        const usedGb = (xuiNum(client.up) + xuiNum(client.down)) / 1073741824;
+        if (existingUser) {
+            const otherLink = await env.DB.prepare("SELECT * FROM xui_links WHERE username = ?").bind(existingUser.username).first();
+            if (otherLink) {
+                counts.skipped++;
+                await this.logSync(env, "warn", "provision_conflict", email, existingUser.username, "کاربر هم‌نام به کلاینت دیگری وصل است");
+                return null;
+            }
+            await env.DB.prepare("INSERT INTO xui_links (username, client_email, sub_id, inbound_ids, last_up, last_down, local_baseline_gb, client_total_bytes, client_used_bytes, managed, client_enable, last_sync_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
+                .bind(existingUser.username, email, client.subId || "", JSON.stringify(client.inboundIds || []), client.up, client.down, Number(existingUser.used_gb) || 0, xuiNum(client.total), xuiNum(client.up) + xuiNum(client.down), 0, client.enable ? 1 : 0).run();
+            counts.linked++;
+            await this.logSync(env, "info", "provision_linked_existing", email, existingUser.username, "کاربر موجود هم‌نام وصل شد");
+            return existingUser.username;
+        }
+        const proxies = await this.pickMirrorProxies(sync.countries);
+        const ips = await this.mirrorIps(host);
+        const exp = this.expiryFields(client);
+        const uuid = crypto.randomUUID();
+        const todayUtc = Math.floor(Date.now() / 86400000) * 86400000;
+        await env.DB.prepare("INSERT INTO users (username, uuid, limit_gb, expiry_days, ips, connection_type, tls, port, fingerprint, used_gb, lifetime_used_gb, created_at, is_active, user_socks5, ip_operator, ip_count, auto_rotate_ip, rotate_time, auto_rotate_user_proxy, start_on_first_connect, trojan_hash, enable_direct, last_reset_vol_time, last_reset_req_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(email, uuid, client.total > 0 ? client.total / 1073741824 : null, exp.expiry_days, ips || null, "vless", "on", "443", "unsafe", usedGb, usedGb, exp.created_at, client.enable ? 1 : 0, proxies.length ? JSON.stringify(proxies) : null, "all|mixed", 10, 1, 5, 1, exp.start_on_first_connect, sha224Pure(uuid), 0, todayUtc, todayUtc).run();
+        await env.DB.prepare("INSERT INTO xui_links (username, client_email, sub_id, inbound_ids, last_up, last_down, local_baseline_gb, client_total_bytes, client_used_bytes, managed, client_enable, last_sync_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
+            .bind(email, email, client.subId || "", JSON.stringify(client.inboundIds || []), client.up, client.down, usedGb, xuiNum(client.total), xuiNum(client.up) + xuiNum(client.down), 1, client.enable ? 1 : 0).run();
+        counts.created++;
+        await this.logSync(env, "info", "provision_created", email, email, proxies.length ? ("کاربر لوکال ساخته شد (" + proxies.length + " کشور)") : "کاربر لوکال ساخته شد؛ پروکسی در سینک بعدی تلاش می‌شود");
+        return email;
+    },
+    async propagateMaster(env, client, link) {
+        // xui is master for managed mirrors: quota + expiry always,
+        // enable only when it changed on the xui side since last sync
+        // (so manual local disables / quota deactivation are not undone).
+        const exp = this.expiryFields(client);
+        await env.DB.prepare("UPDATE users SET limit_gb = ?, expiry_days = ?, created_at = ?, start_on_first_connect = ? WHERE username = ?")
+            .bind(client.total > 0 ? client.total / 1073741824 : null, exp.expiry_days, exp.created_at, exp.start_on_first_connect, link.username).run();
+        const stored = link.client_enable === null || link.client_enable === undefined ? null : Number(link.client_enable);
+        const cur = client.enable ? 1 : 0;
+        if (stored !== null && stored !== cur) {
+            if (cur === 1) await env.DB.prepare("UPDATE users SET is_active = 1, xui_quota_disabled = 0 WHERE username = ?").bind(link.username).run();
+            else await env.DB.prepare("UPDATE users SET is_active = 0 WHERE username = ?").bind(link.username).run();
+        }
+    },
+    async reconcile(env, opts = {}) {
+        const counts = { created: 0, linked: 0, skipped: 0, updated: 0, renamed: 0, deleted: 0, unlinked: 0, externalAdded: 0, errors: 0, clients: 0 };
+        if (XUI_CACHE.reconciling) return XUI_CACHE.reconciling;
+        if (!opts.force && Date.now() - XUI_CACHE.reconcileAt < 60000) return { ...counts, throttled: true };
+        const run = (async () => {
+            XUI_CACHE.reconcileAt = Date.now();
+            try {
+                const cfg = await this.getConfig(env);
+                if (!this.isConfigured(cfg)) return { ...counts, configured: false };
+                const sync = await this.getSyncSettings(env);
+                let host = String(opts.host || sync.publicHost || env.PUBLIC_HOSTNAME || "");
+                if (opts.host && opts.host !== sync.publicHost) await this.setSetting(env, "xui_public_host", opts.host);
+                const clients = await this.listClients(env, true, 0);
+                counts.clients = clients.length;
+                const linkRows = (await env.DB.prepare("SELECT * FROM xui_links").all()).results || [];
+                const byEmail = new Map(linkRows.map((l) => [l.client_email, l]));
+                const bySubId = new Map(linkRows.filter((l) => l.sub_id).map((l) => [l.sub_id, l]));
+                const clientEmails = new Set(clients.map((c) => c.email));
+                // deletions / renames (skip when list is empty: likely an
+                // outage or partial response, never mass-delete mirrors)
+                if (clients.length > 0) {
+                    for (const link of linkRows) {
+                        if (clientEmails.has(link.client_email)) continue;
+                        const renamedTo = clients.find((c) => link.sub_id && c.subId && c.subId === link.sub_id && !byEmail.has(c.email));
+                        if (renamedTo) {
+                            await env.DB.prepare("UPDATE xui_links SET client_email = ? WHERE id = ?").bind(renamedTo.email, link.id).run();
+                            byEmail.delete(link.client_email); link.client_email = renamedTo.email; byEmail.set(link.client_email, link);
+                            counts.renamed++;
+                            if (link.managed) {
+                                const conflict = await env.DB.prepare("SELECT username FROM users WHERE username = ? COLLATE NOCASE").bind(renamedTo.email).first();
+                                if (!conflict || conflict.username === link.username) {
+                                    await env.DB.prepare("UPDATE users SET username = ? WHERE username = ?").bind(renamedTo.email, link.username).run();
+                                    await env.DB.prepare("UPDATE xui_links SET username = ? WHERE id = ?").bind(renamedTo.email, link.id).run();
+                                    link.username = renamedTo.email;
+                                }
+                            }
+                            await this.logSync(env, "info", "client_renamed", renamedTo.email, link.username, "تغییر نام کلاینت ثنایی اعمال شد");
+                            continue;
+                        }
+                        if (link.managed) {
+                            await env.DB.prepare("DELETE FROM users WHERE username = ?").bind(link.username).run();
+                            counts.deleted++;
+                            await this.logSync(env, "info", "mirror_deleted", link.client_email, link.username, "کلاینت ثنایی حذف شده؛ کاربر لوکال هم حذف شد");
+                        } else {
+                            counts.unlinked++;
+                            await this.logSync(env, "info", "link_removed", link.client_email, link.username, "کلاینت ثنایی حذف شده؛ فقط اتصال قطع شد");
+                        }
+                        await env.DB.prepare("DELETE FROM xui_links WHERE id = ?").bind(link.id).run();
+                        byEmail.delete(link.client_email);
+                    }
+                } else if (linkRows.length) {
+                    await this.logSync(env, "warn", "reconcile_empty_list", "", "", "لیست کلاینت‌های ثنایی خالی برگشت؛ حذف‌ها انجام نشد");
+                }
+                for (const client of clients) {
+                    try {
+                        let link = byEmail.get(client.email) || (client.subId ? bySubId.get(client.subId) : null);
+                        if (!link) {
+                            if (!sync.autoProvision) { counts.skipped++; continue; }
+                            const username = await this.provisionMirror(env, client, sync, host, counts);
+                            if (!username) continue;
+                            link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(client.email).first();
+                            if (!link) continue;
+                            byEmail.set(client.email, link);
+                        }
+                        if (link.managed) {
+                            await this.propagateMaster(env, client, link);
+                            const u = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(link.username).first();
+                            if (u && !u.user_socks5) {
+                                const proxies = await this.pickMirrorProxies(sync.countries);
+                                if (proxies.length) await env.DB.prepare("UPDATE users SET user_socks5 = ? WHERE username = ?").bind(JSON.stringify(proxies), link.username).run();
+                            }
+                        }
+                        const user = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(link.username).first();
+                        if (user) await this.syncUser(env, user, true);
+                        if (await this.ensureExternalSub(env, client, link.username, host, sync)) counts.externalAdded++;
+                        const freshClient = (XUI_CACHE.clients || []).find((c) => c.email === client.email) || client;
+                        try { await env.DB.prepare("UPDATE xui_links SET client_enable = ? WHERE id = ?").bind(freshClient.enable ? 1 : 0, link.id).run(); } catch (_) {}
+                        counts.updated++;
+                    } catch (e) {
+                        counts.errors++;
+                        await this.logSync(env, "error", "reconcile_client_error", client.email, "", String((e && e.message) || e));
+                    }
+                }
+                await this.setSetting(env, "xui_last_sync_at", Date.now());
+                await this.setSetting(env, "xui_last_sync_status", "ok created=" + counts.created + " linked=" + counts.linked + " updated=" + counts.updated + " deleted=" + counts.deleted + " errors=" + counts.errors);
+                return { ...counts, configured: true };
+            } catch (e) {
+                counts.errors++;
+                await this.setSetting(env, "xui_last_sync_at", Date.now());
+                await this.setSetting(env, "xui_last_sync_status", "error: " + String((e && e.message) || e).slice(0, 200));
+                await this.logSync(env, "error", "reconcile_failed", "", "", String((e && e.message) || e));
+                if (opts.throwOnError) throw e;
+                return { ...counts, configured: true, error: String((e && e.message) || e) };
+            } finally { XUI_CACHE.reconciling = null; }
+        })();
+        XUI_CACHE.reconciling = run;
+        return run;
+    },
     async handleApi(request, url, env) {
         const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
         try {
             if (url.pathname === "/api/xui/settings" && request.method === "GET") {
                 const cfg = await this.getConfig(env);
-                return json({ success: true, panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password });
+                const sync = await this.getSyncSettings(env);
+                return json({ success: true, panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, sync_log: await this.getSyncLog(env, 20) });
             }
             if (url.pathname === "/api/xui/settings" && request.method === "POST") {
                 const body = await request.json().catch(() => ({}));
@@ -4002,6 +4306,10 @@ const XuiService = {
                 else if (body.api_token) stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_api_token', ?)").bind(String(body.api_token).trim()));
                 if (body.clear_password) stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_password', '')"));
                 else if (body.password) stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_password', ?)").bind(String(body.password)));
+                if (body.auto_provision !== undefined) stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_auto_provision', ?)").bind(body.auto_provision ? "1" : "0"));
+                if (body.external_sub !== undefined) stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_external_sub', ?)").bind(body.external_sub ? "1" : "0"));
+                if (body.countries_count !== undefined) stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_countries_count', ?)").bind(String(Math.min(12, Math.max(1, parseInt(body.countries_count) || 5)))));
+                if (body.public_host) stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_public_host', ?)").bind(String(body.public_host).trim()));
                 await env.DB.batch(stmts);
                 XUI_CACHE.clients = null; XUI_CACHE.cookie = null; XUI_CACHE.links.clear();
                 return json({ success: true });
@@ -4013,6 +4321,7 @@ const XuiService = {
             if (url.pathname === "/api/xui/clients" && request.method === "GET") {
                 const cfg = await this.getConfig(env);
                 if (!this.isConfigured(cfg)) return json({ success: false, configured: false, error: "پنل ثنایی تنظیم نشده است؛ از تنظیمات پنل، آدرس و توکن ثنایی را وارد کنید." }, 400);
+                try { await this.reconcile(env, { host: url.hostname, source: "xui-tab" }); } catch (_) {}
                 const clients = await this.listClients(env, url.searchParams.get("force") === "1");
                 const linked = await this.linkedMap(env);
                 return json({ success: true, configured: true, clients: clients.map((c) => this.publicClient(c, linked.get(c.email))) });
@@ -4042,6 +4351,7 @@ const XuiService = {
                 const body = await request.json().catch(() => ({}));
                 const fields = this.sanitizeClientFields(body);
                 const client = await this.createClient(env, fields);
+                try { await this.reconcile(env, { force: true, host: url.hostname, source: "create" }); } catch (_) {}
                 const linked = await this.linkedMap(env);
                 return json({ success: true, client: client ? this.publicClient(client, linked.get(fields.email)) : null });
             }
@@ -4051,6 +4361,7 @@ const XuiService = {
                 if (!originalEmail) return json({ success: false, error: "ایمیل کلاینت لازم است" }, 400);
                 const fields = this.sanitizeClientFields(body);
                 const client = await this.updateClient(env, originalEmail, fields);
+                try { await this.reconcile(env, { force: true, host: url.hostname, source: "update" }); } catch (_) {}
                 const linked = await this.linkedMap(env);
                 return json({ success: true, client: client ? this.publicClient(client, linked.get(fields.email)) : null });
             }
@@ -4116,6 +4427,10 @@ const XuiService = {
                 await env.DB.prepare("DELETE FROM xui_links WHERE username = ? AND client_email = ?").bind(username, email).run();
                 XUI_CACHE.links.delete(email);
                 return json({ success: true });
+            }
+            if (url.pathname === "/api/xui/reconcile" && request.method === "POST") {
+                const result = await this.reconcile(env, { force: true, host: url.hostname, source: "manual" });
+                return json({ success: !result.error, ...result });
             }
             if (url.pathname === "/api/xui/sync" && request.method === "POST") {
                 const body = await request.json().catch(() => ({}));
@@ -4321,7 +4636,7 @@ const SubscriptionService = {
 			"# Description: Secure Node Configurations",
 			""
 		].join("\n");
-		if (env) { try { const xuiLinks = await XuiService.getSubscriptionLinks(env, user); for (const l of xuiLinks) if (!links.includes(l)) links.push(l); } catch (_) {} }
+		if (env) { try { const xuiLinks = await XuiService.getSubscriptionLinks(env, user, host); for (const l of xuiLinks) if (!links.includes(l)) links.push(l); } catch (_) {} }
 			const plainContent = noise + links.join("\n");
 		const subContent = btoa(unescape(encodeURIComponent(plainContent)));
 		const liveUsedGbForHeader = (user.used_gb || 0) + ((GLOBAL_TRAFFIC_CACHE.get(user.username) || 0) / (1024 * 1024 * 1024));
@@ -4559,7 +4874,7 @@ const SubscriptionService = {
 			"      - \"+.twitter.com\"\n" +
 			"      - \"+.instagram.com\"\n" +
 			"      - \"+.telegram.org\"\n\n";
-		if (env) { try { const clashProxies = await XuiService.getClashProxies(env, user); for (const p of clashProxies) { let nm = p.name; if (proxyNames.includes(nm)) nm = nm + "-xui"; proxyNames.push(nm); yamlProxies.push((nm === p.name ? p.text : p.text.replace(/name:\s*"?[^"\n,}]+"?/, 'name: "' + nm + '"')) + "\n"); } } catch (_) {} }
+		if (env) { try { const clashProxies = await XuiService.getClashProxies(env, user, host); for (const p of clashProxies) { let nm = p.name; if (proxyNames.includes(nm)) nm = nm + "-xui"; proxyNames.push(nm); yamlProxies.push((nm === p.name ? p.text : p.text.replace(/name:\s*"?[^"\n,}]+"?/, 'name: "' + nm + '"')) + "\n"); } } catch (_) {} }
 			const quotedProxyNames = proxyNames.map((n) => "      - " + JSON.stringify(n) + "\n").join("");
 		yamlStr += "proxies:\n" + yamlProxies.join("") + "\n";
 		yamlStr += "proxy-groups:\n" +
@@ -7372,7 +7687,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-8 text-center flex flex-col items-center gap-4 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.4.1</span>
+			<span>v1.5.0</span>
 		</div>
 		<div class="p-4 bg-zinc-50 dark:bg-zinc-900/20 text-zinc-500 rounded-full mb-2">
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -7433,7 +7748,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.4.1</span>
+			<span>v1.5.0</span>
 		</div>
 		<h2 class="text-xl font-bold mb-2 text-center text-zinc-600 dark:text-zinc-400">تنظیم رمز عبور جدید</h2>
 		<p class="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">این اولین ورود شما به پـنـل مدیریت است. لطفاً رمز عبور خود را تعیین کنید.</p>
@@ -7522,7 +7837,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.4.1</span>
+			<span>v1.5.0</span>
 		</div>
 		<div id="login-section">
 			<h2 class="text-xl font-bold mb-6 text-center text-zinc-600 dark:text-zinc-400">ورود به پـنـل مدیریت</h2>
@@ -7848,7 +8163,7 @@ const HTML_TEMPLATES = {
 			<div class="flex flex-row justify-between items-center w-full md:w-auto gap-2">
 				<h1 class="text-lg font-bold flex items-center gap-2 flex-shrink-0" dir="ltr">
 					⚡️ BLUE WORKER
-					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.4.1</span>
+					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.5.0</span>
 				</h1>
 				<div class="flex items-center gap-2">
 					<div class="flex items-center gap-2 sm:gap-3 bg-gray-100 dark:bg-zinc-800/60 px-3 py-1.5 rounded-full border border-gray-200 dark:border-amoled-border/80 shadow-sm flex-shrink-0" dir="ltr">
@@ -9420,6 +9735,14 @@ const HTML_TEMPLATES = {
 								<button type="button" id="xui-test-btn" onclick="testXuiConnection()" class="flex-1 py-2.5 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 font-bold rounded-xl text-xs">تست اتصال</button>
 							</div>
 							<p id="xui-settings-status" class="text-[11px] text-gray-500 dark:text-zinc-400"></p>
+							<div class="space-y-2 pt-2 border-t border-gray-200 dark:border-zinc-800">
+								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300 cursor-pointer"><span>ساخت خودکار کاربر لوکال برای هر کلاینت ثنایی</span><input type="checkbox" id="xui-auto-provision" class="w-4 h-4 cursor-pointer" style="accent-color:#16a34a"></label>
+								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300 cursor-pointer"><span>افزودن خودکار اکسترنال ساب به کلاینت ثنایی</span><input type="checkbox" id="xui-external-sub" class="w-4 h-4 cursor-pointer" style="accent-color:#16a34a"></label>
+								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300"><span>تعداد کشورها (پروکسی)</span><input type="number" id="xui-countries-count" min="1" max="12" value="5" class="w-16 p-1.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-lg text-xs text-center text-gray-900 dark:text-zinc-100"></label>
+								<button type="button" id="xui-reconcile-btn" onclick="reconcileXuiNow()" class="w-full py-2.5 bg-black text-white dark:bg-white dark:text-black font-bold rounded-xl text-xs">همگام‌سازی همه</button>
+								<p id="xui-sync-status" class="text-[11px] text-gray-500 dark:text-zinc-400"></p>
+								<div id="xui-sync-log" class="space-y-1 max-h-32 overflow-y-auto"></div>
+							</div>
 						</div>
 					</div>
 <div class="pt-4 border-t-2 border-gray-300 dark:border-zinc-700">
@@ -11973,6 +12296,9 @@ async function executeRocketCreate() {
 						startIndex += rowCount;
 					}
 					let locBadge = '';
+					const xuiBadge = (user.xui_links && user.xui_links.some(function(l) { return l.managed; }))
+						? '<span class="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-black text-white dark:bg-white dark:text-black whitespace-nowrap">همگام با ثنایی</span>'
+						: (user.xui_links && user.xui_links.length ? '<span class="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 whitespace-nowrap">وصل به ثنایی</span>' : '');
 					if (allFlagsHtml.length > 0) {
 						locBadge = '<div class="flex flex-col gap-0.5 justify-center items-center mt-1 w-max mx-auto drop-shadow-sm" dir="ltr">' + rowsHtml + '</div>';
 					}
@@ -12021,7 +12347,7 @@ async function executeRocketCreate() {
 											'<input type="checkbox" name="select-user" value="' + encodeURIComponent(user.username) + '" onchange="onUserSelectChange(this)" ' + isChecked + ' class="w-4 h-4 rounded border-2 border-gray-300 dark:border-zinc-700 text-green-600 bg-white dark:bg-zinc-900 checked:bg-green-600 checked:border-green-600 focus:ring-green-500/50 focus:ring-offset-0 transition-all cursor-pointer flex-shrink-0" style="filter: none !important; accent-color: #16a34a !important;">' +
 											(!isEffectivelyActive ? '<span class="w-2.5 h-2.5 rounded-full bg-red-500 shadow-[0_0_5px_rgba(239,68,68,0.5)] flex-shrink-0"></span>' : (user.is_online === 1 ? '<span class="w-2.5 h-2.5 rounded-full bg-green-500 shadow-[0_0_5px_rgba(34,197,94,0.5)] flex-shrink-0 animate-pulse"></span>' : '<span class="w-2.5 h-2.5 rounded-full bg-gray-300 dark:bg-black flex-shrink-0"></span>')) +
 											'<span class="font-black text-gray-900 dark:text-zinc-100 text-sm truncate max-w-[85px] min-[380px]:max-w-[120px]">' + user.username + '</span>' +
-											'<div class="scale-90 origin-right flex-shrink-0">' + locBadge + '</div>' +
+											'<div class="scale-90 origin-right flex-shrink-0">' + locBadge + xuiBadge + '</div>' +
 										'</div>' +
 										'<div class="flex items-center flex-shrink-0">' +
 											'<div class="grid grid-cols-2 gap-1.5">' +
@@ -13279,6 +13605,13 @@ window.fillPatternihaValues = function() {
 				document.getElementById('xui-api-token').placeholder = data.has_token ? '•••••••• (ذخیره شده؛ برای تغییر مقدار جدید وارد کنید)' : 'API Token (نسخه‌های جدید)';
 				document.getElementById('xui-password').value = '';
 				document.getElementById('xui-password').placeholder = data.has_password ? '•••••••• (ذخیره شده)' : 'رمز پنل';
+				const ap = document.getElementById('xui-auto-provision'); if (ap) ap.checked = data.auto_provision !== false;
+				const es = document.getElementById('xui-external-sub'); if (es) es.checked = data.external_sub !== false;
+				const cc = document.getElementById('xui-countries-count'); if (cc) cc.value = data.countries_count || 5;
+				const st = document.getElementById('xui-sync-status');
+				if (st) st.innerText = data.last_sync_at ? ('آخرین همگام‌سازی: ' + new Date(data.last_sync_at).toLocaleString('fa-IR') + ' — ' + (data.last_sync_status || '')) : 'هنوز همگام‌سازی انجام نشده است.';
+				const lg = document.getElementById('xui-sync-log');
+				if (lg) lg.innerHTML = (data.sync_log || []).map(function(l) { return '<p class="text-[10px] ' + (l.level === 'error' ? 'text-red-500' : l.level === 'warn' ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-zinc-400') + '">' + xuiEsc(l.client_email || '') + ' ' + xuiEsc(l.message || l.event || '') + '</p>'; }).join('');
 			} catch (e) {}
 		}
 		async function saveXuiSettings() {
@@ -13290,6 +13623,10 @@ window.fillPatternihaValues = function() {
 					panel_url: document.getElementById('xui-panel-url').value.trim(),
 					sub_url: document.getElementById('xui-sub-url').value.trim(),
 					username: document.getElementById('xui-username').value.trim(),
+					auto_provision: document.getElementById('xui-auto-provision').checked,
+					external_sub: document.getElementById('xui-external-sub').checked,
+					countries_count: parseInt(document.getElementById('xui-countries-count').value) || 5,
+					public_host: window.location.host,
 					api_token: document.getElementById('xui-api-token').value.trim(),
 					password: document.getElementById('xui-password').value
 				}) });
@@ -13309,6 +13646,22 @@ window.fillPatternihaValues = function() {
 				status.innerText = (res.ok && data.success) ? ('✅ اتصال برقرار است. تعداد کلاینت‌ها: ' + data.count) : ('❌ ' + (data.error || 'اتصال ناموفق'));
 			} catch (e) { status.innerText = '❌ خطا در ارتباط با سرور'; }
 			finally { btn.disabled = false; }
+		}
+		async function reconcileXuiNow() {
+			const btn = document.getElementById('xui-reconcile-btn');
+			const status = document.getElementById('xui-sync-status');
+			if (btn) btn.disabled = true;
+			if (status) status.innerText = 'در حال همگام‌سازی...';
+			try {
+				const res = await fetch('/api/xui/reconcile', { method: 'POST' });
+				const data = await res.json();
+				if (res.ok && data.success) {
+					showToast('همگام‌سازی انجام شد: ساخته ' + (data.created || 0) + '، وصل ' + (data.linked || 0) + '، حذف ' + (data.deleted || 0), 'success');
+					if (typeof loadUsers === 'function') loadUsers(true);
+					window.xuiTabLoaded = false;
+				} else showToast('❌ ' + (data.error || 'همگام‌سازی ناموفق'), 'error');
+			} catch (e) { showToast('❌ خطا در همگام‌سازی', 'error'); }
+			finally { if (btn) btn.disabled = false; loadXuiSettings(); }
 		}
 		async function loadXuiUserLinks(username) {
 			window.xuiLinkedEmails = [];
@@ -13481,7 +13834,7 @@ window.fillPatternihaValues = function() {
 						? '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400 border border-red-300 dark:border-red-700">منقضی</span>'
 						: '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-400 border border-green-300 dark:border-green-700">فعال</span>';
 				const inbounds = (c.inbounds || []).map(function(i) { return (i.remark || i.protocol || '') + (i.protocol ? ' (' + i.protocol + ')' : ''); }).join('، ');
-				const linked = c.linkedUsername ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-black text-white dark:bg-white dark:text-black">وصل به: ' + xuiEsc(c.linkedUsername) + '</span>' : '';
+				const linked = c.linkedUsername ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-black text-white dark:bg-white dark:text-black">' + (c.managed ? 'همگام با ثنایی: ' : 'وصل به: ') + xuiEsc(c.linkedUsername) + '</span>' : '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">بدون کاربر لوکال</span>';
 				return '<div class="bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-3 shadow-sm hover:shadow-md hover:border-zinc-400 dark:hover:border-zinc-500/50 transition cursor-pointer" onclick="openXuiClientEdit(' + x.i + ')">'
 					+ '<div class="flex items-center justify-between gap-2 mb-2"><span dir="ltr" class="font-black text-sm text-gray-900 dark:text-zinc-100 truncate">' + xuiEsc(c.email) + '</span>' + stateBadge + '</div>'
 					+ '<div class="text-[11px] text-gray-500 dark:text-zinc-400 mb-2">' + xuiEsc(inbounds || 'بدون اینباند') + '</div>'
@@ -14136,8 +14489,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.4.1';
+		const CURRENT_VERSION = '1.5.0';
 		const CHANGELOG = {
+			'1.5.0': 'ساخت خودکار کاربر لوکال برای هر کلاینت ثنایی + اکسترنال ساب + همگام‌سازی هر دقیقه',
 			'1.4.1': 'حجم مشترک دوطرفه: مصرف لوکال هم از حجم کلاینت ثنایی کم می‌شود و هر دو طرف با اتمام حجم غیرفعال می‌شوند',
 			'1.4.0': 'تب‌های کاربران لوکال و ثنایی + مدیریت کامل کلاینت‌های ثنایی',
 			'1.3.0': 'دیپلوی خودکار از گیت‌هاب',

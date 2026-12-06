@@ -20,6 +20,9 @@ binding = "DB"
 database_name = "blue-worker-db"
 database_id = "61b506ec-efc5-4609-945b-402b4381c0af"
 
+[triggers]
+crons = ["* * * * *"]
+
 [observability]
 enabled = true
 head_sampling_rate = 1
