@@ -81,7 +81,7 @@ Do not paste tokens into chat or commit them; GitHub secrets only.
 
 ## Versioning
 
-Versions were renumbered from 1 (current: **v1.7.0** = generation 1, seventh
+Versions were renumbered from 1 (current: **v1.8.0** = generation 1, eighth
 update, fix counter 0). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
 fix = patch+1 (`1.4.0 -> 1.4.1`), big rewrite = major+1 (`1.x -> 2.0.0`).
 `CURRENT_VERSION` in `Source.js` is the single source of truth; keep
@@ -228,3 +228,20 @@ delta only). The main local card shows کل حجم / مصرف لوکال /
 attached client whose past Sanaei usage was never part of `used_gb`,
 the one-time backfill can make local+Sanaei exceed `used_gb` until
 the next volume reset; from then on the split is exact.
+
+1.8.0 quick settings on the local user card + instant subscription
+propagation: expandable per-card controls (fragment on/off + operator
+presets, fingerprint, iPhone mode = fragment off + Safari, ECH,
+direct, clean IP, port, protocol, refresh country proxies, reset
+volume/time, enable/disable) save immediately via the partial-update
+endpoint `POST /api/users/:username/quick` (whitelisted fields only),
+with config-status chips (fragment/fingerprint/ALPN) and a copy
+test-config button (`POST /api/users/:username/test-config`). Every
+local change (quick, full edit, toggle, reset) immediately rewrites
+our Sanaei externalLinks entry to the local feed URL with a fresh
+`?rev=<timestamp>` via the dedicated externalLinks endpoint only
+(other links preserved, read-back verified, rapid changes coalesced);
+failure never fails the local save. `profile-update-interval` is now
+1 (was 12); feed/YAML keep `Cache-Control: no-store` and ignore the
+`rev` query. Note: client apps may still cache until their own
+subscription refresh.

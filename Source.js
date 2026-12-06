@@ -2946,6 +2946,87 @@ const Router = {
 			const pathParts = url.pathname.split("/");
 			const isUserAction = pathParts.length > 3;
 			if (isUserAction) {
+				const _actionPart = pathParts.length > 4 ? safeDecodeURI(pathParts[pathParts.length - 1]) : "";
+				if ((_actionPart === "quick" || _actionPart === "test-config") && (request.method === "POST" || request.method === "PATCH")) {
+					const qUsername = safeDecodeURI(pathParts[pathParts.length - 2]);
+					const qUser = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(qUsername).first();
+					if (!qUser) return new Response(JSON.stringify({ success: false, error: "کاربر پیدا نشد" }), { status: 404, headers: { "Content-Type": "application/json" } });
+					const configStatus = (u) => ({ fragment: !!(u.frag_len && u.frag_int), frag_len: u.frag_len || "", frag_int: u.frag_int || "", fingerprint: (!u.fingerprint || u.fingerprint === "unsafe") ? "chrome" : u.fingerprint, alpn: "http/1.1", ech: !!u.ech, enable_direct: u.enable_direct !== 0, port: u.port || "443", connection_type: u.connection_type || "vless", clean_ip: u.ips || "", is_active: u.is_active !== 0 });
+					if (_actionPart === "test-config") {
+						const subRes = await SubscriptionService.generateText(Object.assign({}, qUser, { enable_direct: 1 }), url.hostname, env);
+						const plain = decodeURIComponent(escape(atob(await subRes.text())));
+						const cfgLine = plain.split("\n").map((x) => x.trim()).find((x) => /^(vless|trojan|ss):\/\//.test(x) && (x.includes("/stream/") || x.includes("%2Fstream%2F")) && !x.includes("@0.0.0.0:")) || "";
+						return new Response(JSON.stringify({ success: !!cfgLine, config: cfgLine, config_status: configStatus(qUser) }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+					}
+					const body = await readJsonBody(request);
+					const sets = [], binds = [];
+					const setField = (col, val) => { sets.push(col + " = ?"); binds.push(val); };
+					const bad = (msg) => new Response(JSON.stringify({ success: false, error: msg }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } });
+					const presets = { mci: ["10-30", "2-5"], irancell: ["100-200", "5-10"], rightel: ["50-100", "2-5"], tci: ["50-200", "1-3"], gaming: ["200-3000", "1-2"] };
+					if (body.iphone_mode === true) { setField("frag_len", ""); setField("frag_int", ""); setField("fingerprint", "safari"); }
+					if (body.fragment !== undefined) {
+						if (body.fragment) { setField("frag_len", qUser.frag_len || "200-3000"); setField("frag_int", qUser.frag_int || "1-2"); }
+						else { setField("frag_len", ""); setField("frag_int", ""); }
+					}
+					if (body.frag_preset !== undefined) {
+						const pr = presets[String(body.frag_preset)];
+						if (!pr) return bad("پریست فرگمنت نامعتبر است");
+						setField("frag_len", pr[0]); setField("frag_int", pr[1]);
+					}
+					if (body.frag_len !== undefined || body.frag_int !== undefined) {
+						const fl = String(body.frag_len !== undefined ? body.frag_len : (qUser.frag_len || "")).trim();
+						const fi = String(body.frag_int !== undefined ? body.frag_int : (qUser.frag_int || "")).trim();
+						if ((fl && !/^\d+-\d+$/.test(fl)) || (fi && !/^\d+-\d+$/.test(fi))) return bad("فرمت فرگمنت نامعتبر است");
+						setField("frag_len", fl); setField("frag_int", fi);
+					}
+					if (body.fingerprint !== undefined && body.iphone_mode !== true) {
+						if (!["chrome", "safari", "firefox", "edge", "android", "ios"].includes(String(body.fingerprint))) return bad("فینگرپرینت نامعتبر است");
+						setField("fingerprint", String(body.fingerprint));
+					}
+					if (body.ech !== undefined) {
+						if (typeof body.ech === "boolean") setField("ech", body.ech ? "cloudflare-ech.com+udp://1.1.1.1" : null);
+						else { const ev = String(body.ech || "").trim(); if (ev.length > 300 || /\s/.test(ev)) return bad("مقدار ECH نامعتبر است"); setField("ech", ev || null); }
+					}
+					if (body.enable_direct !== undefined) setField("enable_direct", body.enable_direct ? 1 : 0);
+					if (body.clean_ip !== undefined) {
+						const cip = String(body.clean_ip || "").trim();
+						if (cip && !/^[a-zA-Z0-9.\-\[\]:]+$/.test(cip)) return bad("آی‌پی تمیز نامعتبر است");
+						setField("ips", cip || null);
+					}
+					if (body.port !== undefined) {
+						const ports = String(body.port).split(",").map((x) => x.trim()).filter(Boolean);
+						if (!ports.length || ports.some((x) => !/^\d+$/.test(x) || Number(x) < 1 || Number(x) > 65535)) return bad("پورت نامعتبر است");
+						setField("port", ports.join(","));
+						setField("tls", ports.some((x) => ["443", "2053", "2083", "2087", "2096", "8443"].includes(x)) ? "on" : "off");
+					}
+					const protoRaw = body.protocol !== undefined ? body.protocol : body.connection_type;
+					if (protoRaw !== undefined) {
+						const toks = String(protoRaw).toLowerCase().split(",").map((x) => x.trim()).filter(Boolean);
+						if (!toks.length || toks.some((x) => !["vless", "trojan", "shadowsocks"].includes(x))) return bad("پروتکل نامعتبر است");
+						setField("connection_type", toks.join(","));
+					}
+					if (body.is_active !== undefined) { setField("is_active", body.is_active ? 1 : 0); if (body.is_active) setField("xui_quota_disabled", 0); }
+					let actionNote = "";
+					if (body.action === "reset_volume") { setField("used_gb", 0); setField("local_used_gb", 0); setField("xui_used_gb", 0); setField("is_active", 1); GLOBAL_TRAFFIC_CACHE.set(qUsername, 0); }
+					else if (body.action === "reset_time") { sets.push("created_at = CURRENT_TIMESTAMP"); setField("first_connection_time", null); setField("is_active", 1); }
+					else if (body.action === "refresh_proxies") {
+						try {
+							const sync = await XuiService.getSyncSettings(env);
+							const allCountries = await XuiService.vipCountries();
+							let targets = XuiService.mirrorTargetCountries(sync.countries, allCountries);
+							if (sync.countries > 0) targets = targets.slice(0, sync.countries);
+							const picked = await XuiService.pickMirrorProxySet(0, targets);
+							if (picked.proxies && picked.proxies.length) { setField("user_socks5", JSON.stringify(picked.proxies)); actionNote = "proxies:" + picked.proxies.length; }
+							else actionNote = "proxies:0";
+						} catch (e) { actionNote = "proxies_failed"; }
+					} else if (body.action !== undefined) return bad("اکشن نامعتبر است");
+					if (!sets.length) return bad("تغییری ارسال نشده است");
+					await env.DB.prepare("UPDATE users SET " + sets.join(", ") + " WHERE username = ?").bind(...binds, qUsername).run();
+					const updated = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(qUsername).first();
+					const propagation = await XuiService.propagateLocalChange(env, qUsername, url.hostname);
+					return new Response(JSON.stringify({ success: true, user: updated, config_status: configStatus(updated), propagation, action: actionNote || undefined }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+				}
+
 				const username = safeDecodeURI(pathParts.pop());
 				if (request.method === "GET") {
 					const fullUser = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first();
@@ -2962,7 +3043,8 @@ const Router = {
 						{ const u0 = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first(); if (u0) await XuiService.syncUser(env, u0, true); }
 					await env.DB.prepare("UPDATE users SET is_active = CASE WHEN is_active = 1 THEN 0 ELSE 1 END WHERE username = ?").bind(username).run();
 					{ const u1 = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first(); if (u1) await XuiService.syncUser(env, u1, true); }
-						return new Response(JSON.stringify({ success: true }), { headers: { "Content-Type": "application/json" } });
+						const propagation = await XuiService.propagateLocalChange(env, username, url.hostname);
+						return new Response(JSON.stringify({ success: true, propagation }), { headers: { "Content-Type": "application/json" } });
 					} else if (body.reset_action !== undefined) {
 						if (body.reset_action === "volume") {
 							{ const u0 = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first(); if (u0) await XuiService.syncUser(env, u0, true); }
@@ -2977,7 +3059,8 @@ const Router = {
 					{ const u1 = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first(); if (u1) await XuiService.syncUser(env, u1, true); }
 							for (const [lockK] of GLOBAL_WRITE_LOCK.entries()) { if (lockK.endsWith("_first_conn")) GLOBAL_WRITE_LOCK.delete(lockK); }
 						}
-						return new Response(JSON.stringify({ success: true }), { headers: { "Content-Type": "application/json" } });
+						const propagation = await XuiService.propagateLocalChange(env, username, url.hostname);
+						return new Response(JSON.stringify({ success: true, propagation }), { headers: { "Content-Type": "application/json" } });
 					} else {
 						const { username: new_username, limit_gb, expiry_days, limit_req, ips, tls, port, fingerprint, ip_limit, block_porn, block_ads, frag_len, frag_int, advanced_frag, cipher_suites, tls_mask, ech, user_proxy_iata, user_socks5, user_proxy_ip, auto_reset_vol_days, auto_reset_req_days, auto_rotate_ip, rotate_time, ip_operator, ip_count, auto_rotate_user_proxy, start_on_first_connect, enable_direct, connection_type, protocols } = body;
 						if (new_username && new_username !== username) {
@@ -3012,7 +3095,8 @@ const Router = {
 							.bind(new_username || username, limit_gb ? parseFloat(limit_gb) : null, expiry_days ? parseInt(expiry_days) : null, limit_req ? parseInt(limit_req) : null, ips || null, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, block_porn ? 1 : 0, block_ads ? 1 : 0, frag_len !== undefined ? frag_len : "200-3000", frag_int !== undefined ? frag_int : "1-2", advanced_frag || null, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, user_proxy_ip || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, auto_rotate_ip || 0, rotate_time || 0, ip_operator || "all", ip_count || 20, auto_rotate_user_proxy ? 1 : 0, start_on_first_connect ? 1 : 0, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, finalConnType !== undefined ? finalConnType : null, finalConnType !== undefined ? finalConnType : null, trojanHash, username)
 							.run();
 						try { if (new_username && new_username !== username) await env.DB.prepare("UPDATE xui_links SET username = ? WHERE username = ?").bind(new_username, username).run(); const u1 = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(new_username || username).first(); if (u1) await XuiService.syncUser(env, u1, true); } catch (_) {}
-						return new Response(JSON.stringify({ success: true }), { headers: { "Content-Type": "application/json" } });
+						const propagation = await XuiService.propagateLocalChange(env, new_username || username, url.hostname);
+						return new Response(JSON.stringify({ success: true, propagation }), { headers: { "Content-Type": "application/json" } });
 					}
 				}
 				if (request.method === "DELETE") {
@@ -3059,7 +3143,7 @@ const Router = {
 						const countRow = await env.DB.prepare("SELECT COUNT(*) AS total FROM users" + whereSql).bind(...binds).first();
 						const total = countRow ? Number(countRow.total) || 0 : 0;
 						const aggRow = await env.DB.prepare("SELECT COUNT(*) AS totalUsers, COALESCE(SUM(COALESCE(lifetime_used_gb, used_gb, 0)), 0) AS totalUsageGb FROM users").first();
-						const cols = full ? "*" : "id, username, uuid, limit_gb, expiry_days, connection_type, tls, port, fingerprint, used_gb, local_used_gb, xui_used_gb, lifetime_used_gb, is_active, created_at, used_req, limit_req, ip_limit, max_connections, enable_direct, user_proxy_iata, start_on_first_connect, first_connection_time, auto_rotate_ip, ech, ips, user_socks5, user_proxy_ip";
+						const cols = full ? "*" : "id, username, uuid, limit_gb, expiry_days, connection_type, tls, port, fingerprint, used_gb, local_used_gb, xui_used_gb, lifetime_used_gb, is_active, created_at, used_req, limit_req, ip_limit, max_connections, enable_direct, user_proxy_iata, start_on_first_connect, first_connection_time, auto_rotate_ip, ech, ips, user_socks5, user_proxy_ip, frag_len, frag_int";
 						const { results } = await env.DB.prepare("SELECT " + cols + " FROM users" + whereSql + " ORDER BY " + orderSql + " LIMIT ? OFFSET ?").bind(...binds, pageSize, (page - 1) * pageSize).all();
 						const now = Date.now();
 						const enrichedUsers = (results || []).map((user) => {
@@ -4141,18 +4225,21 @@ const XuiService = {
         if (!host) return "";
         return "https://" + host + "/feed/" + encodeURIComponent(username);
     },
-    async ensureExternalSub(env, client, username, host, sync, link = null, counts = null) {
-        if (!sync.externalSub) return false;
-        const value = this.localSubUrl(host, username);
-        if (!value) { await this.logSync(env, "warn", "external_sub_no_host", client.email, username, "دامنه عمومی پنل هنوز مشخص نیست"); return false; }
+    async ensureExternalSub(env, client, username, host, sync, link = null, counts = null, opts = null) {
+        const wantStatus = !!(opts && opts.status);
+        const done = (ok, extra) => wantStatus ? Object.assign({ ok: !!ok, url: value }, extra || {}) : ok;
+        if (!sync.externalSub) return done(false, { status: 'disabled' });
+        const baseValue = this.localSubUrl(host, username);
+        const value = (opts && opts.forceRev) ? (baseValue + '?rev=' + encodeURIComponent(String(opts.forceRev))) : baseValue;
+        if (!value) { await this.logSync(env, "warn", "external_sub_no_host", client.email, username, "دامنه عمومی پنل هنوز مشخص نیست"); return done(false, { status: "no_host" }); }
         // Already added (and verified, or accepted as unverified) in a
         // previous sync: never re-check/re-POST.
-        if (link && link.external_sub_url === value) return false;
+        if (!(opts && opts.forceRev) && link && link.external_sub_url === value) return done(false, { status: "already" });
         // Negative cache: legacy panel without externalLinks support is
         // retried at most once a day (or after a client update clears it).
-        if (sync.externalUnsupportedUntil && Date.now() < sync.externalUnsupportedUntil) return false;
-        if (link && Number(link.external_sub_retry_at) > Date.now()) return false;
-        if (counts && (counts.externalAttempts || 0) >= 10) { counts.pending = (counts.pending || 0) + 1; counts.pendingExternal = (counts.pendingExternal || 0) + 1; if (!counts.currentClient) counts.currentClient = client.email; return false; }
+        if (!(opts && opts.forceRev) && sync.externalUnsupportedUntil && Date.now() < sync.externalUnsupportedUntil) return done(false, { status: "legacy" });
+        if (!(opts && opts.forceRev) && link && Number(link.external_sub_retry_at) > Date.now()) return done(false, { status: "retry" });
+        if (counts && (counts.externalAttempts || 0) >= 10) { counts.pending = (counts.pending || 0) + 1; counts.pendingExternal = (counts.pendingExternal || 0) + 1; if (!counts.currentClient) counts.currentClient = client.email; return done(false, { status: "pending" }); }
         if (counts) { counts.externalAttempts = (counts.externalAttempts || 0) + 1; counts.phase = "اکسترنال ساب"; counts.currentClient = client.email; }
         const extEndpoint = "POST /panel/api/clients/" + encodeURIComponent(client.email) + "/externalLinks";
         const failWithRetry = async (detail) => {
@@ -4160,7 +4247,7 @@ const XuiService = {
             try { await env.DB.prepare("UPDATE xui_links SET external_sub_state = ?, external_sub_retry_at = ? WHERE client_email = ?").bind("failed", retry.next, client.email).run(); } catch (_) {}
             if (link) link.external_sub_retry_at = retry.next;
             await this.logSync(env, "warn", "external_sub_failed", client.email, username, detail);
-            return false;
+            return done(false, { status: "failed", error: detail });
         };
         // The externalLinks POST is a FULL replacement set, so always fetch
         // the client's current links first and preserve them. If that fetch
@@ -4188,12 +4275,13 @@ const XuiService = {
         };
         // Already present and enabled: done. Present but disabled falls
         // through so the POST below re-enables it.
-        if (existing.some((e) => String(e.value || "") === value && e.enable !== false)) {
+        const isOwnFeed = (v) => { try { const u = new URL(String(v || "")); const b = new URL(baseValue); return u.host === b.host && u.pathname === b.pathname; } catch (_) { return String(v || "").split("?")[0] === baseValue; } };
+        if (!(opts && opts.forceRev) && existing.some((e) => String(e.value || "") === value && e.enable !== false)) {
             try { await env.DB.prepare("UPDATE xui_links SET external_sub_url = ?, external_sub_state = ?, external_sub_retry_at = 0 WHERE client_email = ?").bind(value, "added", client.email).run(); } catch (_) {}
             if (link) { link.external_sub_url = value; link.external_sub_state = "added"; }
-            return false;
+            return done(false, { status: "already" });
         }
-        const kept = existing.map(norm).filter((e) => e.value && e.value !== value && !(e.kind === "subscription" && e.remark === "Blue Worker"));
+        const kept = existing.map(norm).filter((e) => e.value && e.value !== value && !isOwnFeed(e.value) && !(e.kind === "subscription" && e.remark === "Blue Worker"));
         const entry = { kind: "subscription", value, remark: "Blue Worker", enable: true, expiryTime: 0, namePrefix: "" };
         const links = kept.concat([entry]);
         // Read back after a write: 'verified' = present + enabled,
@@ -4212,7 +4300,7 @@ const XuiService = {
             if (verdict === "missing") throw new Error(extEndpoint + " -> HTTP 200 but read-back GET /panel/api/clients/get/" + encodeURIComponent(client.email) + " shows externalLinks missing/disabled");
             XUI_CACHE.clients = null;
             await markAdded("", verdict === "verified");
-            return true;
+            return done(true, { status: verdict === "verified" ? "verified" : "added_unverified" });
         } catch (e) { primaryError = String((e && e.message) || e); }
         // No client-update fallback: updating the full client row could
         // alter totalGB/expiry/traffic, which Blue Worker must never touch.
@@ -4223,9 +4311,57 @@ const XuiService = {
             try { await env.DB.prepare("UPDATE xui_links SET external_sub_state = ?, external_sub_retry_at = ? WHERE client_email = ?").bind("legacy", Date.now() + 86400000, client.email).run(); } catch (_) {}
             if (link) { link.external_sub_state = "legacy"; link.external_sub_retry_at = Date.now() + 86400000; }
             await this.logSync(env, "warn", "external_sub_legacy", client.email, username, "اکسترنال ساب پشتیبانی نمی‌شود؛ " + detail);
-            return false;
+            return done(false, { status: "legacy", error: detail });
         }
         return failWithRetry(detail);
+    },
+    _propagateInFlight: new Map(),
+    async propagateLocalChange(env, username, host) {
+        // Instant subscription propagation (v1.8.0): the local feed is
+        // dynamic, and we force the Sanaei side to re-fetch it at the
+        // earliest opportunity by rewriting our externalLinks entry to
+        // the feed URL with a fresh ?rev= revision (dedicated endpoint
+        // only, other links preserved, read-back verified). Never
+        // touches Sanaei traffic/quota/expiry/delete. Failure here
+        // never fails the local save; it is logged + reported.
+        const run = async () => {
+            try {
+                const links = ((await env.DB.prepare("SELECT * FROM xui_links WHERE username = ?").bind(username).all()).results) || [];
+                if (!links.length) return { status: "no_link" };
+                const cfg = await this.getConfig(env);
+                if (!this.isConfigured(cfg)) return { status: "unconfigured" };
+                const sync = await this.getSyncSettings(env);
+                if (!sync.externalSub) return { status: "disabled" };
+                const useHost = host || sync.publicHost || "";
+                if (!useHost) return { status: "no_host" };
+                const rev = Date.now();
+                const results = [];
+                for (const link of links) {
+                    const client = { email: link.client_email, externalLinks: [] };
+                    const res = await this.ensureExternalSub(env, client, username, useHost, sync, link, null, { forceRev: rev, status: true });
+                    results.push(Object.assign({ email: link.client_email }, res || {}));
+                }
+                const okAll = results.every((r) => r.ok);
+                await this.logSync(env, okAll ? "info" : "warn", okAll ? "external_sub_rev" : "external_sub_rev_failed", links[0].client_email, username, "rev=" + rev + " " + results.map((r) => r.email + ":" + (r.status || "?")).join(","));
+                return { status: okAll ? "ok" : "failed", rev, results };
+            } catch (e) {
+                try { await this.logSync(env, "warn", "external_sub_rev_failed", "", username, String((e && e.message) || e)); } catch (_) {}
+                return { status: "failed", error: String((e && e.message) || e) };
+            }
+        };
+        // Coalesce rapid changes: one in-flight run per user; a change
+        // arriving mid-run queues exactly one follow-up with a new rev.
+        const existing = this._propagateInFlight.get(username);
+        if (existing) { existing.queued = true; return existing.promise; }
+        const entry = { queued: false, promise: null };
+        entry.promise = (async () => {
+            let result = await run();
+            while (entry.queued) { entry.queued = false; result = await run(); }
+            this._propagateInFlight.delete(username);
+            return result;
+        })();
+        this._propagateInFlight.set(username, entry);
+        return entry.promise;
     },
     isOwnConfigLink(link, host, user) {
         const l = String(link || "");
@@ -4884,7 +5020,7 @@ const SubscriptionService = {
 			"#profile-title: " + subTitleB64,
 			"#profile-web-page-url: " + subWebPageUrl,
 			"#support-url: " + subWebPageUrl,
-			"#profile-update-interval: 12",
+			"#profile-update-interval: 1",
 			"# System Update Feed: OK",
 			"# Sync Code: " + Math.random().toString(36).slice(2, 10),
 			"# Version: 2.10.1",
@@ -4920,7 +5056,7 @@ const SubscriptionService = {
 				"Profile-Title": subTitleB64,
 				"Profile-Web-Page-Url": subWebPageUrl,
 				"Support-Url": subWebPageUrl,
-				"Profile-Update-Interval": "12",
+				"Profile-Update-Interval": "1",
 				"Content-Disposition": "inline; filename*=UTF-8''" + encodeURIComponent(user.username) + "; filename=\"" + encodeURIComponent(user.username) + "\"",
 			},
 		});
@@ -5198,7 +5334,7 @@ const SubscriptionService = {
 			"#profile-title: " + subTitleB64,
 			"#profile-web-page-url: " + subWebPageUrl,
 			"#support-url: " + subWebPageUrl,
-			"#profile-update-interval: 12",
+			"#profile-update-interval: 1",
 			""
 		].join("\n");
 		return new Response(yamlMeta + yamlStr, {
@@ -5207,7 +5343,7 @@ const SubscriptionService = {
 				"Access-Control-Allow-Origin": "*",
 				"Cache-Control": "no-store",
 				"Subscription-Userinfo": subUserInfo,
-				"Profile-Update-Interval": "12",
+				"Profile-Update-Interval": "1",
 				"Profile-Title": subTitleB64,
 				"Profile-Web-Page-Url": subWebPageUrl,
 				"Support-Url": subWebPageUrl,
@@ -7943,7 +8079,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-8 text-center flex flex-col items-center gap-4 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.7.0</span>
+			<span>v1.8.0</span>
 		</div>
 		<div class="p-4 bg-zinc-50 dark:bg-zinc-900/20 text-zinc-500 rounded-full mb-2">
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -8004,7 +8140,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.7.0</span>
+			<span>v1.8.0</span>
 		</div>
 		<h2 class="text-xl font-bold mb-2 text-center text-zinc-600 dark:text-zinc-400">تنظیم رمز عبور جدید</h2>
 		<p class="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">این اولین ورود شما به پـنـل مدیریت است. لطفاً رمز عبور خود را تعیین کنید.</p>
@@ -8093,7 +8229,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.7.0</span>
+			<span>v1.8.0</span>
 		</div>
 		<div id="login-section">
 			<h2 class="text-xl font-bold mb-6 text-center text-zinc-600 dark:text-zinc-400">ورود به پـنـل مدیریت</h2>
@@ -8419,7 +8555,7 @@ const HTML_TEMPLATES = {
 			<div class="flex flex-row justify-between items-center w-full md:w-auto gap-2">
 				<h1 class="text-lg font-bold flex items-center gap-2 flex-shrink-0" dir="ltr">
 					⚡️ BLUE WORKER
-					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.7.0</span>
+					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.8.0</span>
 				</h1>
 				<div class="flex items-center gap-2">
 					<div class="flex items-center gap-2 sm:gap-3 bg-gray-100 dark:bg-zinc-800/60 px-3 py-1.5 rounded-full border border-gray-200 dark:border-amoled-border/80 shadow-sm flex-shrink-0" dir="ltr">
@@ -12648,6 +12784,37 @@ async function executeRocketCreate() {
 					else if (totalConfigs > 55) configColorClass = 'bg-zinc-100 text-zinc-700 dark:bg-zinc-900/30 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800';
 					else if (totalConfigs > 20) configColorClass = 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border border-green-200 dark:border-green-800';
 					let configsCountHtml = '<span class="inline-flex items-center justify-center min-w-[28px] px-2 h-6 text-xs font-black rounded-md shadow-sm ' + configColorClass + '" dir="ltr">' + totalConfigs + '</span>';
+					
+					const qEnc = encodeURIComponent(user.username);
+					const qFragOn = !!(user.frag_len && user.frag_int);
+					const qFp = (!user.fingerprint || user.fingerprint === 'unsafe') ? 'chrome' : user.fingerprint;
+					const qOpen = !!(window.quickOpen && window.quickOpen.has(user.username));
+					const qChip = function(t, on) { return '<span class="inline-flex items-center px-1.5 py-0.5 rounded-md border text-[9px] font-black ' + (on ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white' : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800') + '">' + t + '</span>'; };
+					const qBtn = 'px-2 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 text-[10px] font-black shadow-sm';
+					const qSel = 'px-1.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 text-[10px] font-bold';
+					const qOpt = function(v, label, cur) { return '<option value="' + v + '"' + (String(cur) === v ? ' selected' : '') + '>' + label + '</option>'; };
+					const qCleanIp = String(user.ips || '').split('\\n')[0].trim();
+					const quickHtml = '<tr class="quick-settings-row"><td colspan="12" class="p-0 border-0"><div class="mx-1 mb-3 md:mb-2 rounded-xl border border-zinc-200 dark:border-amoled-border bg-zinc-50 dark:bg-amoled-input/40 px-2.5 py-2">'
+						+ '<div class="flex items-center justify-between gap-2 flex-wrap"><div class="flex items-center gap-1 flex-wrap">'
+						+ qChip('فرگمنت ' + (qFragOn ? 'روشن' : 'خاموش'), qFragOn) + qChip('fp=' + qFp, true) + qChip('ALPN http/1.1', true) + qChip('ECH ' + (user.ech ? 'روشن' : 'خاموش'), !!user.ech) + qChip('مستقیم ' + (user.enable_direct !== 0 ? 'روشن' : 'خاموش'), user.enable_direct !== 0)
+						+ '</div><button type="button" data-user="' + qEnc + '" onclick="toggleQuickSettings(this.dataset.user)" class="' + qBtn + '">تنظیمات سریع ' + (qOpen ? '▲' : '▼') + '</button></div>'
+						+ '<div id="quick-' + qEnc + '" class="' + (qOpen ? '' : 'hidden ') + 'mt-2 pt-2 border-t border-zinc-200 dark:border-amoled-border">'
+						+ '<div class="flex flex-wrap items-center gap-1.5">'
+						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{fragment:' + (qFragOn ? 'false' : 'true') + '})" class="' + qBtn + '">فرگمنت ' + (qFragOn ? 'خاموش کن' : 'روشن کن') + '</button>'
+						+ '<select data-user="' + qEnc + '" onchange="quickFragPreset(this)" class="' + qSel + '"><option value="">پریست اپراتور</option>' + qOpt('mci', 'همراه اول', '') + qOpt('irancell', 'ایرانسل', '') + qOpt('rightel', 'رایتل', '') + qOpt('tci', 'مخابرات', '') + qOpt('gaming', 'پینگ پایین', '') + '</select>'
+						+ '<select data-user="' + qEnc + '" onchange="quickSetting(this.dataset.user,{fingerprint:this.value})" class="' + qSel + '">' + qOpt('chrome', 'Chrome', qFp) + qOpt('safari', 'Safari', qFp) + qOpt('firefox', 'Firefox', qFp) + '</select>'
+						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{iphone_mode:true})" class="' + qBtn + '">حالت آیفون</button>'
+						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{ech:' + (user.ech ? 'false' : 'true') + '})" class="' + qBtn + '">ECH ' + (user.ech ? 'خاموش' : 'روشن') + '</button>'
+						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{enable_direct:' + (user.enable_direct !== 0 ? 'false' : 'true') + '})" class="' + qBtn + '">مستقیم ' + (user.enable_direct !== 0 ? 'خاموش' : 'روشن') + '</button>'
+						+ '<input data-user="' + qEnc + '" value="' + qCleanIp + '" placeholder="آی‌پی تمیز" dir="ltr" onchange="quickSetting(this.dataset.user,{clean_ip:this.value})" class="' + qSel + ' w-[110px] text-center">'
+						+ '<input data-user="' + qEnc + '" value="' + String(user.port || '443') + '" placeholder="پورت" dir="ltr" onchange="quickSetting(this.dataset.user,{port:this.value})" class="' + qSel + ' w-[70px] text-center">'
+						+ '<select data-user="' + qEnc + '" onchange="quickSetting(this.dataset.user,{protocol:this.value})" class="' + qSel + '">' + qOpt('vless', 'VLESS', userConnType) + qOpt('trojan', 'Trojan', userConnType) + qOpt('shadowsocks', 'Shadowsocks', userConnType) + '</select>'
+						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{action:\\'refresh_proxies\\'})" class="' + qBtn + '">رفرش پروکسی کشورها</button>'
+						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{action:\\'reset_volume\\'})" class="' + qBtn + '">ریست حجم</button>'
+						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{action:\\'reset_time\\'})" class="' + qBtn + '">ریست زمان</button>'
+						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{is_active:' + (user.is_active === 0 ? 'true' : 'false') + '})" class="' + qBtn + '">' + (user.is_active === 0 ? 'فعال کن' : 'غیرفعال کن') + '</button>'
+						+ '<button type="button" data-user="' + qEnc + '" onclick="copyTestConfig(this.dataset.user)" class="' + qBtn + '">کپی کانفیگ تست</button>'
+						+ '</div></div></div></td></tr>';
 					return '<tr class="group transition-all drop-shadow-sm bg-white dark:bg-amoled-card md:bg-white/40 md:dark:bg-amoled-card/40 block md:table-row mb-4 md:mb-0 border border-gray-200 dark:border-amoled-border md:border-none rounded-xl md:rounded-none overflow-visible md:overflow-hidden relative shadow-sm md:shadow-none" data-username="' + user.username + '">' +
 								'<td class="block md:hidden p-4">' +
 									'<div class="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-amoled-border mb-3">' +
@@ -12810,7 +12977,7 @@ async function executeRocketCreate() {
 								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1.5 border-y border-gray-200 dark:border-amoled-border">' + reqHtml + '</td>' +
 								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1.5 border-y border-gray-200 dark:border-amoled-border">' + expiryHtml + '</td>' +
 								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1.5 rounded-l-xl border-y border-l border-gray-200 dark:border-amoled-border">' + onlineHtml + '</td>' +
-								'</tr>';
+								'</tr>' + quickHtml;
 				}).join('');
 				updateBulkActionsBar();
 				if (typeof loadProxyFlags === 'function') { setTimeout(loadProxyFlags, 50); }
@@ -12838,6 +13005,41 @@ async function executeRocketCreate() {
 					}
 				});
 			}
+		}
+
+		window.quickOpen = window.quickOpen || new Set();
+		function toggleQuickSettings(encodedUsername) {
+			const username = decodeURIComponent(encodedUsername);
+			if (window.quickOpen.has(username)) window.quickOpen.delete(username); else window.quickOpen.add(username);
+			const el = document.getElementById('quick-' + encodedUsername);
+			if (el) el.classList.toggle('hidden', !window.quickOpen.has(username));
+		}
+		function quickFragPreset(el) { if (el.value) quickSetting(el.dataset.user, { frag_preset: el.value }); }
+		async function quickSetting(encodedUsername, payload) {
+			const username = decodeURIComponent(encodedUsername);
+			try {
+				const res = await fetch('/api/users/' + encodedUsername + '/quick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+				const data = await res.json();
+				if (!data.success) { showToast(data.error || 'خطا در اعمال تنظیمات', 'error'); return; }
+				if (data.user && window.allUsers) {
+					const i = window.allUsers.findIndex(u => u.username === username);
+					if (i >= 0) window.allUsers[i] = Object.assign({}, window.allUsers[i], data.user);
+					renderFilteredUsers(window.allUsers, window.lastServerTime || Date.now());
+				}
+				const prop = data.propagation || {};
+				if (prop.status === 'ok') showToast('اعمال شد و ساب ثنایی آپدیت شد', 'success');
+				else if (prop.status === 'no_link' || prop.status === 'unconfigured' || prop.status === 'disabled') showToast('اعمال شد', 'success');
+				else showToast('اعمال شد؛ آپدیت ساب ثنایی ناموفق بود', 'error');
+			} catch (e) { showToast('خطا در اعمال تنظیمات', 'error'); }
+		}
+		async function copyTestConfig(encodedUsername) {
+			try {
+				const res = await fetch('/api/users/' + encodedUsername + '/test-config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+				const data = await res.json();
+				if (!data.success || !data.config) { showToast('کانفیگ تست ساخته نشد', 'error'); return; }
+				await navigator.clipboard.writeText(data.config);
+				showToast('کانفیگ تست کپی شد', 'success');
+			} catch (e) { showToast('کپی کانفیگ تست ناموفق بود', 'error'); }
 		}
 		async function resetUserData(encodedUsername, actionType) {
 			const username = decodeURIComponent(encodedUsername);
@@ -14820,8 +15022,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.7.0';
+		const CURRENT_VERSION = '1.8.0';
 		const CHANGELOG = {
+			'1.8.0': 'تنظیمات سریع روی کارت کاربر لوکال و آپدیت فوری ساب ثنایی با هر تغییر',
 			'1.7.0': 'نمایش دقیق حجم روی کارت کاربر لوکال: کل حجم، مصرف لوکال، مصرف ثنایی و باقی‌مانده با شمارنده‌های جدا',
 			'1.6.4': 'رفع اتصال آیفون: افزودن alpn=http/1.1 به کانفیگ‌های TLS و تغییر فینگرپرینت پیش‌فرض از unsafe به chrome',
 			'1.6.3': 'رفع نمایش گمراه‌کننده فرگمنت: کاربر خاموش با فیلد خالی و وضعیت خاموش باز می‌شود و سوییچ در تم روشن و تیره واضح است',
