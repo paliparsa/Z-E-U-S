@@ -346,6 +346,20 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.12.0 Sanaei-style subscription links:
+New sub link is https://<host>/sub/<username> (base64 body of config
+lines only, profile info in headers: subscription-userinfo with
+upload/download/total/expire, profile-title, profile-update-interval,
+no-store cache headers) and https://<host>/clash/<username> for YAML.
+Legacy /feed/<username> and /yaml/<username> keep working. Panel copy
+buttons give the new links and the Sanaei externalLinks entry is
+rewritten to /sub/ on propagation/sync (other links preserved,
+dedicated endpoint only). Sub load never waits on a slow Sanaei:
+usage sync is capped at 1.5s and the Sanaei config merge at 2.5s, local
+configs are always served. Inactive/expired/quota-exhausted users get
+a single understandable placeholder line (text) or empty-proxies YAML,
+with no Sanaei configs. Sanaei read-only rules unchanged.
+
 1.11.1 sync cancel fix:
 Stopping a per-client or overall sync job aborts in-flight Sanaei
 fetches/waits/retries immediately (AbortController threaded through

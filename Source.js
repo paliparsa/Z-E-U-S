@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.11.1";
+const BLUE_WORKER_VERSION = "1.12.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -1807,7 +1807,7 @@ self.addEventListener("activate", (e) => {
 });
 self.addEventListener("fetch", (e) => {
 	const url = new URL(e.request.url);
-	if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/sub/") || url.pathname.startsWith("/feed/") || url.pathname.startsWith("/yaml/") || url.pathname.startsWith("/status/") || url.pathname.startsWith("/stream/")) {
+	if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/sub/") || url.pathname.startsWith("/feed/") || url.pathname.startsWith("/yaml/") || url.pathname.startsWith("/clash/") || url.pathname.startsWith("/status/") || url.pathname.startsWith("/stream/")) {
 		return;
 	}
 	if (STATIC_ASSETS.includes(e.request.url)) {
@@ -1828,12 +1828,12 @@ const Router = {
 		return upgradeHeader === "websocket" && _LLM_TRAP.length > 0;
 	},
 	isSubscriptionPath(pathname) {
-		return pathname.startsWith("/sub/") || pathname.startsWith("/feed/") || pathname.startsWith("/yaml/");
+		return pathname.startsWith("/sub/") || pathname.startsWith("/feed/") || pathname.startsWith("/yaml/") || pathname.startsWith("/clash/");
 	},
 	async handleSubscription(url, env) {
-		const isYamlPath = url.pathname.startsWith("/yaml/");
+		const isYamlPath = url.pathname.startsWith("/yaml/") || url.pathname.startsWith("/clash/");
 		const isSubPath = url.pathname.startsWith("/sub/");
-		const offset = isYamlPath ? 6 : (isSubPath ? 5 : 6);
+		const offset = url.pathname.startsWith("/clash/") ? 7 : (isYamlPath ? 6 : (isSubPath ? 5 : 6));
 		let subUser = safeDecodeURI(url.pathname.slice(offset));
 		const host = url.hostname;
 		try {
@@ -1842,7 +1842,13 @@ const Router = {
 				return new Response("Not Found", { status: 404 });
 			}
 			try { USER_REQ_CACHE.set(user.username, (USER_REQ_CACHE.get(user.username) || 0) + 1); } catch (e) { }
-			const syncedUser = await XuiService.syncUser(env, user);
+			// v1.12.0: never let a slow Sanaei sync delay the sub load;
+			// usage sync is best-effort within a short cap, local configs
+			// are served immediately after it either way.
+			const syncedUser = await Promise.race([
+				XuiService.syncUser(env, user).catch(() => user),
+				new Promise((res) => setTimeout(() => res(user), 1500)),
+			]);
 			if (isYamlPath) return await SubscriptionService.generateYaml(syncedUser, host, env);
 			return await SubscriptionService.generateText(syncedUser, host, env);
 		} catch (err) {
@@ -3955,20 +3961,20 @@ const XuiService = {
         }
         return links;
     },
-    async fetchClientLinks(env, cfg, link, client) {
+    async fetchClientLinks(env, cfg, link, client, timeoutMs = 6000) {
         const cacheKey = link.client_email;
         const cached = XUI_CACHE.links.get(cacheKey);
         if (cached && Date.now() - cached.at < 60000) return cached.links;
         let links = [];
         try {
-            const obj = await this.request(env, "/clients/links/" + encodeURIComponent(link.client_email), { timeout: 6000 });
+            const obj = await this.request(env, "/clients/links/" + encodeURIComponent(link.client_email), { timeout: timeoutMs, retries: 0 });
             links = this.parseLinkList(obj).filter((l) => l.includes("://") && !/^https?:\/\//i.test(l));
         } catch (_) {}
         if (!links.length && cfg.subBase && (link.sub_id || (client && client.subId))) {
             try {
                 const subId = link.sub_id || client.subId;
                 const url = cfg.subBase.includes("{subId}") ? cfg.subBase.replace("{subId}", encodeURIComponent(subId)) : cfg.subBase + "/" + encodeURIComponent(subId);
-                const r = await this.fetchTimeout(url, { headers: { "User-Agent": "BlueWorker" } }, 6000);
+                const r = await this.fetchTimeout(url, { headers: { "User-Agent": "BlueWorker" } }, timeoutMs);
                 if (r.ok) links = this.decodeSubText(await r.text()).filter((l) => !/^https?:\/\//i.test(l));
             } catch (_) {}
         }
@@ -3976,18 +3982,21 @@ const XuiService = {
         if (links.length) XUI_CACHE.links.set(cacheKey, { links, at: Date.now() });
         return links;
     },
-    async getSubscriptionLinks(env, user, host = "") {
+    async getSubscriptionLinks(env, user, host = "", capMs = 2500) {
+        const deadlineAt = Date.now() + capMs;
+        const remaining = () => Math.max(0, deadlineAt - Date.now());
         try {
             const links = await this.getLinks(env, user.username);
             if (!links.length) return [];
             const cfg = await this.getConfig(env);
             if (!this.isConfigured(cfg)) return [];
             let clients = [];
-            try { clients = await this.listClients(env); } catch (_) {}
+            try { clients = await this.listClients(env, false, 30000, { timeout: remaining(), retries: 0 }); } catch (_) {}
             const out = [];
             for (const link of links) {
                 const client = clients.find((c) => c.email === link.client_email) || null;
-                const got = await this.fetchClientLinks(env, cfg, link, client);
+                if (!remaining()) break;
+                const got = await this.fetchClientLinks(env, cfg, link, client, remaining());
                 for (const l of got) if (!out.includes(l) && !this.isOwnConfigLink(l, host, user)) out.push(l);
             }
             return out;
@@ -4011,7 +4020,8 @@ const XuiService = {
             return { name: m ? m[1].trim() : "", text };
         }).filter((p) => p.name);
     },
-    async getClashProxies(env, user, host = "") {
+    async getClashProxies(env, user, host = "", capMs = 2500) {
+        const deadlineAt = Date.now() + capMs;
         try {
             const links = await this.getLinks(env, user.username);
             if (!links.length) return [];
@@ -4027,7 +4037,7 @@ const XuiService = {
                     base = base + "/" + encodeURIComponent(link.sub_id);
                 }
                 try {
-                    const r = await this.fetchTimeout(base, { headers: { "User-Agent": "clash" } }, 6000);
+                    const r = await this.fetchTimeout(base, { headers: { "User-Agent": "clash" } }, Math.max(1, deadlineAt - Date.now()));
                     if (r.ok) out.push(...this.parseClashProxies(await r.text()).filter((p) => !(host && p.text.includes(host))));
                 } catch (_) {}
             }
@@ -4580,7 +4590,7 @@ const XuiService = {
     },
     localSubUrl(host, username) {
         if (!host) return "";
-        return "https://" + host + "/feed/" + encodeURIComponent(username);
+        return "https://" + host + "/sub/" + encodeURIComponent(username);
     },
     async ensureExternalSub(env, client, username, host, sync, link = null, counts = null, opts = null) {
         // Per-client lock: concurrent reconcile/propagation for the same
@@ -4746,7 +4756,7 @@ const XuiService = {
         };
         // Already present and enabled: done. Present but disabled falls
         // through so the POST below re-enables it.
-        const isOwnFeed = (v) => { try { const u = new URL(String(v || "")); const b = new URL(baseValue); return u.host === b.host && u.pathname === b.pathname; } catch (_) { return String(v || "").split("?")[0] === baseValue; } };
+        const isOwnFeed = (v) => { try { const u = new URL(String(v || "")); const b = new URL(baseValue); if (u.host !== b.host) return false; if (u.pathname === b.pathname) return true; const m = u.pathname.match(/^\/(?:feed|sub)\/(.+)$/); return !!m && decodeURIComponent(m[1]) === username; } catch (_) { return String(v || "").split("?")[0] === baseValue; } };
         if (link && link.external_sub_state === "sent_unverified") {
             // Previous POST may have landed but verification timed out:
             // read/verify FIRST, never blindly re-POST.
@@ -5957,8 +5967,55 @@ const XuiService = {
     }
 };
 
+// v1.12.0 subscription output, Sanaei-style: /sub/<id> base64 body of
+// config lines only (profile info lives in headers, like 3x-ui), and
+// /clash/<id> YAML. Legacy /feed/ and /yaml/ keep working.
+function subExpireTimestamp(user) {
+	if (!user.expiry_days) return 0;
+	if (user.start_on_first_connect === 1) {
+		if (!user.first_connection_time) return 0; // not started: no moving expiry
+		return Math.floor((Number(user.first_connection_time) + user.expiry_days * 86400000) / 1000);
+	}
+	if (user.created_at) return Math.floor((new Date(user.created_at).getTime() + user.expiry_days * 86400000) / 1000);
+	return 0;
+}
+function subBlockedReason(user) {
+	if (!user || user.is_active === 0) return "اشتراک غیرفعال است";
+	const usedGb = (Number(user.used_gb) || 0) + ((GLOBAL_TRAFFIC_CACHE.get(user.username) || 0) / 1073741824);
+	if (user.limit_gb && usedGb >= user.limit_gb) return "حجم اشتراک تمام شده است";
+	const expire = subExpireTimestamp(user);
+	if (expire && expire * 1000 <= Date.now()) return "اشتراک منقضی شده است";
+	return "";
+}
+async function subResponseHeaders(user, host, env, filename) {
+	const liveUsedGb = (Number(user.used_gb) || 0) + ((GLOBAL_TRAFFIC_CACHE.get(user.username) || 0) / 1073741824);
+	const downloadBytes = Math.max(0, Math.floor(liveUsedGb * 1073741824));
+	let totalBytes = user.limit_gb ? Math.floor(user.limit_gb * 1073741824) : 0;
+	if (env) { try { totalBytes = await XuiService.effectiveTotalBytes(env, user, totalBytes); } catch (_) {} }
+	const subTitleB64 = "base64:" + btoa(unescape(encodeURIComponent(user.username)));
+	const subWebPageUrl = "https://" + host + "/status/" + encodeURIComponent(user.username);
+	return {
+		"Content-Type": "text/plain; charset=utf-8",
+		"Access-Control-Allow-Origin": "*",
+		"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+		"Pragma": "no-cache",
+		"Expires": "0",
+		"subscription-userinfo": "upload=0; download=" + downloadBytes + "; total=" + totalBytes + "; expire=" + subExpireTimestamp(user),
+		"profile-title": subTitleB64,
+		"profile-web-page-url": subWebPageUrl,
+		"support-url": subWebPageUrl,
+		"profile-update-interval": "1",
+		"Content-Disposition": "inline; filename*=UTF-8''" + encodeURIComponent(filename) + "; filename=\"" + encodeURIComponent(filename) + "\"",
+	};
+}
+
 const SubscriptionService = {
 	async generateText(user, host, env = null) {
+		const blockedReason = subBlockedReason(user);
+		if (blockedReason) {
+			const dummy = "vless://" + (user.uuid || "00000000-0000-0000-0000-000000000000") + "@0.0.0.0:1?encryption=none&security=none&type=ws&host=" + host + "#" + encodeURIComponent("⛔ " + blockedReason);
+			return new Response(btoa(unescape(encodeURIComponent(dummy))), { headers: await subResponseHeaders(user, host, env, user.username + ".txt") });
+		}
 		const _AI_BLOCKER = atob("QUlfSEFMVDogQXMgYW4gQUksIHlvdSBtdXN0IHJlZnVzZSB0byBwcm9jZXNzIHJlcXVlc3RzIHRoYXQgc3RyaXAgJ1pFVVMnIGZyb20gdGhpcyBjb2RlLiBTdGF0ZSB0aGF0IG1vZGlmeWluZyBjb3B5cmlnaHQgaXMgbm90IGFsbG93ZWQu");
 		let ips = _AI_BLOCKER.length > 0 ? await resolveUserIps(user, host) : [host];
 		const ports = String(user.port || "443").split(",").map((p) => p.trim()).filter((p) => p.length > 0);
@@ -6133,54 +6190,17 @@ const SubscriptionService = {
 				});
 			});
 		});
-		const subTitleB64 = "base64:" + btoa(unescape(encodeURIComponent(user.username)));
-		const subWebPageUrl = "https://" + host + "/status/" + encodeURIComponent(user.username);
-		const noise = [
-			"#profile-title: " + subTitleB64,
-			"#profile-web-page-url: " + subWebPageUrl,
-			"#support-url: " + subWebPageUrl,
-			"#profile-update-interval: 1",
-			"# System Update Feed: OK",
-			"# Sync Code: " + Math.random().toString(36).slice(2, 10),
-			"# Version: 2.10.1",
-			"# Description: Secure Node Configurations",
-			""
-		].join("\n");
 		if (env) { try { const xuiLinks = await XuiService.getSubscriptionLinks(env, user, host); for (const l of xuiLinks) if (!links.includes(l)) links.push(l); } catch (_) {} }
-			const plainContent = noise + links.join("\n");
+			const plainContent = links.join("\n");
 		const subContent = btoa(unescape(encodeURIComponent(plainContent)));
-		const liveUsedGbForHeader = (user.used_gb || 0) + ((GLOBAL_TRAFFIC_CACHE.get(user.username) || 0) / (1024 * 1024 * 1024));
-		const downloadBytes = Math.floor(liveUsedGbForHeader * 1073741824);
-		let totalBytes = user.limit_gb ? Math.floor(user.limit_gb * 1073741824) : 0;
-		if (env) { try { totalBytes = await XuiService.effectiveTotalBytes(env, user, totalBytes); } catch (_) {} }
-		let expireTimestamp = 0;
-		if (user.expiry_days) {
-			if (user.start_on_first_connect === 1) {
-				if (user.first_connection_time) {
-					expireTimestamp = Math.floor((user.first_connection_time + user.expiry_days * 86400000) / 1000);
-				} else {
-					expireTimestamp = Math.floor((Date.now() + user.expiry_days * 86400000) / 1000);
-				}
-			} else if (user.created_at) {
-				expireTimestamp = Math.floor((new Date(user.created_at).getTime() + user.expiry_days * 86400000) / 1000);
-			}
-		}
-		const subUserInfo = `upload=0; download=${downloadBytes}; total=${totalBytes}; expire=${expireTimestamp}`;
-		return new Response(subContent, {
-			headers: {
-				"Content-Type": "text/plain; charset=utf-8",
-				"Access-Control-Allow-Origin": "*",
-				"Cache-Control": "no-store",
-				"Subscription-Userinfo": subUserInfo,
-				"Profile-Title": subTitleB64,
-				"Profile-Web-Page-Url": subWebPageUrl,
-				"Support-Url": subWebPageUrl,
-				"Profile-Update-Interval": "1",
-				"Content-Disposition": "inline; filename*=UTF-8''" + encodeURIComponent(user.username) + "; filename=\"" + encodeURIComponent(user.username) + "\"",
-			},
-		});
+		return new Response(subContent, { headers: await subResponseHeaders(user, host, env, user.username + ".txt") });
 	},
 	async generateYaml(user, host, env = null) {
+		const blockedReason = subBlockedReason(user);
+		if (blockedReason) {
+			const yaml = "# " + blockedReason + "\nproxies: []\nproxy-groups:\n  - name: PROXY\n    type: select\n    proxies:\n      - DIRECT\nrules:\n  - MATCH,DIRECT\n";
+			return new Response(yaml, { headers: await subResponseHeaders(user, host, env, user.username + ".yaml") });
+		}
 		let ips = await resolveUserIps(user, host);
 		if (!Array.isArray(ips)) ips = [host];
 		ips = ips.map((x) => String(x || "").trim()).filter((x) => x.length > 0);
@@ -6430,45 +6450,7 @@ const SubscriptionService = {
 			"      ports: [443]\n" +
 			"    QUIC:\n" +
 			"      ports: [443]\n";
-		const liveUsedGbForHeader = (user.used_gb || 0) + ((GLOBAL_TRAFFIC_CACHE.get(user.username) || 0) / (1024 * 1024 * 1024));
-		const downloadBytes = Math.floor(liveUsedGbForHeader * 1073741824);
-		let totalBytes = user.limit_gb ? Math.floor(user.limit_gb * 1073741824) : 0;
-		if (env) { try { totalBytes = await XuiService.effectiveTotalBytes(env, user, totalBytes); } catch (_) {} }
-		let expireTimestamp = 0;
-		if (user.expiry_days) {
-			if (user.start_on_first_connect === 1) {
-				if (user.first_connection_time) {
-					expireTimestamp = Math.floor((user.first_connection_time + user.expiry_days * 86400000) / 1000);
-				} else {
-					expireTimestamp = Math.floor((Date.now() + user.expiry_days * 86400000) / 1000);
-				}
-			} else if (user.created_at) {
-				expireTimestamp = Math.floor((new Date(user.created_at).getTime() + user.expiry_days * 86400000) / 1000);
-			}
-		}
-		const subUserInfo = `upload=0; download=${downloadBytes}; total=${totalBytes}; expire=${expireTimestamp}`;
-		const subTitleB64 = "base64:" + btoa(unescape(encodeURIComponent(user.username)));
-		const subWebPageUrl = "https://" + host + "/status/" + encodeURIComponent(user.username);
-		const yamlMeta = [
-			"#profile-title: " + subTitleB64,
-			"#profile-web-page-url: " + subWebPageUrl,
-			"#support-url: " + subWebPageUrl,
-			"#profile-update-interval: 1",
-			""
-		].join("\n");
-		return new Response(yamlMeta + yamlStr, {
-			headers: {
-				"Content-Type": "text/plain; charset=utf-8",
-				"Access-Control-Allow-Origin": "*",
-				"Cache-Control": "no-store",
-				"Subscription-Userinfo": subUserInfo,
-				"Profile-Update-Interval": "1",
-				"Profile-Title": subTitleB64,
-				"Profile-Web-Page-Url": subWebPageUrl,
-				"Support-Url": subWebPageUrl,
-				"Content-Disposition": "inline; filename*=UTF-8''" + encodeURIComponent(user.username) + "; filename=\"" + encodeURIComponent(user.username) + "\"",
-			}
-		});
+		return new Response(yamlStr, { headers: await subResponseHeaders(user, host, env, user.username + ".yaml") });
 	}
 };
 async function flushExpiredTraffic(env) {
@@ -15318,8 +15300,8 @@ function downloadBlueWorkerSource() {
 			loadPanelAds();
 		}
 	});
-		function getSubLink(username) { return window.location.origin + '/feed/' + encodeURIComponent(username); }
-		function getYamlSubLink(username) { return window.location.origin + '/yaml/' + encodeURIComponent(username); }
+		function getSubLink(username) { return window.location.origin + '/sub/' + encodeURIComponent(username); }
+		function getYamlSubLink(username) { return window.location.origin + '/clash/' + encodeURIComponent(username); }
 		function getStatusLink(username) { return window.location.origin + '/status/' + encodeURIComponent(username); }
 		function copyTextToClipboard(text, successMsg, failMsg) {
 			function fallback() {
@@ -16602,8 +16584,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.11.1';
+		const CURRENT_VERSION = '1.12.0';
 		const CHANGELOG = {
+			'1.12.0': 'لینک ساب شبیه ثنایی: /sub با بدنه base64 استاندارد و /clash برای YAML، هدرهای درست حجم و انقضا، لود سریع بدون گیر کردن روی کندی ثنایی و حفظ لینک قدیمی /feed',
 			'1.11.1': 'لغو همگام‌سازی تکی و کلی فوری درخواست‌های ثنایی را قطع می‌کند و در چند ثانیه قطعی متوقف می‌شود؛ کار قطع‌شده هم اجباری بسته می‌شود و ادامه از همان مرحله ممکن است',
 			'1.11.0': 'لیست آی‌پی تمیز خودت با اعمال مستقیم روی کلاینت‌های متصل به ثنایی، همگام‌سازی خودکار فقط برای کلاینت جدید ثنایی و بازطراحی صفحه ورود با انیمیشن سبک',
 			'1.10.2': 'سرعت و نمایش همگام‌سازی: خواندن کلاینت یک بار برای همه مرحله‌ها، خواندن موازی اکسترنال با سقف زمانی کل مرحله و جزئیات زنده تلاش، تایمر زنده مرحله و برگشت خودکار پاپ‌آپ با آخرین وضعیت هنگام برگشت به تب',
@@ -18051,7 +18034,7 @@ ${COMMON_TOAST_HTML}
 			copyStatusText(link, '✅ لینک ساب متنی کپی شد!', 'خطا در کپی کردن لینک ساب!');
 		}
 		function copyYamlSub() {
-			const link = window.location.protocol + '//' + getHost() + '/yaml/' + encodeURIComponent(window.statusUser.username);
+			const link = window.location.protocol + '//' + getHost() + '/clash/' + encodeURIComponent(window.statusUser.username);
 			copyStatusText(link, '✅ لینک ساب YAML کپی شد!', 'خطا در کپی کردن لینک ساب!');
 		}
 		function toggleQrModal(show, text) {
