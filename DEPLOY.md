@@ -346,6 +346,29 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.23.0 external-subscription fix + tab-return fix: one central
+desired sub link (with token) and exact host/path/token comparison
+with a stored format version, so no-token/old-token/old-host/legacy
+links are detected as stale. Stale links are auto-detected locally
+(no Sanaei call, throttled periodic check) after deploy and on token
+rotation, rename, host change, attach and feature enable, and queued
+persistently. A queue row is removed only after read-back verifies
+the exact link (or the exact active link is confirmed);
+sent_unverified is read/verified first, and legacy/no-host rows get
+a scheduled retry instead of being dropped. Processing is
+sequential and gentle with a per-run cap; HTTP 429 / Retry-After
+sets a global cooldown, shrinks the batch and grows spacing, with
+gradual recovery after success. A separate
+«همگام‌سازی لینک‌های ساب» button opens a detailed per-client popup
+(live status, masked old/new link, exact error, next retry,
+progress/ETA, stop/resume, retry failed only) that survives
+close/refresh while cron keeps draining the queue. Returning from
+the Sanaei tab to the local tab now restores the cached local list
+immediately and forces a render (the v1.22 unchanged-poll skip no
+longer blanks it). Sanaei read-only rules unchanged: only the
+dedicated externalLinks endpoint, other links preserved, unknown
+current list means no POST, read-back verifies.
+
 1.22.0 audit package 6 (performance / resilience): the per-minute
 Sanaei usage cron processes only changed users and writes changed
 snapshot rows with one DB.batch; repeated Sanaei failures back the
