@@ -9157,6 +9157,96 @@ const HTML_TEMPLATES = {
 		</button>
 	</div>
 </div>
+
+<div id="quick-settings-modal" onclick="handleQuickModalOverlayClick(event)" class="fixed inset-0 z-[96] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-200 ease-out" role="dialog" aria-modal="true" aria-labelledby="quick-settings-title">
+	<div id="quick-settings-card" class="w-full max-w-2xl bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] transition-[opacity,transform] duration-200 opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95 ease-out">
+		<div class="px-5 py-4 border-b border-gray-150 dark:border-amoled-border flex justify-between items-center gap-3 bg-gray-50/70 dark:bg-amoled-bg/60">
+			<div class="flex items-center gap-3 min-w-0">
+				<div class="w-10 h-10 rounded-xl bg-black text-white dark:bg-white dark:text-black flex items-center justify-center flex-shrink-0 shadow-sm">
+					<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
+				</div>
+				<div class="min-w-0">
+					<h3 id="quick-settings-title" class="font-black text-gray-900 dark:text-zinc-100 text-sm sm:text-base tracking-tight">تنظیمات سریع</h3>
+					<p class="text-[11px] text-gray-500 dark:text-zinc-400 font-medium truncate">کاربر لوکال: <span id="qm-username" dir="ltr" class="font-black text-gray-800 dark:text-zinc-200">-</span> · هر تغییر همان لحظه اعمال می‌شود</p>
+				</div>
+			</div>
+			<button type="button" id="qm-close-x" onclick="closeQuickSettings()" class="min-w-[40px] min-h-[40px] p-2 rounded-lg bg-transparent border-2 border-red-500 text-red-600 dark:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all duration-200 shadow-sm flex items-center justify-center flex-shrink-0" title="بستن" aria-label="بستن">
+				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+			</button>
+		</div>
+		<div class="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1 overscroll-contain custom-scrollbar">
+			<div class="flex items-center gap-1.5 flex-wrap">
+				<span id="qm-chip-fragment" class="inline-flex items-center px-2 py-1 rounded-md border text-[10px] font-black bg-zinc-100 text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800">فرگمنت -</span>
+				<span id="qm-chip-fingerprint" class="inline-flex items-center px-2 py-1 rounded-md border text-[10px] font-black bg-black text-white dark:bg-white dark:text-black border-black dark:border-white">fp=-</span>
+				<span class="inline-flex items-center px-2 py-1 rounded-md border text-[10px] font-black bg-black text-white dark:bg-white dark:text-black border-black dark:border-white">ALPN http/1.1</span>
+				<span id="qm-chip-ech" class="inline-flex items-center px-2 py-1 rounded-md border text-[10px] font-black bg-zinc-100 text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800">ECH -</span>
+				<span id="qm-chip-direct" class="inline-flex items-center px-2 py-1 rounded-md border text-[10px] font-black bg-zinc-100 text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800">مستقیم -</span>
+			</div>
+			<section class="p-4 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-2xl space-y-3">
+				<div class="flex items-center gap-2.5">
+					<div class="w-8 h-8 rounded-lg bg-black/10 dark:bg-black/20 border border-zinc-500/20 text-zinc-600 dark:text-zinc-400 flex items-center justify-center"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg></div>
+					<div><h4 class="text-xs font-black text-gray-900 dark:text-zinc-100">فرگمنت ضد فیلترینگ</h4><p class="text-[10px] text-gray-500 dark:text-zinc-400">روشن/خاموش و پریست اپراتور</p></div>
+				</div>
+				<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+					<button type="button" id="qm-fragment-btn" onclick="quickModalToggleFragment()" class="min-h-[44px] px-3 py-2 rounded-xl border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black text-xs transition shadow-sm">فرگمنت</button>
+					<select id="qm-frag-preset" onchange="quickModalFragPreset(this)" class="min-h-[44px] w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs font-bold text-gray-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-zinc-500/50">
+						<option value="">پریست اپراتور</option><option value="mci">همراه اول</option><option value="irancell">ایرانسل</option><option value="rightel">رایتل</option><option value="tci">مخابرات</option><option value="gaming">پینگ پایین</option>
+					</select>
+				</div>
+			</section>
+			<section class="p-4 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-2xl space-y-3">
+				<div class="flex items-center gap-2.5">
+					<div class="w-8 h-8 rounded-lg bg-black/10 dark:bg-black/20 border border-zinc-500/20 text-zinc-600 dark:text-zinc-400 flex items-center justify-center"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg></div>
+					<div><h4 class="text-xs font-black text-gray-900 dark:text-zinc-100">فینگرپرینت و آیفون</h4><p class="text-[10px] text-gray-500 dark:text-zinc-400">حالت آیفون: فرگمنت خاموش + Safari</p></div>
+				</div>
+				<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+					<select id="qm-fingerprint" onchange="quickModalSetting({fingerprint:this.value})" class="min-h-[44px] w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs font-bold text-gray-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-zinc-500/50" dir="ltr">
+						<option value="chrome">Chrome</option><option value="safari">Safari</option><option value="firefox">Firefox</option>
+					</select>
+					<button type="button" id="qm-iphone-btn" onclick="quickModalSetting({iphone_mode:true})" class="min-h-[44px] px-3 py-2 rounded-xl bg-black text-white dark:bg-white dark:text-black font-black text-xs transition shadow-sm hover:opacity-85">حالت آیفون</button>
+				</div>
+			</section>
+			<section class="p-4 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-2xl space-y-3">
+				<div class="flex items-center gap-2.5">
+					<div class="w-8 h-8 rounded-lg bg-black/10 dark:bg-black/20 border border-zinc-500/20 text-zinc-600 dark:text-zinc-400 flex items-center justify-center"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg></div>
+					<div><h4 class="text-xs font-black text-gray-900 dark:text-zinc-100">ECH و اتصال مستقیم</h4><p class="text-[10px] text-gray-500 dark:text-zinc-400">وضعیت فعلی روی دکمه‌ها مشخص است</p></div>
+				</div>
+				<div class="grid grid-cols-2 gap-2">
+					<button type="button" id="qm-ech-btn" onclick="quickModalToggleEch()" class="min-h-[44px] px-3 py-2 rounded-xl border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black text-xs transition shadow-sm">ECH</button>
+					<button type="button" id="qm-direct-btn" onclick="quickModalToggleDirect()" class="min-h-[44px] px-3 py-2 rounded-xl border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black text-xs transition shadow-sm">مستقیم</button>
+				</div>
+			</section>
+			<section class="p-4 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-2xl space-y-3">
+				<div class="flex items-center gap-2.5">
+					<div class="w-8 h-8 rounded-lg bg-black/10 dark:bg-black/20 border border-zinc-500/20 text-zinc-600 dark:text-zinc-400 flex items-center justify-center"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"></path></svg></div>
+					<div><h4 class="text-xs font-black text-gray-900 dark:text-zinc-100">شبکه و پروتکل</h4><p class="text-[10px] text-gray-500 dark:text-zinc-400">آی‌پی تمیز، پورت و پروتکل کانفیگ‌ها</p></div>
+				</div>
+				<div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+					<label class="block"><span class="block text-[10px] font-black text-gray-600 dark:text-zinc-300 mb-1">آی‌پی تمیز</span><input id="qm-clean-ip" onchange="quickModalSetting({clean_ip:this.value})" placeholder="آی‌پی تمیز" dir="ltr" class="min-h-[44px] w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs font-bold text-center text-gray-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-zinc-500/50"></label>
+					<label class="block"><span class="block text-[10px] font-black text-gray-600 dark:text-zinc-300 mb-1">پورت</span><input id="qm-port" onchange="quickModalSetting({port:this.value})" placeholder="443" dir="ltr" class="min-h-[44px] w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs font-bold text-center text-gray-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-zinc-500/50"></label>
+					<label class="block"><span class="block text-[10px] font-black text-gray-600 dark:text-zinc-300 mb-1">پروتکل</span><select id="qm-protocol" onchange="quickModalSetting({protocol:this.value})" class="min-h-[44px] w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs font-bold text-gray-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-zinc-500/50" dir="ltr"><option value="vless">VLESS</option><option value="trojan">Trojan</option><option value="shadowsocks">Shadowsocks</option></select></label>
+				</div>
+			</section>
+			<section class="p-4 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-2xl space-y-3">
+				<div class="flex items-center gap-2.5">
+					<div class="w-8 h-8 rounded-lg bg-black/10 dark:bg-black/20 border border-zinc-500/20 text-zinc-600 dark:text-zinc-400 flex items-center justify-center"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></div>
+					<div><h4 class="text-xs font-black text-gray-900 dark:text-zinc-100">پروکسی، ریست و وضعیت</h4><p class="text-[10px] text-gray-500 dark:text-zinc-400">عملیات سریع کاربر لوکال</p></div>
+				</div>
+				<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+					<button type="button" onclick="quickModalSetting({action:'refresh_proxies'})" class="min-h-[44px] px-3 py-2 rounded-xl border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black text-xs transition shadow-sm">رفرش پروکسی کشورها</button>
+					<button type="button" onclick="quickModalSetting({action:'reset_volume'})" class="min-h-[44px] px-3 py-2 rounded-xl border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black text-xs transition shadow-sm">ریست حجم</button>
+					<button type="button" onclick="quickModalSetting({action:'reset_time'})" class="min-h-[44px] px-3 py-2 rounded-xl border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black text-xs transition shadow-sm">ریست زمان</button>
+					<button type="button" id="qm-enable-btn" onclick="quickModalToggleEnable()" class="min-h-[44px] px-3 py-2 rounded-xl border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black text-xs transition shadow-sm">فعال / غیرفعال</button>
+					<button type="button" id="qm-copy-test-btn" onclick="quickModalCopyTestConfig()" class="min-h-[44px] px-3 py-2 rounded-xl bg-black text-white dark:bg-white dark:text-black font-black text-xs transition shadow-sm hover:opacity-85 sm:col-span-2">کپی کانفیگ تست</button>
+				</div>
+			</section>
+		</div>
+		<div class="px-5 py-4 border-t border-gray-150 dark:border-amoled-border flex items-center gap-3 bg-gray-50/70 dark:bg-amoled-bg/60">
+			<p class="hidden sm:block flex-1 text-[10px] font-bold text-gray-500 dark:text-zinc-400">تغییرات بلافاصله ذخیره و ساب ثنایی آپدیت می‌شود.</p>
+			<button type="button" id="qm-close-footer" onclick="closeQuickSettings()" class="flex-1 sm:flex-none sm:min-w-32 min-h-[44px] py-2.5 bg-black text-white dark:bg-white dark:text-black font-black rounded-xl text-xs cursor-pointer shadow-sm hover:opacity-85 transition">بستن</button>
+		</div>
+	</div>
+</div>
 	<div id="user-modal" class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-200 ease-out">
 		<div id="user-modal-card" class="w-full max-w-5xl bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-2xl shadow-2xl overflow-hidden transition-[opacity,transform] duration-200 opacity-0 scale-95 ease-out flex flex-col max-h-[92vh] transform-gpu">
 			<div class="px-5 py-4 border-b border-gray-150 dark:border-amoled-border flex justify-between items-center bg-gray-50/70 dark:bg-amoled-bg/60">
@@ -12788,33 +12878,10 @@ async function executeRocketCreate() {
 					const qEnc = encodeURIComponent(user.username);
 					const qFragOn = !!(user.frag_len && user.frag_int);
 					const qFp = (!user.fingerprint || user.fingerprint === 'unsafe') ? 'chrome' : user.fingerprint;
-					const qOpen = !!(window.quickOpen && window.quickOpen.has(user.username));
-					const qChip = function(t, on) { return '<span class="inline-flex items-center px-1.5 py-0.5 rounded-md border text-[9px] font-black ' + (on ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white' : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800') + '">' + t + '</span>'; };
-					const qBtn = 'px-2 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 text-[10px] font-black shadow-sm';
-					const qSel = 'px-1.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 text-[10px] font-bold';
-					const qOpt = function(v, label, cur) { return '<option value="' + v + '"' + (String(cur) === v ? ' selected' : '') + '>' + label + '</option>'; };
-					const qCleanIp = String(user.ips || '').split('\\n')[0].trim();
-					const quickHtml = '<tr class="quick-settings-row"><td colspan="12" class="p-0 border-0"><div class="mx-1 mb-3 md:mb-2 rounded-xl border border-zinc-200 dark:border-amoled-border bg-zinc-50 dark:bg-amoled-input/40 px-2.5 py-2">'
-						+ '<div class="flex items-center justify-between gap-2 flex-wrap"><div class="flex items-center gap-1 flex-wrap">'
+					const qChips = '<div class="flex items-center gap-1 flex-wrap justify-center md:justify-start">'
 						+ qChip('فرگمنت ' + (qFragOn ? 'روشن' : 'خاموش'), qFragOn) + qChip('fp=' + qFp, true) + qChip('ALPN http/1.1', true) + qChip('ECH ' + (user.ech ? 'روشن' : 'خاموش'), !!user.ech) + qChip('مستقیم ' + (user.enable_direct !== 0 ? 'روشن' : 'خاموش'), user.enable_direct !== 0)
-						+ '</div><button type="button" data-user="' + qEnc + '" onclick="toggleQuickSettings(this.dataset.user)" class="' + qBtn + '">تنظیمات سریع ' + (qOpen ? '▲' : '▼') + '</button></div>'
-						+ '<div id="quick-' + qEnc + '" class="' + (qOpen ? '' : 'hidden ') + 'mt-2 pt-2 border-t border-zinc-200 dark:border-amoled-border">'
-						+ '<div class="flex flex-wrap items-center gap-1.5">'
-						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{fragment:' + (qFragOn ? 'false' : 'true') + '})" class="' + qBtn + '">فرگمنت ' + (qFragOn ? 'خاموش کن' : 'روشن کن') + '</button>'
-						+ '<select data-user="' + qEnc + '" onchange="quickFragPreset(this)" class="' + qSel + '"><option value="">پریست اپراتور</option>' + qOpt('mci', 'همراه اول', '') + qOpt('irancell', 'ایرانسل', '') + qOpt('rightel', 'رایتل', '') + qOpt('tci', 'مخابرات', '') + qOpt('gaming', 'پینگ پایین', '') + '</select>'
-						+ '<select data-user="' + qEnc + '" onchange="quickSetting(this.dataset.user,{fingerprint:this.value})" class="' + qSel + '">' + qOpt('chrome', 'Chrome', qFp) + qOpt('safari', 'Safari', qFp) + qOpt('firefox', 'Firefox', qFp) + '</select>'
-						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{iphone_mode:true})" class="' + qBtn + '">حالت آیفون</button>'
-						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{ech:' + (user.ech ? 'false' : 'true') + '})" class="' + qBtn + '">ECH ' + (user.ech ? 'خاموش' : 'روشن') + '</button>'
-						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{enable_direct:' + (user.enable_direct !== 0 ? 'false' : 'true') + '})" class="' + qBtn + '">مستقیم ' + (user.enable_direct !== 0 ? 'خاموش' : 'روشن') + '</button>'
-						+ '<input data-user="' + qEnc + '" value="' + qCleanIp + '" placeholder="آی‌پی تمیز" dir="ltr" onchange="quickSetting(this.dataset.user,{clean_ip:this.value})" class="' + qSel + ' w-[110px] text-center">'
-						+ '<input data-user="' + qEnc + '" value="' + String(user.port || '443') + '" placeholder="پورت" dir="ltr" onchange="quickSetting(this.dataset.user,{port:this.value})" class="' + qSel + ' w-[70px] text-center">'
-						+ '<select data-user="' + qEnc + '" onchange="quickSetting(this.dataset.user,{protocol:this.value})" class="' + qSel + '">' + qOpt('vless', 'VLESS', userConnType) + qOpt('trojan', 'Trojan', userConnType) + qOpt('shadowsocks', 'Shadowsocks', userConnType) + '</select>'
-						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{action:\\'refresh_proxies\\'})" class="' + qBtn + '">رفرش پروکسی کشورها</button>'
-						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{action:\\'reset_volume\\'})" class="' + qBtn + '">ریست حجم</button>'
-						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{action:\\'reset_time\\'})" class="' + qBtn + '">ریست زمان</button>'
-						+ '<button type="button" data-user="' + qEnc + '" onclick="quickSetting(this.dataset.user,{is_active:' + (user.is_active === 0 ? 'true' : 'false') + '})" class="' + qBtn + '">' + (user.is_active === 0 ? 'فعال کن' : 'غیرفعال کن') + '</button>'
-						+ '<button type="button" data-user="' + qEnc + '" onclick="copyTestConfig(this.dataset.user)" class="' + qBtn + '">کپی کانفیگ تست</button>'
-						+ '</div></div></div></td></tr>';
+						+ '</div>';
+					const qQuickButton = '<button type="button" data-user="' + qEnc + '" onclick="openQuickSettings(this.dataset.user)" class="w-full min-h-[40px] md:min-h-[28px] px-3 py-1.5 flex items-center justify-center gap-1.5 bg-black text-white dark:bg-white dark:text-black hover:opacity-85 rounded-xl md:rounded-lg text-[11px] md:text-[10px] font-black shadow-sm transition whitespace-nowrap"><svg class="w-4 h-4 md:w-3.5 md:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>تنظیمات سریع</button>';
 					return '<tr class="group transition-all drop-shadow-sm bg-white dark:bg-amoled-card md:bg-white/40 md:dark:bg-amoled-card/40 block md:table-row mb-4 md:mb-0 border border-gray-200 dark:border-amoled-border md:border-none rounded-xl md:rounded-none overflow-visible md:overflow-hidden relative shadow-sm md:shadow-none" data-username="' + user.username + '">' +
 								'<td class="block md:hidden p-4">' +
 									'<div class="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-amoled-border mb-3">' +
@@ -12884,6 +12951,7 @@ async function executeRocketCreate() {
 											'</div>' +
 										'</div>' +
 									'</div>' +
+									'<div class="mt-3 space-y-2">' + qChips + qQuickButton + '</div>' +
 									'<div class="flex flex-col gap-1.5 w-full mt-3">' +
 										'<div class="flex flex-row gap-1.5 w-full h-[32px]">' +
 											'<button data-user="' + encodeURIComponent(user.username) + '" onclick="openStatusLink(this.dataset.user)" class="flex-1 h-[32px] p-0 flex items-center justify-center gap-1.5 bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-500 hover:bg-green-100 dark:hover:bg-green-900/50 rounded-lg text-[11px] font-bold transition border border-green-200 dark:border-green-800 whitespace-nowrap shadow-sm">' +
@@ -12917,6 +12985,7 @@ async function executeRocketCreate() {
 										'</div>' +
 										'<span class="font-bold text-gray-900 dark:text-zinc-100 text-xs truncate max-w-full pt-0.5 leading-normal">' + user.username + '</span>' +
 										locBadge +
+										qChips +
 									'</div>' +
 								'</td>' +
 								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1.5 border-y border-gray-200 dark:border-amoled-border text-center">' +
@@ -12953,6 +13022,7 @@ async function executeRocketCreate() {
 											'<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7"></path></svg>' +
 											'ساب YAML' +
 										'</button>' +
+										qQuickButton +
 									'</div>' +
 								'</td>' +
 								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1 border-y border-gray-200 dark:border-amoled-border text-center">' + configsCountHtml + '</td>' +
@@ -12977,7 +13047,7 @@ async function executeRocketCreate() {
 								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1.5 border-y border-gray-200 dark:border-amoled-border">' + reqHtml + '</td>' +
 								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1.5 border-y border-gray-200 dark:border-amoled-border">' + expiryHtml + '</td>' +
 								'<td class="hidden md:table-cell bg-white/60 dark:bg-amoled-input/50 group-hover:bg-white/80 dark:group-hover:bg-amoled-border/50 p-1.5 rounded-l-xl border-y border-l border-gray-200 dark:border-amoled-border">' + onlineHtml + '</td>' +
-								'</tr>' + quickHtml;
+								'</tr>';
 				}).join('');
 				updateBulkActionsBar();
 				if (typeof loadProxyFlags === 'function') { setTimeout(loadProxyFlags, 50); }
@@ -13007,25 +13077,93 @@ async function executeRocketCreate() {
 			}
 		}
 
-		window.quickOpen = window.quickOpen || new Set();
-		function toggleQuickSettings(encodedUsername) {
-			const username = decodeURIComponent(encodedUsername);
-			if (window.quickOpen.has(username)) window.quickOpen.delete(username); else window.quickOpen.add(username);
-			const el = document.getElementById('quick-' + encodedUsername);
-			if (el) el.classList.toggle('hidden', !window.quickOpen.has(username));
+		// ---- quick settings modal ----
+		window.quickModalEncodedUsername = '';
+		window.quickModalUser = null;
+		function quickModalChipClass(on) { return 'inline-flex items-center px-2 py-1 rounded-md border text-[10px] font-black ' + (on ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white' : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800'); }
+		function quickModalToggleClass(on) { return 'min-h-[44px] px-3 py-2 rounded-xl border-2 font-black text-xs transition shadow-sm ' + (on ? 'border-green-600 text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-900/20' : 'border-red-500 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20'); }
+		function populateQuickSettings(user) {
+			if (!user) return;
+			window.quickModalUser = Object.assign({}, window.quickModalUser || {}, user);
+			const u = window.quickModalUser;
+			const fragOn = !!(u.frag_len && u.frag_int);
+			const fp = (!u.fingerprint || u.fingerprint === 'unsafe') ? 'chrome' : u.fingerprint;
+			const setText = function(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; };
+			const setClass = function(id, cls) { const el = document.getElementById(id); if (el) el.className = cls; };
+			const setValue = function(id, value) { const el = document.getElementById(id); if (el) el.value = value; };
+			setText('qm-username', u.username || '-');
+			setText('qm-chip-fragment', 'فرگمنت ' + (fragOn ? 'روشن' : 'خاموش')); setClass('qm-chip-fragment', quickModalChipClass(fragOn));
+			setText('qm-chip-fingerprint', 'fp=' + fp);
+			setText('qm-chip-ech', 'ECH ' + (u.ech ? 'روشن' : 'خاموش')); setClass('qm-chip-ech', quickModalChipClass(!!u.ech));
+			setText('qm-chip-direct', 'مستقیم ' + (u.enable_direct !== 0 ? 'روشن' : 'خاموش')); setClass('qm-chip-direct', quickModalChipClass(u.enable_direct !== 0));
+			setText('qm-fragment-btn', 'فرگمنت: ' + (fragOn ? 'روشن' : 'خاموش')); setClass('qm-fragment-btn', quickModalToggleClass(fragOn));
+			setValue('qm-frag-preset', '');
+			setValue('qm-fingerprint', ['chrome','safari','firefox'].includes(fp) ? fp : 'chrome');
+			setText('qm-ech-btn', 'ECH: ' + (u.ech ? 'روشن' : 'خاموش')); setClass('qm-ech-btn', quickModalToggleClass(!!u.ech));
+			setText('qm-direct-btn', 'مستقیم: ' + (u.enable_direct !== 0 ? 'روشن' : 'خاموش')); setClass('qm-direct-btn', quickModalToggleClass(u.enable_direct !== 0));
+			setValue('qm-clean-ip', String(u.ips || '').split('\\n')[0].trim());
+			setValue('qm-port', String(u.port || '443'));
+			const conn = String(u.connection_type || 'vless').toLowerCase();
+			setValue('qm-protocol', conn.includes('trojan') ? 'trojan' : (conn.includes('shadowsocks') ? 'shadowsocks' : 'vless'));
+			setText('qm-enable-btn', u.is_active === 0 ? 'فعال کن' : 'غیرفعال کن'); setClass('qm-enable-btn', quickModalToggleClass(u.is_active !== 0));
 		}
-		function quickFragPreset(el) { if (el.value) quickSetting(el.dataset.user, { frag_preset: el.value }); }
+		function setQuickSettingsModalState(show) {
+			const modal = document.getElementById('quick-settings-modal');
+			const card = document.getElementById('quick-settings-card');
+			if (!modal || !card) return;
+			if (show) {
+				modal.classList.remove('opacity-0', 'pointer-events-none'); modal.classList.add('opacity-100', 'pointer-events-auto');
+				card.classList.remove('opacity-0', 'translate-y-4', 'sm:scale-95'); card.classList.add('opacity-100', 'translate-y-0', 'sm:scale-100');
+			} else {
+				modal.classList.remove('opacity-100', 'pointer-events-auto'); modal.classList.add('opacity-0', 'pointer-events-none');
+				card.classList.remove('opacity-100', 'translate-y-0', 'sm:scale-100'); card.classList.add('opacity-0', 'translate-y-4', 'sm:scale-95');
+			}
+		}
+		async function openQuickSettings(encodedUsername) {
+			window.quickModalEncodedUsername = encodedUsername;
+			const username = decodeURIComponent(encodedUsername);
+			const listed = (window.allUsers || []).find(u => u.username === username);
+			window.quickModalUser = listed ? Object.assign({}, listed) : { username: username };
+			populateQuickSettings(window.quickModalUser);
+			setQuickSettingsModalState(true);
+			try {
+				const res = await fetch('/api/users/' + encodedUsername);
+				const data = await res.json();
+				if (data && data.user && window.quickModalEncodedUsername === encodedUsername) {
+					if (window.allUsers) { const i = window.allUsers.findIndex(u => u.username === username); if (i >= 0) window.allUsers[i] = Object.assign({}, window.allUsers[i], data.user); }
+					populateQuickSettings(data.user);
+				}
+			} catch (e) {}
+		}
+		function closeQuickSettings() { setQuickSettingsModalState(false); }
+		function handleQuickModalOverlayClick(event) { if (event && event.target && event.target.id === 'quick-settings-modal') closeQuickSettings(); }
+		if (!window.quickModalEscapeBound) {
+			window.quickModalEscapeBound = true;
+			document.addEventListener('keydown', function(event) {
+				const modal = document.getElementById('quick-settings-modal');
+				if (event.key === 'Escape' && modal && !modal.classList.contains('pointer-events-none')) closeQuickSettings();
+			});
+		}
+		function quickModalSetting(payload) { if (window.quickModalEncodedUsername) return quickSetting(window.quickModalEncodedUsername, payload); }
+		function quickModalToggleFragment() { const u = window.quickModalUser || {}; return quickModalSetting({ fragment: !(u.frag_len && u.frag_int) }); }
+		function quickModalFragPreset(el) { if (el && el.value) return quickModalSetting({ frag_preset: el.value }); }
+		function quickModalToggleEch() { const u = window.quickModalUser || {}; return quickModalSetting({ ech: !u.ech }); }
+		function quickModalToggleDirect() { const u = window.quickModalUser || {}; return quickModalSetting({ enable_direct: u.enable_direct === 0 }); }
+		function quickModalToggleEnable() { const u = window.quickModalUser || {}; return quickModalSetting({ is_active: u.is_active === 0 }); }
+		function quickModalCopyTestConfig() { if (window.quickModalEncodedUsername) return copyTestConfig(window.quickModalEncodedUsername); }
 		async function quickSetting(encodedUsername, payload) {
 			const username = decodeURIComponent(encodedUsername);
 			try {
 				const res = await fetch('/api/users/' + encodedUsername + '/quick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
 				const data = await res.json();
 				if (!data.success) { showToast(data.error || 'خطا در اعمال تنظیمات', 'error'); return; }
+				let mergedUser = data.user || null;
 				if (data.user && window.allUsers) {
 					const i = window.allUsers.findIndex(u => u.username === username);
-					if (i >= 0) window.allUsers[i] = Object.assign({}, window.allUsers[i], data.user);
+					if (i >= 0) { window.allUsers[i] = Object.assign({}, window.allUsers[i], data.user); mergedUser = window.allUsers[i]; }
 					renderFilteredUsers(window.allUsers, window.lastServerTime || Date.now());
 				}
+				if (mergedUser && window.quickModalEncodedUsername === encodedUsername) populateQuickSettings(mergedUser);
 				const prop = data.propagation || {};
 				if (prop.status === 'ok') showToast('اعمال شد و ساب ثنایی آپدیت شد', 'success');
 				else if (prop.status === 'no_link' || prop.status === 'unconfigured' || prop.status === 'disabled') showToast('اعمال شد', 'success');
@@ -15022,8 +15160,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.8.0';
+		const CURRENT_VERSION = '1.8.1';
 		const CHANGELOG = {
+			'1.8.1': 'پاپ‌آپ تنظیمات سریع هماهنگ با پنل روی کارت کاربر لوکال',
 			'1.8.0': 'تنظیمات سریع روی کارت کاربر لوکال و آپدیت فوری ساب ثنایی با هر تغییر',
 			'1.7.0': 'نمایش دقیق حجم روی کارت کاربر لوکال: کل حجم، مصرف لوکال، مصرف ثنایی و باقی‌مانده با شمارنده‌های جدا',
 			'1.6.4': 'رفع اتصال آیفون: افزودن alpn=http/1.1 به کانفیگ‌های TLS و تغییر فینگرپرینت پیش‌فرض از unsafe به chrome',

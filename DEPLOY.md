@@ -245,3 +245,17 @@ failure never fails the local save. `profile-update-interval` is now
 1 (was 12); feed/YAML keep `Cache-Control: no-store` and ignore the
 `rev` query. Note: client apps may still cache until their own
 subscription refresh.
+
+
+1.8.1 quick-settings popup: the expandable per-card row is replaced by
+config-status chips plus a clear «تنظیمات سریع» button on each local
+user card (mobile + desktop). Clicking opens a modal matching the
+edit-user modal (blurred overlay, black/white theme, dark mode,
+header with username + close X, icon sections for fragment,
+fingerprint/iPhone mode, ECH/direct, clean IP/port/protocol,
+proxies/reset/enable, copy test config, footer close; bottom-sheet
+on mobile, scrollable, >=40px touch targets, Escape/overlay/X close).
+Controls populate from the full user record and save immediately via
+the existing quick endpoint; the modal stays open with updated state
+and the card chips refresh. All v1.8.0 accounting/propagation and
+Sanaei read-only behavior is unchanged.
