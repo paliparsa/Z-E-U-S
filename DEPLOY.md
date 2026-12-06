@@ -346,6 +346,17 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.17.1 volume-calc + fast-save fix: manual attach (and existing-user
+link) now seeds the client's existing Sanaei usage into
+used_gb/xui_used_gb (was baseline-only, so card Sanaei stayed 0 while
+proxy tab showed usage; schema v4 one-time heal for manual-only
+links). Cron usage check runs before new-client detection/external
+drain so slow Sanaei cannot starve it. Quick/full edit/toggle/reset
+saves return after the local DB write; external-sub propagation
+drains in background via waitUntil/queue (toast: queued). Volume
+reset marks links with a -1 counter sentinel so the next usage sync
+rebases with delta 0. Sanaei read-only rules unchanged.
+
 1.17.0 per-minute Sanaei usage cron: scheduled() fetches
 clients/list once and shares it between new-client detection and
 syncUsageCron, which adds each linked client's usage delta (atomic
