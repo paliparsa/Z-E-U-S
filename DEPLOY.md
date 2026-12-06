@@ -346,6 +346,29 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.28.0 redesign step 3: Sanaei users section + client card.
+The Sanaei section now lives inside the shared flat black/white
+users frame: labeled search (email, comment, Sub ID, inbound,
+linked user) with clear button, labeled status/sort with the full
+filter set (active, inactive, expired volume, expired time,
+expired, pending first connect, linked, unlinked), filter chips,
+result range and a refresh button with in-progress state. The two
+dashed boxes became a freshness row (last update, stale badge,
+updating indicator, cron-vs-unlinked note) and a uniform error
+banner with retry preserving the stored list. One flat card
+template with equal dimensions at every width (mobile 1 column,
+tablet 2, desktop 3): identity with textual status badges
+(disabled+expired shows both), reserved link slot, four metrics
+(volume with mono bar red only near exhaustion, up/down, time,
+IP limit), inbound chips capped with +N, reserved comment and
+last-sync slots, view-client primary action and sync ghost only
+for linked clients (unlinked shows a connect hint), keyboard
+open via Enter/Space. Skeleton loading, distinct
+not-configured/no-clients/no-result/error empty states and
+pagination range with single-page bar hidden. Snapshot diff,
+per-minute usage cron, list persistence, the Sanaei client popup
+(step 4) and Sanaei read-only rules unchanged.
+
 1.27.0 redesign step 2: local edit popup.
 Flat black/white frame and header with status capsule, Sanaei badge,
 dirty marker and short volume/time/sync summary; tabs renamed to

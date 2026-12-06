@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.27.0";
+const BLUE_WORKER_VERSION = "1.28.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -11639,6 +11639,79 @@ const HTML_TEMPLATES = {
 		}
 		@media (min-width:768px){.bw-edit-ops-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 		@media (prefers-reduced-motion:reduce){#user-modal *{transition:none!important;animation:none!important}}
+
+		/* v1.28.0 redesign step 3: Sanaei users section + client
+		   card. Same flat black/white tokens as steps 1-2; the
+		   section now lives inside the shared users frame. No
+		   glass/shadow/hover-lift, red/green only for status and
+		   error. The Sanaei client popup is step 4, untouched. */
+		.bw-xui-scope{--bw-surface:#fff;--bw-surface-2:#fafafa;--bw-border:#e4e4e7;--bw-text:#09090b;--bw-muted:#71717a;--bw-invert:#000;--bw-invert-text:#fff;box-sizing:border-box;max-width:100%;min-width:0;color:var(--bw-text)}
+		html.dark .bw-xui-scope{--bw-surface:#000;--bw-surface-2:#0a0a0a;--bw-border:#262626;--bw-text:#fff;--bw-muted:#a1a1aa;--bw-invert:#fff;--bw-invert-text:#000}
+		.bw-xui-scope.hidden{display:none}
+		.bw-xui-scope .bw-controls,.bw-xui-scope .bw-pagination{background:transparent;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:0;padding:0;margin-bottom:.75rem}
+		.bw-xui-scope .bw-search-clear{position:absolute;inset-inline-end:.35rem;top:50%;transform:translateY(-50%);min-width:44px;min-height:44px;border:0;background:transparent;color:var(--bw-muted);font-size:1rem;font-weight:900;cursor:pointer;display:none;align-items:center;justify-content:center}
+		.bw-xui-scope .bw-search-clear.bw-show{display:inline-flex}
+		.bw-xui-scope .bw-search input{padding-inline-end:3.2rem;background:var(--bw-surface);color:var(--bw-text);border-color:var(--bw-border)}
+		.bw-xui-scope .bw-select{background:var(--bw-surface);color:var(--bw-text);border-color:var(--bw-border)}
+		.bw-xui-scope .bw-control-label{display:flex;flex-direction:column;gap:.3rem;flex:1 1 9rem;min-width:0}
+		.bw-xui-scope .bw-control-label>span{font-size:.68rem;font-weight:900;color:var(--bw-muted)}
+		.bw-xui-scope .bw-control-label .bw-select{flex:none;width:100%}
+		.bw-xui-scope .bw-refresh-btn{background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border);box-shadow:none;align-self:flex-end}
+		.bw-xui-scope .bw-refresh-btn:hover{background:var(--bw-surface-2)}
+		.bw-xui-scope .bw-refresh-btn:disabled{opacity:.55;cursor:default}
+		.bw-xui-scope :focus-visible{outline:2px solid var(--bw-invert);outline-offset:2px}
+		.bw-xui-head{margin-bottom:.25rem}
+		.bw-xui-freshness{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;min-height:44px;font-size:.75rem;font-weight:900;color:var(--bw-muted);margin-bottom:.5rem}
+		.bw-xui-freshness.hidden{display:none}
+		.bw-xui-freshness-note{font-weight:700}
+		.bw-xui-updating{display:none}
+		.bw-xui-updating.bw-show{display:inline-flex}
+		.bw-xui-error{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:16px;padding:.7rem .9rem;margin-bottom:.75rem;font-size:.8rem;font-weight:900}
+		html.dark .bw-xui-error{background:rgba(153,27,27,.25);border-color:rgba(248,113,113,.4);color:#f87171}
+		.bw-xui-error.hidden{display:none}
+		.bw-xui-scope .bw-empty{grid-column:1/-1;background:transparent;border:1px dashed var(--bw-border);border-radius:var(--bw-radius);padding:2rem 1.25rem;text-align:center;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+		.bw-xui-scope .bw-xui-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem;align-items:stretch;padding-bottom:0;width:100%;max-width:100%;min-width:0}
+		.bw-xui-scope .bw-xui-card{display:flex;flex-direction:column;gap:.65rem;height:100%;min-width:0;max-width:100%;box-sizing:border-box;background:var(--bw-surface);border:1px solid var(--bw-border);border-radius:var(--bw-radius);padding:var(--bw-card-padding);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;cursor:pointer;color:var(--bw-text);transition:border-color .15s ease}
+		.bw-xui-scope .bw-xui-card:hover{transform:none;border-color:var(--bw-muted)}
+		html.dark .bw-xui-scope .bw-xui-card{background:var(--bw-surface);border-color:var(--bw-border)}
+		html.dark .bw-xui-scope .bw-xui-card:hover{border-color:var(--bw-muted)}
+		.bw-xui-identity{display:flex;flex-direction:column;gap:.45rem;min-width:0}
+		.bw-xui-identity-row{display:flex;align-items:center;gap:.5rem;min-width:0;flex-wrap:wrap}
+		.bw-xui-scope .bw-xui-name{flex:1 1 auto;font-size:.95rem;font-weight:900;color:var(--bw-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+		.bw-xui-link-slot{min-height:28px;display:flex;align-items:center;min-width:0;overflow:hidden}
+		.bw-xui-link-slot .bw-badge{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+		.bw-xui-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;align-items:stretch;min-width:0}
+		.bw-xui-scope .bw-metric-head{min-height:0}
+		.bw-xui-track-slot{height:6px;margin-top:auto}
+		.bw-xui-track-slot .bw-metric-track{margin-top:0}
+		.bw-xui-card-meta{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;min-height:44px;min-width:0;overflow:hidden;border-top:1px solid var(--bw-border);padding-top:.6rem}
+		.bw-xui-comment{min-height:1.1rem;font-size:.72rem;font-weight:700;color:var(--bw-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-xui-sync-slot{min-height:1.1rem;font-size:.72rem;font-weight:900;color:var(--bw-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-xui-footer{display:flex;flex-direction:column;gap:.5rem;min-width:0;border-top:1px solid var(--bw-border);padding-top:.65rem;margin-top:auto}
+		.bw-xui-footer-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:.5rem}
+		.bw-xui-scope .bw-card-btn{background:var(--bw-surface);color:var(--bw-text);border:1px solid var(--bw-border)}
+		.bw-xui-scope .bw-card-btn-primary{background:var(--bw-invert);color:var(--bw-invert-text);border-color:var(--bw-invert)}
+		.bw-xui-unlinked-hint{min-height:44px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:.72rem;font-weight:900;color:var(--bw-muted);border:1px dashed var(--bw-border);border-radius:var(--bw-control-radius);padding:0 .6rem;box-sizing:border-box}
+		.bw-xui-skeleton{display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem;grid-column:1/-1}
+		.bw-xui-scope .bw-pagination{margin-top:.75rem}
+		.bw-xui-scope .bw-page-btn{background:var(--bw-surface);color:var(--bw-text);border-color:var(--bw-border)}
+		.bw-xui-scope .bw-page-info{color:var(--bw-muted)}
+		@media (min-width:640px){
+			.bw-xui-footer-actions{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+		}
+		@media (min-width:640px) and (max-width:1024px){
+			.bw-xui-scope .bw-xui-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+			.bw-xui-skeleton{grid-template-columns:repeat(2,minmax(0,1fr))}
+		}
+		@media (min-width:1025px){
+			.bw-xui-scope .bw-xui-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+			.bw-xui-skeleton{grid-template-columns:repeat(3,minmax(0,1fr))}
+		}
+		@media (max-width:1024px){
+			.bw-xui-scope{overflow-x:hidden}
+			.bw-xui-scope .bw-xui-card *{min-width:0;max-width:100%}
+		}
+		@media (prefers-reduced-motion:reduce){.bw-xui-scope .bw-xui-card,.bw-xui-scope .bw-metric-fill{transition:none!important}}
 	</style>
 </head>
 <body class="bg-gray-100 dark:bg-amoled-bg text-gray-900 dark:text-zinc-100 min-h-screen transition-colors duration-200">
@@ -11865,32 +11938,52 @@ const HTML_TEMPLATES = {
 				<button type="button" id="users-page-next" onclick="changeUsersPage(1)" class="bw-page-btn">بعدی</button>
 			</div>
 			<div id="empty-state" class="bw-empty hidden"></div>
-		</div>
-		<div id="xui-users-section" class="bw-list-scope hidden">
-			<div class="bw-controls">
-				<div class="bw-search"><input type="text" id="xui-users-search" oninput="xuiUsersFilterChanged()" placeholder="جستجوی ایمیل کلاینت ثنایی..."><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg></div>
-					<select id="xui-filter-status" onchange="xuiUsersFilterChanged()" class="bw-select">
+		<div id="xui-users-section" class="bw-list-scope bw-xui-scope hidden">
+			<div class="bw-controls bw-xui-controls">
+				<div class="bw-search">
+					<input type="text" id="xui-users-search" oninput="xuiUsersFilterChanged()" placeholder="جستجوی ایمیل، کامنت، Sub ID یا اینباند..." aria-label="جستجوی کلاینت ثنایی">
+					<button type="button" id="xui-search-clear-btn" onclick="bwClearXuiSearch()" class="bw-search-clear" title="پاک‌کردن جستجو" aria-label="پاک‌کردن جستجو">×</button>
+					<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+				</div>
+				<label class="bw-control-label"><span>وضعیت</span>
+					<select id="xui-filter-status" onchange="xuiUsersFilterChanged()" class="bw-select" aria-label="فیلتر وضعیت کلاینت ثنایی">
 						<option value="all">همه</option>
 						<option value="active">فعال</option>
 						<option value="inactive">غیرفعال</option>
+						<option value="expired-volume">منقضی حجم</option>
+						<option value="expired-time">منقضی زمان</option>
 						<option value="expired">منقضی</option>
+						<option value="pending">در انتظار اولین اتصال</option>
+						<option value="linked">وصل به لوکال</option>
+						<option value="unlinked">بدون کاربر لوکال</option>
 					</select>
-					<select id="xui-sort-users" onchange="xuiUsersFilterChanged()" class="bw-select">
+				</label>
+				<label class="bw-control-label"><span>مرتب‌سازی</span>
+					<select id="xui-sort-users" onchange="xuiUsersFilterChanged()" class="bw-select" aria-label="مرتب‌سازی کلاینت‌های ثنایی">
 						<option value="name">نام (الفبا)</option>
 						<option value="usage-desc">بیشترین مصرف</option>
 						<option value="usage-asc">کمترین مصرف</option>
 						<option value="expiry-asc">کمترین زمان باقی‌مانده</option>
 					</select>
-					<button type="button" id="xui-users-refresh-btn" onclick="loadXuiUsersTab(true)" class="bw-refresh-btn">رفرش</button>
+				</label>
+				<button type="button" id="xui-users-refresh-btn" onclick="loadXuiUsersTab(true)" class="bw-refresh-btn" aria-label="رفرش کلاینت‌های ثنایی">رفرش</button>
 			</div>
-			<div id="xui-users-updated" class="bw-empty hidden" style="margin-bottom:.5rem"></div>
-			<div id="xui-users-status" class="bw-empty hidden" style="margin-bottom:1rem"></div>
-			<div id="xui-users-grid" class="bw-xui-grid"></div>
+			<div class="bw-xui-head">
+				<h2 class="bw-list-title">لیست کلاینت‌های ثنایی</h2>
+				<div class="bw-local-meta bw-xui-meta">
+					<span id="xui-result-count" class="bw-result-count" aria-live="polite"></span>
+					<span id="xui-filter-chips"></span>
+				</div>
+			</div>
+			<div id="xui-users-updated" class="bw-xui-freshness hidden" aria-live="polite"></div>
+			<div id="xui-users-status" class="bw-xui-error hidden" role="alert"></div>
+			<div id="xui-users-grid" class="bw-xui-grid" role="list" aria-label="کلاینت‌های ثنایی"></div>
 			<div id="xui-users-pagination" class="bw-pagination hidden">
 				<button type="button" id="xui-users-page-prev" onclick="changeXuiUsersPage(-1)" class="bw-page-btn">قبلی</button>
-				<span id="xui-users-page-info" class="bw-page-info"></span>
+				<span id="xui-users-page-info" class="bw-page-info" tabindex="-1"></span>
 				<button type="button" id="xui-users-page-next" onclick="changeXuiUsersPage(1)" class="bw-page-btn">بعدی</button>
 			</div>
+		</div>
 		</div>
 	</main>
 <div id="xui-client-modal" class="fixed inset-0 z-[95] flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-200 ease-out">
@@ -15643,7 +15736,7 @@ async function executeRocketCreate() {
 			return {
 				tab: o.tab === 'xui' ? 'xui' : 'local',
 				local: { q: String(L.q || ''), status: pick(L.status, ['all','active','inactive','online','offline','expired'], 'all'), sort: pick(L.sort, ['newest','name','usage-desc','usage-asc','expiry-asc','manual'], 'newest'), page: pageOf(L.page) },
-				xui: { q: String(X.q || ''), status: pick(X.status, ['all','active','inactive','expired'], 'all'), sort: pick(X.sort, ['name','usage-desc','usage-asc','expiry-asc'], 'name'), page: pageOf(X.page) }
+				xui: { q: String(X.q || ''), status: pick(X.status, ['all','active','inactive','expired-volume','expired-time','expired','pending','linked','unlinked'], 'all'), sort: pick(X.sort, ['name','usage-desc','usage-asc','expiry-asc'], 'name'), page: pageOf(X.page) }
 			};
 		}
 		function readListUiState() {
@@ -18411,7 +18504,11 @@ window.fillPatternihaValues = function() {
 		window.xuiInbounds = [];
 		window.xuiEditingEmail = null;
 		window.xuiModalClient = null;
-		function xuiIsExpired(c) { return (c.expiryTime > 0 && c.expiryTime < Date.now()) || (c.total > 0 && (Number(c.up) || 0) + (Number(c.down) || 0) >= c.total); }
+		function xuiIsExpired(c) { return xuiExpiredTime(c) || xuiExpiredVolume(c); }
+		function xuiClientUsed(c) { return (Number(c.up) || 0) + (Number(c.down) || 0); }
+		function xuiExpiredVolume(c) { return c.total > 0 && xuiClientUsed(c) >= c.total; }
+		function xuiExpiredTime(c) { return c.expiryTime > 0 && c.expiryTime < Date.now(); }
+		function xuiPendingFirstConnect(c) { return c.expiryTime < 0; }
 		function xuiExpiryText(c) {
 			if (!c.expiryTime) return 'نامحدود';
 			if (c.expiryTime < 0) return 'شروع پس از اولین اتصال (' + Math.abs(Math.round(c.expiryTime / 86400000)) + ' روز)';
@@ -18420,6 +18517,60 @@ window.fillPatternihaValues = function() {
 			let ds = '';
 			try { ds = d.toLocaleDateString('fa-IR'); } catch (e) { ds = d.toISOString().slice(0, 10); }
 			return ds + (days > 0 ? ' (' + days + ' روز مانده)' : ' (منقضی)');
+		}
+		function xuiStatusBadges(c) {
+			const badges = [];
+			if (!c.enable) badges.push('<span class="bw-badge bw-badge-bad">غیرفعال</span>');
+			if (xuiExpiredVolume(c)) badges.push('<span class="bw-badge bw-badge-bad">منقضی حجم</span>');
+			if (xuiExpiredTime(c)) badges.push('<span class="bw-badge bw-badge-bad">منقضی زمان</span>');
+			if (xuiPendingFirstConnect(c)) badges.push('<span class="bw-badge bw-badge-neutral">در انتظار اولین اتصال</span>');
+			if (c.enable && !xuiIsExpired(c) && !xuiPendingFirstConnect(c)) badges.push('<span class="bw-badge bw-badge-ok">فعال</span>');
+			return badges.join('');
+		}
+		function xuiSyncStateText(c) {
+			if (!c.lastSync) return 'آخرین همگام‌سازی: —';
+			const st = c.lastSync.status;
+			const label = st === 'done' ? 'کامل' : st === 'completed_with_warnings' ? 'کامل با هشدار' : st === 'error' ? 'خطا' : st === 'stopped' ? 'متوقف‌شده' : st === 'running' ? 'در حال انجام' : String(st || '');
+			let when = '';
+			try { when = new Date(c.lastSync.finished_at || c.lastSync.started_at).toLocaleString('fa-IR'); } catch (e) { when = ''; }
+			return 'آخرین همگام‌سازی: ' + when + (label ? ' · ' + label : '');
+		}
+		function bwClearXuiSearch() {
+			const input = document.getElementById('xui-users-search');
+			if (input) input.value = '';
+			xuiUsersFilterChanged();
+		}
+		function bwClearXuiFilters() {
+			const q = document.getElementById('xui-users-search'); if (q) q.value = '';
+			const st = document.getElementById('xui-filter-status'); if (st) st.value = 'all';
+			xuiUsersFilterChanged();
+		}
+		function bwUpdateXuiListMeta(filteredTotal, page, pageSize) {
+			const q = ((document.getElementById('xui-users-search') || {}).value || '').trim();
+			const st = (document.getElementById('xui-filter-status') || {}).value || 'all';
+			const clearBtn = document.getElementById('xui-search-clear-btn');
+			if (clearBtn && clearBtn.classList) { if (q) clearBtn.classList.add('bw-show'); else clearBtn.classList.remove('bw-show'); }
+			const countEl = document.getElementById('xui-result-count');
+			if (countEl) {
+				const from = filteredTotal ? (page - 1) * pageSize + 1 : 0;
+				const to = Math.min(filteredTotal, page * pageSize);
+				countEl.innerText = filteredTotal ? (from + ' تا ' + to + ' از ' + filteredTotal + ' کلاینت') : '';
+			}
+			const chipsEl = document.getElementById('xui-filter-chips');
+			if (chipsEl) {
+				const labels = { active: 'فعال', inactive: 'غیرفعال', 'expired-volume': 'منقضی حجم', 'expired-time': 'منقضی زمان', expired: 'منقضی', pending: 'در انتظار اولین اتصال', linked: 'وصل به لوکال', unlinked: 'بدون کاربر لوکال' };
+				let chips = '';
+				if (q) chips += '<button type="button" class="bw-filter-chip" onclick="bwClearXuiSearch()" title="حذف جستجو">جستجو: ' + xuiEsc(q) + ' ×</button>';
+				if (st !== 'all') chips += '<button type="button" class="bw-filter-chip" onclick="bwClearXuiFilters()" title="حذف فیلتر">' + xuiEsc(labels[st] || st) + ' ×</button>';
+				if (q || st !== 'all') chips += '<button type="button" class="bw-filter-chip" onclick="bwClearXuiFilters()">پاک‌کردن همه</button>';
+				chipsEl.innerHTML = chips;
+			}
+		}
+		function bwXuiCardKey(event, idx) {
+			if (event && (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar')) {
+				if (event.preventDefault) event.preventDefault();
+				openXuiClientEdit(idx);
+			}
 		}
 		function switchUsersSourceTab(tab) {
 			if (typeof refreshSyncJobDisplay === 'function') refreshSyncJobDisplay();
@@ -18464,11 +18615,21 @@ window.fillPatternihaValues = function() {
 			const grid = document.getElementById('xui-users-grid');
 			const btn = document.getElementById('xui-users-refresh-btn');
 			const hasCached = !!(window.xuiTabClients && window.xuiTabClients.length);
-			if (btn) btn.disabled = true;
+			window.xuiTabLoading = true;
+			if (btn) { btn.disabled = true; btn.innerText = 'در حال رفرش…'; if (btn.setAttribute) btn.setAttribute('aria-busy', 'true'); }
+			if (status) status.classList.add('hidden');
 			// Cached/partial render first: never blank the tab while a
 			// slow Sanaei fetch is in flight, and never block local list.
+			// First load without cache shows skeleton cards instead.
 			if (hasCached) renderXuiUsersTab();
-			if (status) { status.classList.remove('hidden'); status.innerText = hasCached ? 'در حال به‌روزرسانی کلاینت‌های ثنایی…' : 'در حال دریافت کلاینت‌های ثنایی...'; }
+			else if (grid && !window.xuiTabLoaded) {
+				grid.innerHTML = '<div class="bw-xui-skeleton" aria-label="در حال دریافت کلاینت‌های ثنایی">'
+					+ '<div class="bw-skeleton-card"><div class="bw-skeleton-line bw-w40"></div><div class="bw-skeleton-line bw-w70"></div><div class="bw-skeleton-line bw-w100"></div><div class="bw-skeleton-line bw-w70"></div></div>'
+					+ '<div class="bw-skeleton-card"><div class="bw-skeleton-line bw-w40"></div><div class="bw-skeleton-line bw-w70"></div><div class="bw-skeleton-line bw-w100"></div><div class="bw-skeleton-line bw-w70"></div></div>'
+					+ '<div class="bw-skeleton-card"><div class="bw-skeleton-line bw-w40"></div><div class="bw-skeleton-line bw-w70"></div><div class="bw-skeleton-line bw-w100"></div><div class="bw-skeleton-line bw-w70"></div></div>'
+					+ '</div>';
+			}
+			renderXuiUpdated({ updating: true });
 			window.xuiTabLoadPromise = (async function() {
 				const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
 				const timer = ctrl ? setTimeout(function() { ctrl.abort(); }, 15000) : null;
@@ -18476,16 +18637,26 @@ window.fillPatternihaValues = function() {
 					const res = await fetch('/api/xui/clients' + (force ? '?force=1' : ''), ctrl ? { signal: ctrl.signal } : undefined);
 					const data = await res.json();
 					if (!res.ok || !data.success) {
+						if (data && data.configured === false) window.xuiTabConfigured = false;
+						window.xuiTabLoadError = true;
 						if (!hasCached) {
 							window.xuiTabClients = [];
-							if (grid) grid.innerHTML = '';
+							window.xuiTabLoaded = true;
 							const cnt = document.getElementById('xui-users-count'); if (cnt) cnt.innerText = '';
+							renderXuiUsersTab();
 						}
-						renderXuiUpdated({ stale: true }); if (status) { status.classList.remove('hidden'); status.innerText = '❌ ' + (data.error || 'خطا در دریافت کلاینت‌های ثنایی') + (hasCached ? ' (نسخه ذخیره‌شده نمایش داده می‌شود)' : ''); }
+						renderXuiUpdated({ stale: true });
+						if (status) {
+							status.classList.remove('hidden');
+							status.innerHTML = '<span>' + xuiEsc((data && data.error) || 'خطا در دریافت کلاینت‌های ثنایی') + (hasCached ? ' (نسخه ذخیره‌شده نمایش داده می‌شود)' : '') + '</span>'
+								+ '<button type="button" onclick="loadXuiUsersTab(true)" class="bw-filter-chip">تلاش دوباره</button>';
+						}
 						return;
 					}
 					window.xuiTabClients = data.clients || [];
 					window.xuiTabLoaded = true;
+					window.xuiTabConfigured = true;
+					window.xuiTabLoadError = false;
 					window.xuiTabCachedAt = Number(data.updated_at) || Date.now();
 					renderXuiUpdated(data);
 					if (data.updating && !force) setTimeout(function() { if (window.usersSourceTab === 'xui') loadXuiUsersTab(false); }, 3000);
@@ -18493,15 +18664,21 @@ window.fillPatternihaValues = function() {
 					if (status) status.classList.add('hidden');
 					renderXuiUsersTab();
 				} catch (e) {
+					window.xuiTabLoadError = true;
+					if (!hasCached && !window.xuiTabLoaded) { window.xuiTabLoaded = true; renderXuiUsersTab(); }
+					renderXuiUpdated({ stale: true });
 					if (status) {
 						status.classList.remove('hidden');
-						status.innerText = (e && e.name === 'AbortError')
-							? '❌ ثنایی دیر پاسخ داد؛ دوباره تلاش کنید' + (hasCached ? ' (نسخه ذخیره‌شده نمایش داده می‌شود)' : '')
-							: '❌ خطا در ارتباط با سرور' + (hasCached ? ' (نسخه ذخیره‌شده نمایش داده می‌شود)' : '');
+						status.innerHTML = '<span>' + xuiEsc((e && e.name === 'AbortError')
+							? 'ثنایی دیر پاسخ داد؛ دوباره تلاش کنید' + (hasCached ? ' (نسخه ذخیره‌شده نمایش داده می‌شود)' : '')
+							: 'خطا در ارتباط با سرور' + (hasCached ? ' (نسخه ذخیره‌شده نمایش داده می‌شود)' : '')) + '</span>'
+							+ '<button type="button" onclick="loadXuiUsersTab(true)" class="bw-filter-chip">تلاش دوباره</button>';
 					}
 				} finally {
 					if (timer) clearTimeout(timer);
-					if (btn) btn.disabled = false;
+					window.xuiTabLoading = false;
+					if (btn) { btn.disabled = false; btn.innerText = 'رفرش'; if (btn.setAttribute) btn.setAttribute('aria-busy', 'false'); }
+					renderXuiUpdated({});
 					window.xuiTabLoadPromise = null;
 				}
 			})();
@@ -18514,69 +18691,139 @@ window.fillPatternihaValues = function() {
 			if (!at) { el.classList.add('hidden'); return; }
 			let t = ''; try { t = new Date(at).toLocaleString('fa-IR'); } catch (e) { t = new Date(at).toISOString(); }
 			const stale = !!(data && (data.stale || data.updating)) || Date.now() - at > 60000;
+			const updating = !!(window.xuiTabLoading || (data && data.updating));
 			el.classList.remove('hidden');
-			el.innerText = 'آخرین بروزرسانی ثنایی: ' + t + (stale ? ' · قدیمی (در حال بروزرسانی یا ثنایی کند/قطع است)' : '');
+			el.innerHTML = '<span>آخرین بروزرسانی ثنایی: ' + xuiEsc(t) + '</span>'
+				+ (stale ? '<span class="bw-badge bw-badge-neutral">داده قدیمی</span>' : '')
+				+ '<span class="bw-xui-updating' + (updating ? ' bw-show' : '') + '">در حال به‌روزرسانی…</span>'
+				+ '<span class="bw-xui-freshness-note">مصرف کلاینت‌های وصل به لوکال هر دقیقه تازه می‌شود؛ کلاینت بدون لینک با رفرش.</span>';
 		}
 		function xuiUsersFilterChanged() { window.xuiUsersPage = 1; saveListUiState(); renderXuiUsersTab(); }
-		function changeXuiUsersPage(delta) { window.xuiUsersPage = Math.max(1, (window.xuiUsersPage || 1) + delta); saveListUiState(); renderXuiUsersTab(); }
+		function changeXuiUsersPage(delta) {
+			window.xuiUsersPage = Math.max(1, (window.xuiUsersPage || 1) + delta);
+			saveListUiState();
+			renderXuiUsersTab();
+			const section = document.getElementById('xui-users-section');
+			if (section && typeof section.scrollIntoView === 'function') { try { section.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { section.scrollIntoView(); } }
+			const info = document.getElementById('xui-users-page-info');
+			if (info && typeof info.focus === 'function') { try { info.focus({ preventScroll: true }); } catch (e) { info.focus(); } }
+		}
 		function renderXuiUsersTab() {
 			const grid = document.getElementById('xui-users-grid');
 			if (!grid) return;
+			const totalAll = (window.xuiTabClients || []).length;
 			const cnt = document.getElementById('xui-users-count');
-			if (cnt) cnt.innerText = '(' + (window.xuiTabClients || []).length + ')';
+			if (cnt) cnt.innerText = '(' + totalAll + ')';
 			const q = ((document.getElementById('xui-users-search') || {}).value || '').trim().toLowerCase();
 			const filter = (document.getElementById('xui-filter-status') || {}).value || 'all';
 			const sort = (document.getElementById('xui-sort-users') || {}).value || 'name';
 			let list = (window.xuiTabClients || []).map(function(c, i) { return { c: c, i: i }; });
-			if (q) list = list.filter(function(x) { return x.c.email.toLowerCase().indexOf(q) !== -1 || (x.c.linkedUsername || '').toLowerCase().indexOf(q) !== -1; });
+			if (q) list = list.filter(function(x) {
+				const c = x.c;
+				const inbounds = (c.inbounds || []).map(function(i) { return (i.remark || '') + ' ' + (i.protocol || ''); }).join(' ');
+				return String(c.email || '').toLowerCase().indexOf(q) !== -1
+					|| String(c.linkedUsername || '').toLowerCase().indexOf(q) !== -1
+					|| String(c.comment || '').toLowerCase().indexOf(q) !== -1
+					|| String(c.subId || '').toLowerCase().indexOf(q) !== -1
+					|| inbounds.toLowerCase().indexOf(q) !== -1;
+			});
 			if (filter === 'active') list = list.filter(function(x) { return x.c.enable && !xuiIsExpired(x.c); });
 			else if (filter === 'inactive') list = list.filter(function(x) { return !x.c.enable; });
+			else if (filter === 'expired-volume') list = list.filter(function(x) { return xuiExpiredVolume(x.c); });
+			else if (filter === 'expired-time') list = list.filter(function(x) { return xuiExpiredTime(x.c); });
 			else if (filter === 'expired') list = list.filter(function(x) { return xuiIsExpired(x.c); });
+			else if (filter === 'pending') list = list.filter(function(x) { return xuiPendingFirstConnect(x.c); });
+			else if (filter === 'linked') list = list.filter(function(x) { return !!x.c.linkedUsername; });
+			else if (filter === 'unlinked') list = list.filter(function(x) { return !x.c.linkedUsername; });
 			list.sort(function(a, b) {
-				const usedA = (Number(a.c.up) || 0) + (Number(a.c.down) || 0);
-				const usedB = (Number(b.c.up) || 0) + (Number(b.c.down) || 0);
+				const usedA = xuiClientUsed(a.c);
+				const usedB = xuiClientUsed(b.c);
 				if (sort === 'usage-desc') return usedB - usedA;
 				if (sort === 'usage-asc') return usedA - usedB;
 				if (sort === 'expiry-asc') return (a.c.expiryTime > 0 ? a.c.expiryTime : Infinity) - (b.c.expiryTime > 0 ? b.c.expiryTime : Infinity);
-				return a.c.email.localeCompare(b.c.email);
+				return String(a.c.email || '').localeCompare(String(b.c.email || ''));
 			});
+			const filteredTotal = list.length;
 			const xuiPageSize = Math.min(10, Math.max(1, window.xuiUsersPageSize || 10));
-			const xuiTotalPages = Math.max(1, Math.ceil(list.length / xuiPageSize));
+			const xuiTotalPages = Math.max(1, Math.ceil(filteredTotal / xuiPageSize));
 			window.xuiUsersPage = clampListPage(window.xuiUsersPage || 1, xuiTotalPages);
 			saveListUiState();
+			bwUpdateXuiListMeta(filteredTotal, window.xuiUsersPage, xuiPageSize);
 			const xuiPageBox = document.getElementById('xui-users-pagination');
 			if (xuiPageBox) {
-				{
+				if (xuiTotalPages <= 1) { xuiPageBox.classList.add('hidden'); xuiPageBox.classList.remove('flex'); }
+				else {
 					xuiPageBox.classList.remove('hidden'); xuiPageBox.classList.add('flex');
+					const from = (window.xuiUsersPage - 1) * xuiPageSize + 1;
+					const to = Math.min(filteredTotal, window.xuiUsersPage * xuiPageSize);
 					const xi = document.getElementById('xui-users-page-info');
-					if (xi) xi.innerText = 'صفحه ' + window.xuiUsersPage + ' از ' + xuiTotalPages + ' (' + list.length + ' کلاینت)';
+					if (xi) xi.innerText = 'صفحه ' + window.xuiUsersPage + ' از ' + xuiTotalPages + ' · ' + from + ' تا ' + to + ' از ' + filteredTotal + ' کلاینت';
 					const xp = document.getElementById('xui-users-page-prev'); if (xp) xp.disabled = window.xuiUsersPage <= 1;
 					const xn = document.getElementById('xui-users-page-next'); if (xn) xn.disabled = window.xuiUsersPage >= xuiTotalPages;
 				}
 			}
 			list = list.slice(((window.xuiUsersPage || 1) - 1) * xuiPageSize, (window.xuiUsersPage || 1) * xuiPageSize);
-			if (!list.length) { grid.innerHTML = '<div class="bw-empty" style="grid-column:1/-1">کلاینتی پیدا نشد.</div>'; return; }
+			if (!list.length) {
+				if (!totalAll && window.xuiTabConfigured === false) {
+					grid.innerHTML = '<div class="bw-empty"><p class="bw-empty-title">ثنایی تنظیم نشده</p><p class="bw-empty-text">برای دیدن کلاینت‌ها، آدرس و توکن پنل ثنایی را در تنظیمات وارد کنید.</p><div class="bw-empty-actions"><button type="button" onclick="toggleSettingsModal(true)" class="bw-filter-chip">رفتن به تنظیمات</button></div></div>';
+				} else if (!totalAll && window.xuiTabLoadError) {
+					grid.innerHTML = '<div class="bw-empty"><p class="bw-empty-title">خطای دریافت کلاینت‌ها</p><p class="bw-empty-text">کلاینت‌های ثنایی دریافت نشدند.</p><div class="bw-empty-actions"><button type="button" onclick="loadXuiUsersTab(true)" class="bw-filter-chip">تلاش دوباره</button></div></div>';
+				} else if (!totalAll) {
+					grid.innerHTML = '<div class="bw-empty"><p class="bw-empty-title">هنوز کلاینتی در ثنایی نیست</p><p class="bw-empty-text">کلاینتی در پنل ثنایی پیدا نشد.</p><div class="bw-empty-actions"><button type="button" onclick="loadXuiUsersTab(true)" class="bw-filter-chip">رفرش</button></div></div>';
+				} else {
+					grid.innerHTML = '<div class="bw-empty"><p class="bw-empty-title">نتیجه‌ای برای جستجو یا فیلتر نیست</p><p class="bw-empty-text">کلاینتی با مشخصات جستجو شده یافت نشد.</p><div class="bw-empty-actions"><button type="button" onclick="bwClearXuiFilters()" class="bw-filter-chip">پاک‌کردن فیلترها</button></div></div>';
+				}
+				return;
+			}
 			grid.innerHTML = list.map(function(x) {
 				const c = x.c;
-				const used = (Number(c.up) || 0) + (Number(c.down) || 0);
+				const used = xuiClientUsed(c);
 				const pct = c.total > 0 ? Math.min(100, Math.round(used / c.total * 100)) : 0;
-				const expired = xuiIsExpired(c);
-				const stateBadge = !c.enable
-					? '<span class=\"bw-badge bw-badge-bad\">غیرفعال</span>'
-					: expired
-						? '<span class=\"bw-badge bw-badge-bad\">منقضی</span>'
-						: '<span class="bw-badge bw-badge-ok">فعال</span>';
-				const inbounds = (c.inbounds || []).map(function(i) { return (i.remark || i.protocol || '') + (i.protocol ? ' (' + i.protocol + ')' : ''); }).join('، ');
+				const dotCls = c.enable && !xuiIsExpired(c) ? 'bw-status-dot bw-on' : xuiIsExpired(c) || !c.enable ? 'bw-status-dot bw-off' : 'bw-status-dot';
 				const linked = c.linkedUsername ? '<span class="bw-badge bw-badge-dark">' + (c.managed ? 'همگام با ثنایی: ' : 'وصل به: ') + xuiEsc(c.linkedUsername) + '</span>' : '<span class="bw-badge bw-badge-neutral">بدون کاربر لوکال</span>';
-				return '<div class="bw-xui-card" onclick="openXuiClientEdit(' + x.i + ')">'
-					+ '<div class="flex items-center justify-between gap-2 mb-2"><span dir="ltr" class="bw-xui-name">' + xuiEsc(c.email) + '</span>' + stateBadge + '</div>'
-					+ '<div class="bw-xui-meta mb-2">' + xuiEsc(inbounds || 'بدون اینباند') + '</div>'
-					+ '<div class="flex items-center justify-between text-[11px] font-bold text-gray-600 dark:text-zinc-300 mb-1"><span>مصرف: ' + xuiFmtBytes(used) + (c.total > 0 ? ' از ' + xuiFmtBytes(c.total) : ' (نامحدود)') + '</span><span dir="ltr">↑ ' + xuiFmtBytes(c.up) + ' ↓ ' + xuiFmtBytes(c.down) + '</span></div>'
-					+ (c.total > 0 ? '<div class="bw-usage-track mb-2"><div class="bw-usage-fill" style="width:' + pct + '%"></div></div>' : '')
-					+ '<div class="flex items-center justify-between gap-2"><span class="text-[11px] text-gray-500 dark:text-zinc-400">انقضا: ' + xuiEsc(xuiExpiryText(c)) + '</span>' + linked + '</div>'
-					+ (c.lastSync ? '<p class="text-[10px] font-bold text-gray-500 dark:text-zinc-400 mt-2">آخرین همگام‌سازی: ' + ssEsc(new Date(c.lastSync.finished_at || c.lastSync.started_at).toLocaleString('fa-IR')) + ' · ' + ssEsc(c.lastSync.status === 'done' ? 'کامل شد' : c.lastSync.status === 'error' ? 'خطا' : c.lastSync.status === 'stopped' ? 'متوقف شد' : c.lastSync.status === 'completed_with_warnings' ? 'کامل با هشدار' : c.lastSync.status) + '</p>' : '')
-					+ '<button type="button" data-email="' + encodeURIComponent(c.email) + '" data-user="' + encodeURIComponent(c.linkedUsername || '') + '" onclick="event.stopPropagation(); openSingleSync(this.dataset.email, this.dataset.user)" class="bw-card-btn bw-card-btn-primary" style="margin-top:.75rem"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>همگام‌سازی</button>'
-					+ '</div>';
+				const inboundList = c.inbounds || [];
+				const inboundChips = inboundList.length
+					? inboundList.slice(0, 3).map(function(i) { return '<span class="bw-mini-chip">' + xuiEsc((i.remark || i.protocol || 'اینباند') + (i.protocol && i.remark ? ' (' + i.protocol + ')' : '')) + '</span>'; }).join('')
+						+ (inboundList.length > 3 ? '<span class="bw-mini-chip">+' + (inboundList.length - 3) + '</span>' : '')
+					: '<span class="bw-mini-chip">بدون اینباند</span>';
+				const volumeValue = c.total > 0 ? xuiFmtBytes(used) + ' / ' + xuiFmtBytes(c.total) : xuiFmtBytes(used);
+				const volumeSub = c.total > 0 ? 'باقی‌مانده ' + xuiFmtBytes(Math.max(0, c.total - used)) : 'نامحدود';
+				const volumeTrack = c.total > 0
+					? '<div class="bw-xui-track-slot"><div class="bw-metric-track"><div class="bw-metric-fill' + (pct >= 90 ? ' bw-danger-fill' : '') + '" style="width:' + pct + '%"></div></div></div>'
+					: '<div class="bw-xui-track-slot"></div>';
+				let timeValue = 'نامحدود', timeSub = 'بدون انقضا';
+				if (xuiPendingFirstConnect(c)) { timeValue = Math.abs(Math.round(c.expiryTime / 86400000)) + ' روز'; timeSub = 'شروع پس از اولین اتصال'; }
+				else if (c.expiryTime > 0) {
+					const days = Math.ceil((c.expiryTime - Date.now()) / 86400000);
+					timeValue = days > 0 ? days + ' روز باقی‌مانده' : 'منقضی';
+					timeSub = xuiExpiryText(c);
+				}
+				const metric = function(label, value, sub, track) {
+					return '<div class="bw-metric"><div class="bw-metric-head"><span class="bw-metric-label">' + label + '</span></div>'
+						+ '<div class="bw-metric-value">' + value + '</div>'
+						+ '<div class="bw-metric-sub">' + sub + '</div>'
+						+ (track || '<div class="bw-xui-track-slot"></div>') + '</div>';
+				};
+				const syncAction = c.linkedUsername
+					? '<button type="button" data-email="' + encodeURIComponent(c.email) + '" data-user="' + encodeURIComponent(c.linkedUsername || '') + '" onclick="event.stopPropagation(); openSingleSync(this.dataset.email, this.dataset.user)" class="bw-card-btn bw-card-btn-ghost">همگام‌سازی</button>'
+					: '<span class="bw-xui-unlinked-hint">از پاپ‌آپ به کاربر لوکال وصل کنید</span>';
+				return '<article class="bw-xui-card" role="listitem" tabindex="0" aria-label="مشاهده کلاینت ' + xuiEsc(c.email) + '" onclick="openXuiClientEdit(' + x.i + ')" onkeydown="bwXuiCardKey(event, ' + x.i + ')">'
+					+ '<div class="bw-xui-identity"><div class="bw-xui-identity-row"><span class="' + dotCls + '" aria-hidden="true"></span><span dir="ltr" class="bw-xui-name" title="' + xuiEsc(c.email) + '">' + xuiEsc(c.email) + '</span>' + xuiStatusBadges(c) + '</div>'
+					+ '<div class="bw-xui-link-slot">' + linked + '</div></div>'
+					+ '<div class="bw-xui-metrics">'
+					+ metric('حجم', '<span dir="ltr">' + xuiEsc(volumeValue) + '</span>', xuiEsc(volumeSub), volumeTrack)
+					+ metric('آپلود/دانلود', '<span dir="ltr">' + xuiEsc(xuiFmtBytes(used)) + '</span>', '<span dir="ltr">↑ ' + xuiEsc(xuiFmtBytes(c.up)) + ' ↓ ' + xuiEsc(xuiFmtBytes(c.down)) + '</span>')
+					+ metric('زمان', xuiEsc(timeValue), xuiEsc(timeSub))
+					+ metric('محدودیت IP', c.limitIp > 0 ? String(c.limitIp) : 'نامحدود', c.limitIp > 0 ? 'اتصال هم‌زمان' : 'بدون محدودیت')
+					+ '</div>'
+					+ '<div class="bw-xui-card-meta"><span class="bw-meta-label">اینباندها</span>' + inboundChips + '</div>'
+					+ '<div class="bw-xui-comment" title="' + xuiEsc(c.comment || '') + '">' + (c.comment ? xuiEsc(c.comment) : '') + '</div>'
+					+ '<div class="bw-xui-sync-slot">' + xuiEsc(xuiSyncStateText(c)) + '</div>'
+					+ '<div class="bw-xui-footer"><div class="bw-xui-footer-actions">'
+					+ '<button type="button" onclick="event.stopPropagation(); openXuiClientEdit(' + x.i + ')" class="bw-card-btn bw-card-btn-primary">مشاهده کلاینت</button>'
+					+ syncAction
+					+ '</div></div>'
+					+ '</article>';
 			}).join('');
 		}
 		function populateXuiInboundChecks(selectedIds) {
@@ -19023,9 +19270,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.27.0';
+		const CURRENT_VERSION = '1.28.0';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.28.0': 'مرحله سوم بازطراحی پنل، بخش کاربران ثنایی و کارت هر کلاینت: بخش ثنایی داخل همان قاب تخت سیاه‌وسفید کاربران، سربرگ با شمارش و بازه نتیجه و چیپ فیلتر و جستجوی ایمیل و کامنت و Sub ID و اینباند، فیلتر کامل وضعیت و لینک لوکال، نوار تازگی داده با نشان داده قدیمی و در حال به‌روزرسانی، کارت تخت هم‌ابعاد برای همه عرض‌ها با وضعیت متنی و علت انقضا و متریک حجم و آپلود و دانلود و زمان و محدودیت IP و اینباند و کامنت و وضعیت سینک، مشاهده کلاینت و همگام‌سازی فقط برای وصل به لوکال، اسکلت لودینگ و حالت‌های جدا و صفحه‌بندی یکدست؛ اسنپ‌شات و کرون مصرف و پاپ‌آپ کلاینت و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.27.0': 'مرحله دوم بازطراحی پنل، پاپ‌آپ ادیت کارت لوکال: قاب و سربرگ تخت سیاه‌وسفید با وضعیت و خلاصه کاربر، تب‌های مشخصات و محدودیت‌ها و شبکه و فرگمنت و پروکسی و ثنایی با نشان خطا، تب چهارم عملیات و لینک‌ها فقط در ویرایش با فعال و غیرفعال و سه ریست و حذف و چرخش توکن ساب و رفرش پروکسی کشورها و حالت آیفون و کپی کانفیگ تست و کاربر و چهار لینک و سینک تکی ثنایی، یک فوتر ذخیره در همه عرض‌ها و خطای داخل فرم به‌جای هشدار جدا؛ تنظیمات سریع و قفل میرور و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.26.0': 'مرحله اول بازطراحی پنل، بخش کاربران لوکال و کارت هر کاربر: یک کارت واحد برای همه عرض‌ها به‌جای قالب موبایل و جدول دسکتاپ، سربرگ یکپارچه با ابزار برچسب‌دار و سینک خنثی، متریک و وضعیت خوانا با علت انقضا، زبان بصری تخت سیاه‌وسفید بدون بلور و رنگ اضافه، درگ و انتخاب گروهی و صفحه‌بندی و حالت‌های لودینگ و خالی و خطای یکدست؛ همه عملکردها و قانون فقط‌خواندنی ثنایی بدون تغییر و پاپ‌آپ کارت در مرحله بعد',
 			'1.25.6': 'رفع لایه مشکی و کندی پنل: مودال‌های بسته دیگر پس‌زمینه تیره و بلور روی صفحه نمی‌اندازند و کاملاً مخفی می‌شوند؛ تیرگی و بلور فقط هنگام باز بودن مودال فعال است و یک استایل بحرانی در ابتدای صفحه جلوی دیده‌شدن بلوک‌های مشکی قبل از رسیدن استایل‌ها را می‌گیرد؛ منطق باز و بسته شدن مودال‌ها و حجم و سینک و ثنایی بدون تغییر',
