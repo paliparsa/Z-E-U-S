@@ -81,8 +81,8 @@ Do not paste tokens into chat or commit them; GitHub secrets only.
 
 ## Versioning
 
-Versions were renumbered from 1 (current: **v1.5.2** = generation 1, fifth
-update, fix counter 2). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
+Versions were renumbered from 1 (current: **v1.5.3** = generation 1, fifth
+update, fix counter 3). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
 fix = patch+1 (`1.4.0 -> 1.4.1`), big rewrite = major+1 (`1.x -> 2.0.0`).
 `CURRENT_VERSION` in `Source.js` is the single source of truth; keep
 `package.json` version in sync. Update checks are manual only (update button);
@@ -117,3 +117,19 @@ IP/domain for all clients (xui settings dropdown + manual entry,
 default first clean IP; existing managed mirrors normalized on
 reconcile, auto-rotate off) so each client gets ~12 local configs
 (one per country) instead of ~130.
+
+1.5.3 provisioning-repair fix: reconcile processes unlinked clients
+first (then mirrors needing proxy repair, then routine linked updates)
+so the ~20s deadline can no longer starve new mirror creation;
+generic/external-error backoff no longer blocks first-time provision
+(only provision conflicts back off), stale reconcile locks clear after
+45s, and provision never fails on proxy/clean-IP selection (mirror is
+created, proxies/IP repaired on later runs). Mirrors with empty/missing
+VIP proxies are repaired to the curated 12 countries on reconcile
+(throttle bypassed for repair). Clean IP is auto-selected from the
+clean-IP lists and stored in settings when unset/invalid, then applied
+to all managed mirrors (still manually changeable). Both user tabs
+paginate 10 per page with counts; local/Sanaei tabs stay separated
+during periodic refresh; prominent «همگام‌سازی ثنایی و لوکال» button in
+the tab header loops reconcile (max 30 rounds, progress toast) until
+pending work drains, then refreshes both lists.

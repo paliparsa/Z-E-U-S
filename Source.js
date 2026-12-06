@@ -626,7 +626,7 @@ function obfuscateSourceForUpdate(sourceCode) {
 	const fixRegex = new RegExp("(?:const|let|var)\\s+UPDATE_" + "FIX\\s*=\\s*(['\"])([^'\"]+)\\1");
 	const verMatch = code.match(verRegex);
 	const fixMatch = code.match(fixRegex);
-	const versionStr = verMatch ? verMatch[2] : "1.5.2";
+	const versionStr = verMatch ? verMatch[2] : "1.5.3";
 	const updateFixStr = fixMatch ? fixMatch[2] : "constsCURRENT_VERSION='d.d.d'";
 	const xorKey1 = 198;
 	const xorKey2 = 124;
@@ -3031,11 +3031,11 @@ const Router = {
 				if (request.method === "GET") {
 					try { await flushExpiredTraffic(env); } catch (e) { }
 					try {
-						// NOTE: no reconcile/sync in the request path (v1.5.2) —
+						// NOTE: no reconcile/sync in the request path (v1.5.3) —
 						// the 1-minute cron + manual button own reconciliation,
 						// so the users list renders instantly at any scale.
 						const full = url.searchParams.get("full") === "1";
-						const pageSize = full ? 100000 : Math.min(100, Math.max(1, parseInt(url.searchParams.get("pageSize")) || 50));
+						const pageSize = full ? 100000 : Math.min(100, Math.max(1, parseInt(url.searchParams.get("pageSize")) || 10));
 						const page = full ? 1 : Math.max(1, parseInt(url.searchParams.get("page")) || 1);
 						const q = String(url.searchParams.get("q") || "").trim();
 						const status = String(url.searchParams.get("status") || "all");
@@ -3159,7 +3159,7 @@ const Router = {
 						);
 					} catch (dbErr) {
 						return new Response(
-							JSON.stringify({ users: [], total: 0, totalUsers: 0, page: 1, pageSize: 50, totalPages: 1, serverTime: Date.now(), cfRequestsToday: 0, cfRequestsTotal: 0, error: dbErr.message }),
+							JSON.stringify({ users: [], total: 0, totalUsers: 0, page: 1, pageSize: 10, totalPages: 1, serverTime: Date.now(), cfRequestsToday: 0, cfRequestsTotal: 0, error: dbErr.message }),
 							{ status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0" } },
 						);
 					}
@@ -4052,7 +4052,7 @@ const XuiService = {
         if (linkedUser) await this.syncUser(env, linkedUser, true);
         return this.findClient(env, email, true);
     },
-    // ---------- mirror provisioning + reconciliation (v1.5.0/v1.5.2) ----------
+    // ---------- mirror provisioning + reconciliation (v1.5.0/v1.5.3) ----------
     curatedMirrorCountries: ["TR", "AZ", "DE", "NL", "GB", "FR", "FI", "SE", "RO", "SG", "JP", "CA"],
     async getSyncSettings(env) {
         // countries: 0/empty = curated 12-country default; -1 = ALL
@@ -4239,15 +4239,17 @@ const XuiService = {
         // have yet, without removing/replacing existing entries. Throttled:
         // only when the desired count/country list changed, or hourly
         // (incomplete coverage retries after ~10 minutes).
-        if (!user || !link || !link.managed) return 0;
+        if (!user || !link) return 0;
         const allCountries = await this.vipCountries();
         const signature = this.proxyCountriesSignature(sync.countries, allCountries);
         const now = Date.now();
         const lastTopUp = Number(link.proxy_topup_at) || 0;
         const changed = String(link.proxy_countries_sig || "") !== signature;
-        if (!changed && now - lastTopUp < 3600000) return 0;
-        const existing = this.parseMirrorProxies(user);
-        const existingCountries = new Set(existing.map((e) => String(e && typeof e === "object" ? e.country || "" : "").toUpperCase()).filter(Boolean));
+        const parsedExisting = this.parseMirrorProxies(user);
+        // Entries without a country (legacy single-string proxy) cannot be
+        // topped up by country: replace them with the curated set.
+        const existing = parsedExisting.filter((e) => e && typeof e === "object" && e.country && e.proxy);
+        const existingCountries = new Set(existing.map((e) => String(e.country || "").toUpperCase()).filter(Boolean));
         let missing;
         if (sync.countries > 0) {
             missing = allCountries.filter((cc) => !existingCountries.has(cc))
@@ -4259,7 +4261,12 @@ const XuiService = {
                 .filter((cc) => !existingCountries.has(cc));
         }
         let added = 0, untested = 0, unavailable = 0;
-        if (missing.length && counts && (counts.topupAttempts || 0) >= 10) { counts.pending = (counts.pending || 0) + 1; return 0; }
+        // Repair priority: a mirror with missing/empty proxies is fixed on
+        // the next reconcile regardless of the hourly throttle. The
+        // throttle only suppresses no-op checks when coverage is complete.
+        if (!link.managed && existingCountries.size > 0) return 0;
+        if (!missing.length && !changed && now - lastTopUp < 3600000) return 0;
+        if (missing.length && counts && (counts.topupAttempts || 0) >= 10) { counts.pending = (counts.pending || 0) + 1; counts.pendingRepair = (counts.pendingRepair || 0) + 1; return 0; }
         if (missing.length) {
             if (counts) counts.topupAttempts = (counts.topupAttempts || 0) + 1;
             const picked = await this.pickMirrorProxySet(0, missing);
@@ -4289,13 +4296,21 @@ const XuiService = {
         }
         return added;
     },
-    async resolveCleanIp(sync, host) {
-        // یک آی‌پی/دامنه تمیز برای همه آینه‌ها: انتخاب ادمین یا اولین آی‌پی لیست
-        if (sync && sync.cleanIp) return sync.cleanIp;
+    isValidCleanIp(v) { return /^[a-zA-Z0-9.\-\[\]:]+$/.test(String(v || "").trim()) && String(v || "").trim().length >= 3; },
+    async resolveCleanIp(env, sync, host) {
+        // یک آی‌پی/دامنه تمیز برای همه آینه‌ها: انتخاب ادمین، وگرنه
+        // انتخاب خودکار از لیست آی‌پی‌های تمیز و ذخیره در تنظیمات تا
+        // همه آینه‌ها دقیقاً همان یکی را بگیرند.
+        if (sync && this.isValidCleanIp(sync.cleanIp)) return String(sync.cleanIp).trim();
         try {
             const data = await getCachedIps();
-            const first = (data.ips || [])[0] || (data.domains || [])[0] || (data.ipv6 || [])[0] || "";
-            if (first) return first;
+            const options = [...(data.ips || []), ...(data.domains || []), ...(data.ipv6 || [])];
+            const first = options.find((o) => this.isValidCleanIp(o)) || "";
+            if (first) {
+                if (sync) sync.cleanIp = first;
+                if (env) await this.setSetting(env, "xui_clean_ip", first);
+                return first;
+            }
         } catch (_) {}
         return host || "";
     },
@@ -4306,7 +4321,7 @@ const XuiService = {
         } catch (_) { return []; }
     },
     async mirrorIps(host, sync = null) {
-        return (sync && sync.cleanIpResolved) || await this.resolveCleanIp(sync, host);
+        return (sync && sync.cleanIpResolved) || await this.resolveCleanIp(null, sync, host);
     },
     localSubUrl(host, username) {
         if (!host) return "";
@@ -4395,9 +4410,13 @@ const XuiService = {
             await this.logSync(env, "info", "provision_linked_existing", email, existingUser.username, "کاربر موجود هم‌نام وصل شد");
             return existingUser.username;
         }
-        const proxySet = await this.pickMirrorProxySet(sync.countries);
-        const proxies = proxySet.proxies;
-        const ips = await this.mirrorIps(host, sync);
+        // Provision must never fail because proxy/IP selection failed:
+        // create the mirror first, repair proxies/IP on later reconciles.
+        let proxySet = { proxies: [], targetCountries: [], untestedCount: 0, unavailableCount: 0, signature: "" };
+        try { proxySet = await this.pickMirrorProxySet(sync.countries); } catch (_) {}
+        const proxies = proxySet.proxies || [];
+        let ips = "";
+        try { ips = await this.mirrorIps(host, sync); } catch (_) {}
         const exp = this.expiryFields(client);
         const uuid = crypto.randomUUID();
         const todayUtc = Math.floor(Date.now() / 86400000) * 86400000;
@@ -4430,7 +4449,7 @@ const XuiService = {
         // external-sub attempts and ~20s per run; the rest continues on
         // the next cron minute. Conflicts/errors back off exponentially
         // (xui_retry) instead of retrying every minute.
-        const counts = { created: 0, linked: 0, skipped: 0, updated: 0, renamed: 0, deleted: 0, unlinked: 0, externalAdded: 0, externalAttempts: 0, proxiesAdded: 0, topups: 0, topupAttempts: 0, pending: 0, errors: 0, clients: 0 };
+        const counts = { created: 0, linked: 0, skipped: 0, updated: 0, renamed: 0, deleted: 0, unlinked: 0, externalAdded: 0, externalAttempts: 0, proxiesAdded: 0, topups: 0, topupAttempts: 0, pending: 0, pendingProvision: 0, pendingRepair: 0, errors: 0, clients: 0 };
         if (XUI_CACHE.reconciling) return XUI_CACHE.reconciling;
         if (!opts.force && Date.now() - XUI_CACHE.reconcileAt < 60000) return { ...counts, throttled: true };
         const run = (async () => {
@@ -4443,15 +4462,15 @@ const XuiService = {
                 try {
                     const lockRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'xui_reconcile_lock'").first();
                     const lockTs = lockRow ? parseInt(String(lockRow.value || "").split(":")[0]) || 0 : 0;
-                    if (lockTs && Date.now() - lockTs < 120000) return { ...counts, locked: true };
+                    if (lockTs && Date.now() - lockTs < 45000) return { ...counts, locked: true, pending: 1, pendingProvision: 1 };
                     await this.setSetting(env, "xui_reconcile_lock", lockToken);
                     lockHeld = true;
                 } catch (_) {}
                 const cfg = await this.getConfig(env);
                 if (!this.isConfigured(cfg)) return { ...counts, configured: false };
                 const sync = await this.getSyncSettings(env);
-                sync.cleanIpResolved = await this.resolveCleanIp(sync, "");
                 let host = String(opts.host || sync.publicHost || env.PUBLIC_HOSTNAME || "");
+                sync.cleanIpResolved = await this.resolveCleanIp(env, sync, host);
                 if (opts.host && opts.host !== sync.publicHost) await this.setSetting(env, "xui_public_host", opts.host);
                 const clients = await this.listClients(env, true, 0);
                 counts.clients = clients.length;
@@ -4504,6 +4523,21 @@ const XuiService = {
                 } else if (linkRows.length) {
                     await this.logSync(env, "warn", "reconcile_empty_list", "", "", "لیست کلاینت‌های ثنایی خالی برگشت؛ حذف‌ها انجام نشد");
                 }
+                // Provisioning first: unlinked clients, then mirrors needing
+                // proxy repair, then routine linked updates. Previously the
+                // list order + 20s deadline meant already-linked clients
+                // consumed every run and new clients were never reached.
+                const needsRepair = (c) => {
+                    const l = byEmail.get(c.email);
+                    if (!l) return 0;
+                    const u = usersByName.get(l.username);
+                    const px = u ? this.parseMirrorProxies(u).filter((e) => e && typeof e === "object" && e.country) : [];
+                    return px.length ? 2 : 1;
+                };
+                clients.sort((a, b) => {
+                    if (opts.priorityEmail) { const d = (b.email === opts.priorityEmail) - (a.email === opts.priorityEmail); if (d) return d; }
+                    return needsRepair(a) - needsRepair(b);
+                });
                 let provisions = 0;
                 for (let ci = 0; ci < clients.length; ci++) {
                     const client = clients[ci];
@@ -4513,8 +4547,11 @@ const XuiService = {
                         if (!link) {
                             if (!sync.autoProvision) { counts.skipped++; continue; }
                             const retry = retryByEmail.get(client.email);
-                            if (retry && Number(retry.next_retry_at) > Date.now() && client.email !== opts.priorityEmail) { counts.skipped++; counts.pending++; continue; }
-                            if (provisions >= 10 && client.email !== opts.priorityEmail) { counts.pending++; continue; }
+                            // Backoff only blocks known provision conflicts;
+                            // generic/external errors never block first-time
+                            // creation of a new mirror.
+                            if (retry && retry.kind === "provision_conflict" && Number(retry.next_retry_at) > Date.now() && client.email !== opts.priorityEmail) { counts.skipped++; counts.pending++; counts.pendingProvision++; continue; }
+                            if (provisions >= 10 && client.email !== opts.priorityEmail) { counts.pending++; counts.pendingProvision++; continue; }
                             provisions++;
                             const username = await this.provisionMirror(env, client, sync, host, counts);
                             if (!username) continue;
@@ -4541,6 +4578,8 @@ const XuiService = {
                                 } else counts.pending++;
                             }
                             await this.propagateMaster(env, client, link);
+                        }
+                        {
                             const u = usersByName.get(link.username);
                             if (u) await this.topUpMirrorProxies(env, client, link, u, sync, counts);
                         }
@@ -4588,6 +4627,7 @@ const XuiService = {
             if (url.pathname === "/api/xui/settings" && request.method === "GET") {
                 const cfg = await this.getConfig(env);
                 const sync = await this.getSyncSettings(env);
+                sync.cleanIp = await this.resolveCleanIp(env, sync, url.hostname);
                 return json({ success: true, panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ip_options: await this.cleanIpOptions(), last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, sync_log: await this.getSyncLog(env, 20) });
             }
             if (url.pathname === "/api/xui/settings" && request.method === "POST") {
@@ -7996,7 +8036,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-8 text-center flex flex-col items-center gap-4 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.5.2</span>
+			<span>v1.5.3</span>
 		</div>
 		<div class="p-4 bg-zinc-50 dark:bg-zinc-900/20 text-zinc-500 rounded-full mb-2">
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -8057,7 +8097,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.5.2</span>
+			<span>v1.5.3</span>
 		</div>
 		<h2 class="text-xl font-bold mb-2 text-center text-zinc-600 dark:text-zinc-400">تنظیم رمز عبور جدید</h2>
 		<p class="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">این اولین ورود شما به پـنـل مدیریت است. لطفاً رمز عبور خود را تعیین کنید.</p>
@@ -8146,7 +8186,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.5.2</span>
+			<span>v1.5.3</span>
 		</div>
 		<div id="login-section">
 			<h2 class="text-xl font-bold mb-6 text-center text-zinc-600 dark:text-zinc-400">ورود به پـنـل مدیریت</h2>
@@ -8472,7 +8512,7 @@ const HTML_TEMPLATES = {
 			<div class="flex flex-row justify-between items-center w-full md:w-auto gap-2">
 				<h1 class="text-lg font-bold flex items-center gap-2 flex-shrink-0" dir="ltr">
 					⚡️ BLUE WORKER
-					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.5.2</span>
+					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.5.3</span>
 				</h1>
 				<div class="flex items-center gap-2">
 					<div class="flex items-center gap-2 sm:gap-3 bg-gray-100 dark:bg-zinc-800/60 px-3 py-1.5 rounded-full border border-gray-200 dark:border-amoled-border/80 shadow-sm flex-shrink-0" dir="ltr">
@@ -8663,6 +8703,7 @@ const HTML_TEMPLATES = {
 		<div id="users-source-tabs" class="mb-4 flex gap-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-1.5 shadow-sm">
 			<button type="button" id="tab-btn-local-users" onclick="switchUsersSourceTab('local')" class="flex-1 py-2 px-3 rounded-md text-xs sm:text-sm font-black transition bg-black text-white dark:bg-white dark:text-black cursor-pointer">کاربران لوکال <span id="local-users-count" class="opacity-70 font-bold"></span></button>
 			<button type="button" id="tab-btn-xui-users" onclick="switchUsersSourceTab('xui')" class="flex-1 py-2 px-3 rounded-md text-xs sm:text-sm font-black transition bg-transparent text-gray-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 cursor-pointer">کاربران ثنایی <span id="xui-users-count" class="opacity-70 font-bold"></span></button>
+			<button type="button" id="xui-sync-now-btn" onclick="syncXuiLocalNow()" class="py-2 px-3 sm:px-4 rounded-md text-xs sm:text-sm font-black transition bg-green-600 text-white hover:bg-green-700 cursor-pointer whitespace-nowrap shadow-sm">همگام‌سازی ثنایی و لوکال</button>
 		</div>
 		<div id="loading-state" class="text-center py-12">
 			<span class="text-gray-500 dark:text-gray-400">در حال بارگذاری کاربران...</span>
@@ -12157,7 +12198,7 @@ async function executeRocketCreate() {
 		async function restartCore() { await handleCoreAction('restart'); }
 		const DEFAULT_USERS_LOADING_HTML = '<span class="text-gray-500 dark:text-gray-400">در حال بارگذاری کاربران...</span>';
 		window.usersPage = 1;
-		window.usersPageSize = 50;
+		window.usersPageSize = 10;
 		window.usersTotal = 0;
 		window.usersTotalPages = 1;
 		window.loadUsersSeq = 0;
@@ -12184,7 +12225,7 @@ async function executeRocketCreate() {
 				const _q = (document.getElementById('search-input') || {}).value || '';
 				const _st = (document.getElementById('filter-status') || {}).value || 'all';
 				const _sort = (document.getElementById('sort-users') || {}).value || 'newest';
-				const res = await fetch('/api/users?page=' + (window.usersPage || 1) + '&pageSize=' + (window.usersPageSize || 50) + '&q=' + encodeURIComponent(_q.trim()) + '&status=' + encodeURIComponent(_st) + '&sort=' + encodeURIComponent(_sort) + '&t=' + Date.now(), { signal: abortController.signal });
+				const res = await fetch('/api/users?page=' + (window.usersPage || 1) + '&pageSize=' + (window.usersPageSize || 10) + '&q=' + encodeURIComponent(_q.trim()) + '&status=' + encodeURIComponent(_st) + '&sort=' + encodeURIComponent(_sort) + '&t=' + Date.now(), { signal: abortController.signal });
 				if (reqSeq !== window.loadUsersSeq) return;
 				if (!res.ok) throw new Error();
 				const data = await res.json();
@@ -12297,7 +12338,7 @@ async function executeRocketCreate() {
 			const box = document.getElementById('users-pagination');
 			if (!box) return;
 			const totalPages = window.usersTotalPages || 1;
-			if (totalPages <= 1) { box.classList.add('hidden'); box.classList.remove('flex'); return; }
+			if (window.usersSourceTab === 'xui') { box.classList.add('hidden'); box.classList.remove('flex'); return; }
 			box.classList.remove('hidden'); box.classList.add('flex');
 			const info = document.getElementById('users-page-info');
 			if (info) info.innerText = 'صفحه ' + (window.usersPage || 1) + ' از ' + totalPages + ' (' + (window.usersTotal || 0) + ' کاربر)';
@@ -12321,6 +12362,12 @@ async function executeRocketCreate() {
 			window._usersFilterTimer = setTimeout(function() { loadUsers(true); }, 300);
 		}
 		function renderFilteredUsers(users, serverTime) {
+			// Tab separation: periodic local refresh must never unhide the
+			// local list while the Sanaei tab is active (and vice versa).
+			if (window.usersSourceTab === 'xui') {
+				['local-users-controls', 'local-users-header', 'users-table-container', 'empty-state', 'loading-state', 'users-pagination'].forEach(function(id) { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
+				return;
+			}
 			const loadingState = document.getElementById('loading-state');
 			const tableContainer = document.getElementById('users-table-container');
 			const emptyState = document.getElementById('empty-state');
@@ -13953,22 +14000,33 @@ window.fillPatternihaValues = function() {
 			} catch (e) { status.innerText = '❌ خطا در ارتباط با سرور'; }
 			finally { btn.disabled = false; }
 		}
-		async function reconcileXuiNow() {
-			const btn = document.getElementById('xui-reconcile-btn');
+		async function syncXuiLocalNow() {
+			const btns = [document.getElementById('xui-sync-now-btn'), document.getElementById('xui-reconcile-btn')].filter(Boolean);
 			const status = document.getElementById('xui-sync-status');
-			if (btn) btn.disabled = true;
-			if (status) status.innerText = 'در حال همگام‌سازی...';
+			btns.forEach(function(b) { b.disabled = true; });
+			const agg = { created: 0, linked: 0, deleted: 0, proxiesAdded: 0, pending: 0 };
 			try {
-				const res = await fetch('/api/xui/reconcile', { method: 'POST' });
-				const data = await res.json();
-				if (res.ok && data.success) {
-					showToast('همگام‌سازی انجام شد: ساخته ' + (data.created || 0) + '، وصل ' + (data.linked || 0) + '، حذف ' + (data.deleted || 0) + (data.pending ? '؛ ' + data.pending + ' مورد در صف سینک بعدی (کرون)' : ''), 'success');
-					if (typeof loadUsers === 'function') loadUsers(true);
-					window.xuiTabLoaded = false;
-				} else showToast('❌ ' + (data.error || 'همگام‌سازی ناموفق'), 'error');
+				for (let round = 1; round <= 30; round++) {
+					if (status) status.innerText = 'در حال همگام‌سازی ثنایی و لوکال... (دور ' + round + ')';
+					const res = await fetch('/api/xui/reconcile', { method: 'POST' });
+					const data = await res.json();
+					if (!res.ok || !data.success) { showToast('❌ ' + (data.error || 'همگام‌سازی ناموفق'), 'error'); break; }
+					agg.created += data.created || 0; agg.linked += data.linked || 0; agg.deleted += data.deleted || 0;
+					agg.proxiesAdded += data.proxiesAdded || 0; agg.pending = data.pending || 0;
+					const progress = (data.created || 0) + (data.linked || 0) + (data.proxiesAdded || 0) + (data.ipsNormalized || 0) + (data.deleted || 0);
+					showToast('همگام‌سازی: ساخته ' + agg.created + '، وصل ' + agg.linked + '، پروکسی +' + agg.proxiesAdded + (agg.pending ? '، در صف ' + agg.pending : '، کامل شد'), 'success');
+					if (!agg.pending || !progress) break;
+				}
 			} catch (e) { showToast('❌ خطا در همگام‌سازی', 'error'); }
-			finally { if (btn) btn.disabled = false; loadXuiSettings(); }
+			finally {
+				btns.forEach(function(b) { b.disabled = false; });
+				if (typeof loadUsers === 'function') loadUsers(true);
+				window.xuiTabLoaded = false;
+				if (window.usersSourceTab === 'xui' && typeof loadXuiUsersTab === 'function') loadXuiUsersTab(true);
+				if (typeof loadXuiSettings === 'function') loadXuiSettings();
+			}
 		}
+		async function reconcileXuiNow() { return syncXuiLocalNow(); }
 		async function loadXuiUserLinks(username) {
 			window.xuiLinkedEmails = [];
 			const box = document.getElementById('xui-linked-list');
@@ -14044,7 +14102,7 @@ window.fillPatternihaValues = function() {
 		// ---------- 3x-ui users tab (full client management) ----------
 		window.xuiTabClients = [];
 		window.xuiUsersPage = 1;
-		window.xuiUsersPageSize = 50;
+		window.xuiUsersPageSize = 10;
 		window.xuiTabLoaded = false;
 		window.xuiInbounds = [];
 		window.xuiEditingEmail = null;
@@ -14061,6 +14119,7 @@ window.fillPatternihaValues = function() {
 		}
 		function switchUsersSourceTab(tab) {
 			const isXui = tab === 'xui';
+			window.usersSourceTab = isXui ? 'xui' : 'local';
 			try { localStorage.setItem('blue_worker_users_source_tab', isXui ? 'xui' : 'local'); } catch (e) {}
 			const localBtn = document.getElementById('tab-btn-local-users');
 			const xuiBtn = document.getElementById('tab-btn-xui-users');
@@ -14132,12 +14191,11 @@ window.fillPatternihaValues = function() {
 				if (sort === 'expiry-asc') return (a.c.expiryTime > 0 ? a.c.expiryTime : Infinity) - (b.c.expiryTime > 0 ? b.c.expiryTime : Infinity);
 				return a.c.email.localeCompare(b.c.email);
 			});
-			const xuiTotalPages = Math.max(1, Math.ceil(list.length / (window.xuiUsersPageSize || 50)));
+			const xuiTotalPages = Math.max(1, Math.ceil(list.length / (window.xuiUsersPageSize || 10)));
 			if ((window.xuiUsersPage || 1) > xuiTotalPages) window.xuiUsersPage = xuiTotalPages;
 			const xuiPageBox = document.getElementById('xui-users-pagination');
 			if (xuiPageBox) {
-				if (xuiTotalPages <= 1) { xuiPageBox.classList.add('hidden'); xuiPageBox.classList.remove('flex'); }
-				else {
+				{
 					xuiPageBox.classList.remove('hidden'); xuiPageBox.classList.add('flex');
 					const xi = document.getElementById('xui-users-page-info');
 					if (xi) xi.innerText = 'صفحه ' + window.xuiUsersPage + ' از ' + xuiTotalPages + ' (' + list.length + ' کلاینت)';
@@ -14145,7 +14203,7 @@ window.fillPatternihaValues = function() {
 					const xn = document.getElementById('xui-users-page-next'); if (xn) xn.disabled = window.xuiUsersPage >= xuiTotalPages;
 				}
 			}
-			list = list.slice(((window.xuiUsersPage || 1) - 1) * (window.xuiUsersPageSize || 50), (window.xuiUsersPage || 1) * (window.xuiUsersPageSize || 50));
+			list = list.slice(((window.xuiUsersPage || 1) - 1) * (window.xuiUsersPageSize || 10), (window.xuiUsersPage || 1) * (window.xuiUsersPageSize || 10));
 			if (!list.length) { grid.innerHTML = '<p class="text-sm font-bold text-gray-400 text-center py-8 md:col-span-2 xl:col-span-3">کلاینتی پیدا نشد.</p>'; return; }
 			grid.innerHTML = list.map(function(x) {
 				const c = x.c;
@@ -14815,8 +14873,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.5.2';
+		const CURRENT_VERSION = '1.5.3';
 		const CHANGELOG = {
+			'1.5.3': 'ادامه ساخت خودکار آینه‌ها، تعمیر پروکسی و آی‌پی تمیز خودکار، صفحه‌بندی ۱۰تایی و دکمه همگام‌سازی ثنایی و لوکال',
 			'1.5.2': 'بهینه‌سازی عملکرد: سینک ثنایی دسته‌ای با بک‌آف خطاها، لیست کاربران صفحه‌بندی‌شده و سبک، آی‌پی تمیز تکی برای آینه‌ها',
 			'1.5.1': 'پروکسی VIP پیش‌فرض ۱۲ کشور منتخب برای کاربران لوکال ثنایی و تکمیل خودکار کشورهای موجود',
 			'1.5.0': 'ساخت خودکار کاربر لوکال برای هر کلاینت ثنایی + اکسترنال ساب + همگام‌سازی هر دقیقه',
