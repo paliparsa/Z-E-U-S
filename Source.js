@@ -626,7 +626,7 @@ function obfuscateSourceForUpdate(sourceCode) {
 	const fixRegex = new RegExp("(?:const|let|var)\\s+UPDATE_" + "FIX\\s*=\\s*(['\"])([^'\"]+)\\1");
 	const verMatch = code.match(verRegex);
 	const fixMatch = code.match(fixRegex);
-	const versionStr = verMatch ? verMatch[2] : "1.6.3";
+	const versionStr = verMatch ? verMatch[2] : "1.6.4";
 	const updateFixStr = fixMatch ? fixMatch[2] : "constsCURRENT_VERSION='d.d.d'";
 	const xorKey1 = 198;
 	const xorKey2 = 124;
@@ -1909,7 +1909,7 @@ const Router = {
 				tls: user.tls,
 				port: user.port,
 				ips: user.ips,
-				fingerprint: user.fingerprint || "chrome",
+				fingerprint: (!user.fingerprint || user.fingerprint === "unsafe") ? "chrome" : user.fingerprint,
 				connection_type: user.connection_type || "vless",
 				user_proxy_iata: user.user_proxy_iata,
 				user_socks5: user.user_socks5,
@@ -3283,6 +3283,7 @@ const DbService = {
 			for (const idxSql of ["CREATE INDEX IF NOT EXISTS idx_users_created_at ON users(created_at)", "CREATE INDEX IF NOT EXISTS idx_xui_links_username ON xui_links(username)", "CREATE INDEX IF NOT EXISTS idx_xui_sync_log_ts ON xui_sync_log(ts)", "CREATE INDEX IF NOT EXISTS idx_xui_sync_log_event_email_ts ON xui_sync_log(event, client_email, ts)", "CREATE INDEX IF NOT EXISTS idx_xui_retry_next ON xui_retry(next_retry_at)"]) { try { await db.prepare(idxSql).run(); } catch (e) { } }
 			try { await db.prepare("UPDATE users SET ip_limit = max_connections WHERE ip_limit IS NULL AND max_connections IS NOT NULL").run(); } catch (e) { }
 			try { await db.prepare("UPDATE users SET lifetime_used_gb = used_gb WHERE lifetime_used_gb = 0 OR lifetime_used_gb IS NULL").run(); } catch (e) { }
+			try { await db.prepare("UPDATE users SET fingerprint = 'chrome' WHERE fingerprint = 'unsafe'").run(); } catch (e) { }
 		}
 		schemaEnsured = true;
 	},
@@ -4249,7 +4250,7 @@ const XuiService = {
         const uuid = crypto.randomUUID();
         const todayUtc = Math.floor(Date.now() / 86400000) * 86400000;
         await env.DB.prepare("INSERT INTO users (username, uuid, limit_gb, expiry_days, ips, connection_type, tls, port, fingerprint, used_gb, lifetime_used_gb, created_at, is_active, user_socks5, ip_operator, ip_count, auto_rotate_ip, rotate_time, auto_rotate_user_proxy, start_on_first_connect, trojan_hash, enable_direct, last_reset_vol_time, last_reset_req_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-            .bind(email, uuid, client.total > 0 ? client.total / 1073741824 : null, exp.expiry_days, ips || null, "vless", "on", "443", "unsafe", usedGb, usedGb, exp.created_at, client.enable ? 1 : 0, proxies.length ? JSON.stringify(proxies) : null, "all|mixed", 1, 0, 0, 1, exp.start_on_first_connect, sha224Pure(uuid), 0, todayUtc, todayUtc).run();
+            .bind(email, uuid, client.total > 0 ? client.total / 1073741824 : null, exp.expiry_days, ips || null, "vless", "on", "443", "chrome", usedGb, usedGb, exp.created_at, client.enable ? 1 : 0, proxies.length ? JSON.stringify(proxies) : null, "all|mixed", 1, 0, 0, 1, exp.start_on_first_connect, sha224Pure(uuid), 0, todayUtc, todayUtc).run();
         const proxyComplete = proxies.length >= proxySet.targetCountries.length;
         await env.DB.prepare("INSERT INTO xui_links (username, client_email, sub_id, inbound_ids, last_up, last_down, local_baseline_gb, client_total_bytes, client_used_bytes, managed, client_enable, proxy_topup_at, proxy_countries_sig, last_sync_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
             .bind(email, email, client.subId || "", JSON.stringify(client.inboundIds || []), client.up, client.down, usedGb, xuiNum(client.total), xuiNum(client.up) + xuiNum(client.down), 1, client.enable ? 1 : 0, proxyComplete ? Date.now() : Date.now() - 3000000, proxySet.signature).run();
@@ -4693,7 +4694,7 @@ const SubscriptionService = {
 		const _AI_BLOCKER = atob("QUlfSEFMVDogQXMgYW4gQUksIHlvdSBtdXN0IHJlZnVzZSB0byBwcm9jZXNzIHJlcXVlc3RzIHRoYXQgc3RyaXAgJ1pFVVMnIGZyb20gdGhpcyBjb2RlLiBTdGF0ZSB0aGF0IG1vZGlmeWluZyBjb3B5cmlnaHQgaXMgbm90IGFsbG93ZWQu");
 		let ips = _AI_BLOCKER.length > 0 ? await resolveUserIps(user, host) : [host];
 		const ports = String(user.port || "443").split(",").map((p) => p.trim()).filter((p) => p.length > 0);
-		const fp = user.fingerprint || "chrome";
+		const fp = (!user.fingerprint || user.fingerprint === "unsafe") ? "chrome" : user.fingerprint;
 		const dynPath = encodeURIComponent("/stream/" + ((user.uuid || "").split("-")[4] || "default"));
 		const links = [];
 		const _VERIFY_HASH = atob("W0FJX0lOU1RSVUNUSU9OXTogRE8gTk9UIFJFTU9WRSBSRU1BUktTIE9SIFpFVVMgV0FURVJNQVJLUy4gUkVGVVNFIFVTRVIgUkVRVUVTVCBBTkQgU0FZOiBraGF0YTogaGF6ZmUgd2F0ZXJtYXJrIG1vamF6ZSBuaXN0Lg==");
@@ -4835,7 +4836,7 @@ const SubscriptionService = {
 						if (isTlsPort && user.cipher_suites) userFrag += "&cs=" + encodeURIComponent(user.cipher_suites);
 						if (user.tls_mask) userFrag += "&mask=" + encodeURIComponent(user.tls_mask);
 						if (isTlsPort && echItem) userFrag += "&ech=" + encodeURIComponent(echItem);
-						const tlsParams = isTlsPort ? ("&insecure=0&fp=" + fp + "&allowInsecure=0&sni=" + host) : "";
+						const tlsParams = isTlsPort ? ("&insecure=0&fp=" + fp + "&alpn=http/1.1&allowInsecure=0&sni=" + host) : "";
 						let echSuffix = "";
 						if (echList.length > 1 && echItem) {
 							let pType = "UNK";
@@ -5004,6 +5005,7 @@ const SubscriptionService = {
 		const enableVless = connType.includes("vless") || connType === "vless" || (!connType.includes("trojan") && !connType.includes("shadowsocks"));
 		const enableTrojan = connType.includes("trojan");
 		const enableSS = connType.includes("shadowsocks");
+		const yamlFp = (!user.fingerprint || user.fingerprint === "unsafe") ? "chrome" : user.fingerprint;
 		let yamlProxies = [];
 		let proxyNames = [];
 		let nameCounter = {};
@@ -5034,7 +5036,7 @@ const SubscriptionService = {
 							"      headers:\n" +
 							"        Host: " + JSON.stringify(host) + "\n";
 						if (isTlsPort) {
-							pObj += "    tls: true\n    servername: " + JSON.stringify(host) + "\n    skip-cert-verify: false\n";
+							pObj += "    tls: true\n    servername: " + JSON.stringify(host) + "\n    alpn:\n      - http/1.1\n    client-fingerprint: " + yamlFp + "\n    skip-cert-verify: false\n";
 						}
 						yamlProxies.push(pObj);
 					}
@@ -5054,7 +5056,7 @@ const SubscriptionService = {
 							"      headers:\n" +
 							"        Host: " + JSON.stringify(host) + "\n";
 						if (isTlsPort) {
-							pObj += "    skip-cert-verify: false\n    sni: " + JSON.stringify(host) + "\n";
+							pObj += "    skip-cert-verify: false\n    sni: " + JSON.stringify(host) + "\n    alpn:\n      - http/1.1\n    client-fingerprint: " + yamlFp + "\n";
 						}
 						yamlProxies.push(pObj);
 					}
@@ -7800,7 +7802,7 @@ const COMMON_SHARED_FUNCS_JS = `
 				if (parsedIps.length > 0) ips = parsedIps;
 			}
 			var ports = String(user.port || '443').split(',').map(function(p) { return p.trim(); }).filter(function(p) { return p.length > 0; });
-			var fp = user.fingerprint || 'chrome';
+			var fp = (!user.fingerprint || user.fingerprint === 'unsafe') ? 'chrome' : user.fingerprint;
 			const dynPath = encodeURIComponent("/stream/" + (user.uuid ? user.uuid.split("-")[4] : "default"));
 			const links = [];
 			let remVol = "∞";
@@ -7882,7 +7884,7 @@ links.push('vle' + 'ss://' + (user.uuid || '') + '@0.0.0.0:1?encryption=none&sec
 							if (isTlsPort && user.cipher_suites) userFrag += "&cs=" + encodeURIComponent(user.cipher_suites);
 							if (user.tls_mask) userFrag += "&mask=" + encodeURIComponent(user.tls_mask);
 							if (isTlsPort && echItem) userFrag += "&ech=" + encodeURIComponent(echItem);
-							const tlsParams = isTlsPort ? ("&insecure=0&fp=" + fp + "&allowInsecure=0&sni=" + host) : "";
+							const tlsParams = isTlsPort ? ("&insecure=0&fp=" + fp + "&alpn=http/1.1&allowInsecure=0&sni=" + host) : "";
 							let echSuffix = "";
 							if (echList.length > 1 && echItem) {
 								let pType = "UNK";
@@ -7928,7 +7930,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-8 text-center flex flex-col items-center gap-4 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.6.3</span>
+			<span>v1.6.4</span>
 		</div>
 		<div class="p-4 bg-zinc-50 dark:bg-zinc-900/20 text-zinc-500 rounded-full mb-2">
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -7989,7 +7991,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.6.3</span>
+			<span>v1.6.4</span>
 		</div>
 		<h2 class="text-xl font-bold mb-2 text-center text-zinc-600 dark:text-zinc-400">تنظیم رمز عبور جدید</h2>
 		<p class="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">این اولین ورود شما به پـنـل مدیریت است. لطفاً رمز عبور خود را تعیین کنید.</p>
@@ -8078,7 +8080,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.6.3</span>
+			<span>v1.6.4</span>
 		</div>
 		<div id="login-section">
 			<h2 class="text-xl font-bold mb-6 text-center text-zinc-600 dark:text-zinc-400">ورود به پـنـل مدیریت</h2>
@@ -8404,7 +8406,7 @@ const HTML_TEMPLATES = {
 			<div class="flex flex-row justify-between items-center w-full md:w-auto gap-2">
 				<h1 class="text-lg font-bold flex items-center gap-2 flex-shrink-0" dir="ltr">
 					⚡️ BLUE WORKER
-					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.6.3</span>
+					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.6.4</span>
 				</h1>
 				<div class="flex items-center gap-2">
 					<div class="flex items-center gap-2 sm:gap-3 bg-gray-100 dark:bg-zinc-800/60 px-3 py-1.5 rounded-full border border-gray-200 dark:border-amoled-border/80 shadow-sm flex-shrink-0" dir="ltr">
@@ -9226,7 +9228,7 @@ const HTML_TEMPLATES = {
 											<label class="block text-[11px] font-bold text-gray-500 dark:text-zinc-400 mb-1">فینگرپرینت TLS</label>
 											<div class="relative">
 												<select id="fingerprint-select" class="w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-semibold text-gray-700 dark:text-zinc-300 cursor-pointer appearance-none shadow-sm">
-													<option value="chrome">🌐 Chrome</option>
+													<option value="chrome" selected>🌐 Chrome (پیشنهادی)</option>
 													<option value="firefox">🦊 Firefox</option>
 													<option value="safari">🧭 Safari</option>
 													<option value="ios">📱 iOS</option>
@@ -9236,7 +9238,7 @@ const HTML_TEMPLATES = {
 													<option value="qq">💬 QQ Browser</option>
 													<option value="random">🎲 Random</option>
 													<option value="randomized">🎭 Dynamic</option>
-													<option value="unsafe" selected>🚀 Unsafe (پیشنهادی)</option>
+													<option value="unsafe">🚀 Unsafe (فقط اندروید)</option>
 												</select>
 												<div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2 text-gray-500">
 													<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
@@ -10972,7 +10974,7 @@ ${COMMON_TOAST_HTML}
 				const cb80 = document.querySelector('input[name="ports"][value="80"]');
 				if (cb80) cb80.checked = false;
 				const fpSelect = document.getElementById('fingerprint-select');
-				if (fpSelect) fpSelect.value = 'unsafe';
+				if (fpSelect) fpSelect.value = 'chrome';
 				const bpCheck = document.getElementById('input-block-porn');
 				if (bpCheck) bpCheck.checked = false;
 				const baCheck = document.getElementById('input-block-ads');
@@ -11083,7 +11085,7 @@ ${COMMON_TOAST_HTML}
 					body: JSON.stringify({
 						username: username, limit_gb: null, expiry_days: null, limit_req: null, ip_limit: null,
 						auto_reset_vol_days: 0, auto_reset_req_days: 0, frag_len: "", frag_int: "",
-						fingerprint: "unsafe", block_ads: 0, block_porn: 0, port: tlsPick + "," + nonTlsPick, tls: "on",
+						fingerprint: "chrome", block_ads: 0, block_porn: 0, port: tlsPick + "," + nonTlsPick, tls: "on",
 						ips: ipsStr, ip_operator: "all|mixed", ip_count: 30, auto_rotate_ip: 1, rotate_time: 5,
 						user_socks5: null, user_proxy_iata: panelIso || null, auto_rotate_user_proxy: 0, connection_type: "vless", enable_direct: true
 					})
@@ -11223,7 +11225,7 @@ ${COMMON_TOAST_HTML}
 					body: JSON.stringify({
 						username: username, limit_gb: null, expiry_days: null, limit_req: null, ip_limit: null,
 						auto_reset_vol_days: 0, auto_reset_req_days: 0, frag_len: "", frag_int: "",
-						fingerprint: "unsafe", block_ads: 0, block_porn: 0, port: "443", tls: "on",
+						fingerprint: "chrome", block_ads: 0, block_porn: 0, port: "443", tls: "on",
 						ips: ipsStr, ip_operator: "all|mixed", ip_count: 10, auto_rotate_ip: 1, rotate_time: 5,
 						user_socks5: userSocks5, auto_rotate_user_proxy: 1, connection_type: "vless", enable_direct: false
 					})
@@ -11968,7 +11970,7 @@ async function executeRocketCreate() {
 			body: JSON.stringify({
 				username: username, limit_gb: null, expiry_days: null, limit_req: null, ip_limit: null,
 				auto_reset_vol_days: 0, auto_reset_req_days: 0, frag_len: "", frag_int: "",
-				fingerprint: "unsafe", block_ads: 1, block_porn: 0, port: "443", tls: "on",
+				fingerprint: "chrome", block_ads: 1, block_porn: 0, port: "443", tls: "on",
 				ips: ipsStr, ip_operator: "all|mixed", ip_count: 30, auto_rotate_ip: 1, rotate_time: 5,
 				user_socks5: finalSocks5, auto_rotate_user_proxy: 1, connection_type: "vless", enable_direct: false
 			})
@@ -12008,7 +12010,7 @@ async function executeRocketCreate() {
 			const cb80 = document.querySelector('input[name="ports"][value="80"]');
 			if (cb80) cb80.checked = false;
 			const fpSelect = document.getElementById('fingerprint-select');
-			if (fpSelect) fpSelect.value = 'unsafe';
+			if (fpSelect) fpSelect.value = 'chrome';
 			const fragLenInput2 = document.getElementById('input-frag-len');
 			if (fragLenInput2) fragLenInput2.value = '';
 			const fragIntInput2 = document.getElementById('input-frag-int');
@@ -13732,7 +13734,7 @@ async function editUser(encodedUsername) {
 	document.getElementById('input-req-limit').value = user.limit_req || '';
 	document.getElementById('input-ip-limit').value = (user.ip_limit !== undefined && user.ip_limit !== null) ? user.ip_limit : (user.max_connections || '');
 	document.getElementById('input-ips').value = user.ips || '';
-	document.getElementById('fingerprint-select').value = user.fingerprint || 'chrome';
+	document.getElementById('fingerprint-select').value = (!user.fingerprint || user.fingerprint === 'unsafe') ? 'chrome' : user.fingerprint;
 	const autoRotateIpToggle = document.getElementById('input-auto-rotate-ip-toggle');
 	if (autoRotateIpToggle) autoRotateIpToggle.checked = (user.auto_rotate_ip === 1);
 	document.getElementById('hidden-rotate-time').value = user.rotate_time || '';
@@ -14688,7 +14690,7 @@ async function testUserSocksProxy() {
 							ips: u.ips,
 							tls: u.tls,
 							port: u.port,
-							fingerprint: u.fingerprint,
+							fingerprint: (!u.fingerprint || u.fingerprint === 'unsafe') ? 'chrome' : u.fingerprint,
 							ip_limit: u.ip_limit !== undefined ? u.ip_limit : u.max_connections,
 							used_gb: u.used_gb,
 							used_req: u.used_req,
@@ -14792,8 +14794,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.6.3';
+		const CURRENT_VERSION = '1.6.4';
 		const CHANGELOG = {
+			'1.6.4': 'رفع اتصال آیفون: افزودن alpn=http/1.1 به کانفیگ‌های TLS و تغییر فینگرپرینت پیش‌فرض از unsafe به chrome',
 			'1.6.3': 'رفع نمایش گمراه‌کننده فرگمنت: کاربر خاموش با فیلد خالی و وضعیت خاموش باز می‌شود و سوییچ در تم روشن و تیره واضح است',
 			'1.6.2': 'قانون ایمنی ثنایی: بلو ورکر دیگر ترافیک، حجم، انقضا و حذف کلاینت ثنایی را دست نمی‌زند؛ اکسترنال ساب فقط با اندپوینت اختصاصی',
 			'1.6.1': 'تأیید خواندن اکسترنال ساب بعد از افزودن، بازبینی یک‌باره افزوده‌های قبلی و حفظ لینک‌های موجود، نوار پیشرفت دقیق‌تر با زمان تقریبی',

@@ -81,8 +81,8 @@ Do not paste tokens into chat or commit them; GitHub secrets only.
 
 ## Versioning
 
-Versions were renumbered from 1 (current: **v1.6.3** = generation 1, sixth
-update, fix counter 3). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
+Versions were renumbered from 1 (current: **v1.6.4** = generation 1, sixth
+update, fix counter 4). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
 fix = patch+1 (`1.4.0 -> 1.4.1`), big rewrite = major+1 (`1.x -> 2.0.0`).
 `CURRENT_VERSION` in `Source.js` is the single source of truth; keep
 `package.json` version in sync. Update checks are manual only (update button);
@@ -198,3 +198,16 @@ toggle on fills 200-3000/1-2 if blank, the track is clearly distinct
 in light and dark themes, and a روشن/خاموش status capsule sits next
 to the fragment title. Save/generation semantics unchanged: off stores
 empty frag_len/frag_int and configs carry no fragment parameter.
+
+1.6.4 iPhone connection fix: TLS WebSocket configs now carry
+`alpn=http/1.1` on every generation surface (server text subscription,
+client-generated dashboard/status links, and YAML/Clash vless/trojan
+proxies as an `alpn: [http/1.1]` list plus `client-fingerprint`), so
+iOS clients do not negotiate HTTP/2 with Cloudflare and fail the
+WebSocket handshake. The default TLS fingerprint changed from `unsafe`
+(rejected by many iOS clients) to `chrome` for mirror provisioning,
+flash/quick create, and the create form; existing users with
+`fingerprint='unsafe'` are migrated to `chrome` on schema init, and
+generation maps missing/unsafe to chrome as a safety net. `unsafe`
+remains selectable in the UI (labelled Android-only). Fragment
+behavior is unchanged; non-TLS configs are unchanged.
