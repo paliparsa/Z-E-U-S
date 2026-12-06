@@ -346,6 +346,16 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.25.2 desktop readability scale: desktop root font steps
+up by viewport width only (16.5px at 1025-1279px, 18px at
+1280-1439px, 18.5px and 76rem content width at 1440px+), so
+header, lists, cards, quick settings and modals are readable
+on Windows desktop. Card row height (282/304/312px), sync
+slot and icon buttons grow proportionally and the fixed
+desktop table columns are rebalanced against clipping and
+horizontal overflow. Mobile and tablet keep the v1.24 scale;
+no save, sync, quota or Sanaei logic changes.
+
 1.25.1 local filter/sort fix: the local users filter now
 uses the same expired meaning as the user card — volume,
 request limit, or time expiry from creation / first

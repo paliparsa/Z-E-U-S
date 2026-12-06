@@ -1,8 +1,8 @@
 {
   "name": "blue-worker",
   "private": true,
-  "version": "1.25.1",
-  "description": "Blue Worker panel (Cloudflare Worker) \u2014 auto-deploy via GitHub Actions (local filter/sort matches card status)",
+  "version": "1.25.2",
+  "description": "Blue Worker panel (Cloudflare Worker) \u2014 auto-deploy via GitHub Actions (desktop readability scale)",
   "scripts": {
     "check": "node --check Source.js && node --check installer-bot.js",
     "deploy": "wrangler deploy",

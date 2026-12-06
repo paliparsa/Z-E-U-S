@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.25.1";
+const BLUE_WORKER_VERSION = "1.25.2";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -11175,6 +11175,67 @@ const HTML_TEMPLATES = {
 			div[id$="-modal"].bw-modal-open>div{transform:translateY(0)}
 		}
 		@media (prefers-reduced-motion:reduce){div[id$="-modal"],div[id$="-modal"]>div{transition:none!important}}
+		/* v1.25.2 desktop readability: viewport-width scale only
+		   (no OS detection). Mobile/tablet keep the v1.24 scale;
+		   desktop root font steps up so rem-sized header, lists,
+		   cards, quick settings and modals are readable on Windows.
+		   Card height, sync slot and icon buttons grow with it, and
+		   fixed table columns are rebalanced so the action grid and
+		   fixed-width card inners never clip or overflow sideways. */
+		@media (min-width:1025px){
+			html{font-size:16.5px}
+			main.max-w-6xl{width:100%;box-sizing:border-box}
+			.bw-users-table th:nth-child(1){width:3.5%}
+			.bw-users-table th:nth-child(2){width:11.5%}
+			.bw-users-table th:nth-child(3){width:11%}
+			.bw-users-table th:nth-child(4){width:6%}
+			.bw-users-table th:nth-child(5){width:15.5%}
+			.bw-users-table th:nth-child(6){width:5%}
+			.bw-users-table th:nth-child(7){width:8.5%}
+			.bw-users-table th:nth-child(8){width:11%}
+			.bw-users-table th:nth-child(9){width:8.5%}
+			.bw-users-table th:nth-child(10){width:10%}
+			.bw-users-table th:nth-child(11){width:9.5%}
+			.bw-cell{height:282px}
+			.bw-sync-slot{height:70px;flex-basis:70px}
+			.bw-last-sync{height:28px}
+			.bw-icon-btn,.bw-tool-btn{width:46px;height:46px;min-width:46px;min-height:46px}
+			.bw-icon-btn svg,.bw-tool-btn svg{width:21px;height:21px;flex-basis:21px}
+			.bw-icon-action svg{width:19px;height:19px}
+			.bw-cell .w-\[150px\]{width:100%;max-width:150px;box-sizing:border-box}
+			.bw-cell .max-w-\[120px\]{max-width:100%}
+			div[id$="-modal"]>div{box-sizing:border-box;max-width:100%}
+		}
+		@media (min-width:1280px){
+			html{font-size:18px}
+			.bw-users-table th:nth-child(1){width:3.5%}
+			.bw-users-table th:nth-child(2){width:12%}
+			.bw-users-table th:nth-child(3){width:10%}
+			.bw-users-table th:nth-child(4){width:6%}
+			.bw-users-table th:nth-child(5){width:16%}
+			.bw-users-table th:nth-child(6){width:5.5%}
+			.bw-users-table th:nth-child(7){width:8.5%}
+			.bw-users-table th:nth-child(8){width:11%}
+			.bw-users-table th:nth-child(9){width:8.5%}
+			.bw-users-table th:nth-child(10){width:10%}
+			.bw-users-table th:nth-child(11){width:9%}
+			.bw-cell{height:304px}
+			.bw-sync-slot{height:76px;flex-basis:76px}
+			.bw-last-sync{height:30px}
+			.bw-icon-btn,.bw-tool-btn,.bw-icon-action{width:48px;height:48px;min-width:48px;min-height:48px}
+			.bw-icon-btn svg,.bw-tool-btn svg{width:22px;height:22px;flex-basis:22px}
+			.bw-icon-action svg{width:20px;height:20px}
+		}
+		@media (min-width:1440px){
+			html{font-size:18.5px}
+			.bw-topbar-inner,main.max-w-6xl{max-width:76rem}
+			.bw-cell{height:312px}
+			.bw-sync-slot{height:78px;flex-basis:78px}
+			.bw-last-sync{height:31px}
+			.bw-icon-btn,.bw-tool-btn,.bw-icon-action{width:50px;height:50px;min-width:50px;min-height:50px}
+			.bw-icon-btn svg,.bw-tool-btn svg{width:23px;height:23px;flex-basis:23px}
+			.bw-icon-action svg{width:21px;height:21px}
+		}
 	</style>
 </head>
 <body class="bg-gray-100 dark:bg-amoled-bg text-gray-900 dark:text-zinc-100 min-h-screen transition-colors duration-200">
@@ -18476,9 +18537,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.25.1';
+		const CURRENT_VERSION = '1.25.2';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.25.2': 'خوانایی دسکتاپ ویندوز: مقیاس پنل فقط بر اساس عرض صفحه در دسکتاپ پلکانی بزرگ‌تر شد و کارت‌ها، دکمه‌های آیکنی، فضای همگام‌سازی و مودال‌ها متناسب شدند؛ موبایل و تبلت بدون تغییر ماندند و منطق ذخیره و سینک و حجم و ثنایی دست نخورد',
 			'1.25.1': 'یکی‌شدن فیلتر و مرتب‌سازی کاربران لوکال با وضعیت واقعی کارت‌ها: فعال یعنی روشن دستی و منقضی‌نشده، منقضی یعنی اتمام حجم یا درخواست یا زمان، غیرفعال یعنی خاموش دستی؛ شمارش و صفحه‌بندی با همان تعریف و مرتب‌سازی انقضا بر اساس زمان انقضای واقعی با نامحدود و شروع‌نشده در آخر لیست',
 			'1.25.0': 'یکدست‌سازی همه مودال‌های پنل: سیستم مشترک باز و بسته شدن، Escape و کلیک پس‌زمینه با هشدار تغییرات ذخیره‌نشده، قفل اسکرول پشت مودال، فوکوس و گردش Tab داخل مودال و برگشت فوکوس، دسترس‌پذیری و ظاهر سیاه‌وسفید و bottom-sheet موبایل هماهنگ، بدون تغییر منطق ذخیره و سینک و حجم و ثنایی',
 			'1.24.0': 'کوچک‌تر شدن کل پنل: حذف زوم ۱٫۲۵ و مقیاس یکدست فونت و فاصله در دسکتاپ، تبلت، موبایل، مودال‌ها و پاپ‌آپ‌ها، با حفظ دکمه‌های لمسی ۴۴ پیکسلی و ابعاد یکدست کارت‌های لوکال',
