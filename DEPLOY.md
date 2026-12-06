@@ -346,6 +346,18 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.25.4 performance: dashboard JS/CSS are served as versioned
+same-origin assets (/panel-assets/1.25.4/dashboard.js|css),
+only with a valid panel session, with private immutable
+browser caching; the authenticated HTML shell stays no-store,
+so repeat panel loads skip re-downloading the inline
+dashboard. Sortable loads lazily after the first list render
+and QRCodeStyling only when a QR is opened (single-flight,
+safe fallback on load failure); both are removed from the
+login/dashboard head and from the PWA precache (cache v2).
+Tailwind is unchanged. No quota, sync, cron or Sanaei logic
+changes; Sanaei read-only rules unchanged.
+
 1.25.3 recovery takeover fix: custom-domain recovery now
 requires a Cloudflare zone whose status is exactly "active"
 (pending/initializing/moved same-name zones no longer prove

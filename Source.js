@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.25.3";
+const BLUE_WORKER_VERSION = "1.25.4";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -276,6 +276,33 @@ function bwTimingSafeEqual(a, b) { const x = String(a || ""), y = String(b || ""
 function bwEscapeHtml(v) { return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
 function bwJsonForScript(v) { return JSON.stringify(v).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029"); }
 function bwSecurityHeaders(extra = {}) { return { ...extra, "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: https:; font-src 'self' data: https://cdn.jsdelivr.net; connect-src 'self' https: wss:; frame-src https://telegram.org; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Permissions-Policy": "camera=(), microphone=(), geolocation=()" }; }
+// v1.25.4: dashboard JS/CSS are served as versioned same-origin
+// assets so repeat panel loads hit the browser cache instead of
+// re-downloading the whole inline dashboard. The authenticated
+// HTML shell stays no-store; the assets themselves carry no
+// per-session data (theme/gfx placeholders live in the inline
+// COMMON_HEAD script) and are only served with a valid session.
+// Extraction picks the largest inline <style>/<script> block of
+// the panel template (dashboard CSS / main dashboard script);
+// the small head/theme/cursor/waves blocks stay inline.
+let _BW_DASHBOARD_ASSETS = null;
+function bwDashboardAssets() {
+	if (_BW_DASHBOARD_ASSETS) return _BW_DASHBOARD_ASSETS;
+	const panel = HTML_TEMPLATES.panel;
+	const styles = [...panel.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)];
+	const scripts = [...panel.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+	const cssMatch = styles.reduce((a, b) => (!a || b[1].length > a[1].length ? b : a), null);
+	const jsMatch = scripts.reduce((a, b) => (!a || b[1].length > a[1].length ? b : a), null);
+	if (!cssMatch || !jsMatch) { _BW_DASHBOARD_ASSETS = { html: panel, js: "", css: "" }; return _BW_DASHBOARD_ASSETS; }
+	const parts = [
+		{ match: cssMatch, replacement: '<link rel="stylesheet" href="/panel-assets/' + BLUE_WORKER_VERSION + '/dashboard.css">' },
+		{ match: jsMatch, replacement: '<script src="/panel-assets/' + BLUE_WORKER_VERSION + '/dashboard.js"></script>' },
+	].sort((a, b) => b.match.index - a.match.index);
+	let html = panel;
+	for (const part of parts) html = html.slice(0, part.match.index) + part.replacement + html.slice(part.match.index + part.match[0].length);
+	_BW_DASHBOARD_ASSETS = { html, js: jsMatch[1], css: cssMatch[1] };
+	return _BW_DASHBOARD_ASSETS;
+}
 function bwIsPrivateHost(hostname) {
   let h = String(hostname || "").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".lan") || h.endsWith(".home")) return true;
@@ -1807,6 +1834,7 @@ export default {
 			if (url.pathname === "/sw.js") {
 				return new Response(PWA_SERVICE_WORKER, { headers: { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-cache", }, });
 			}
+			if (url.pathname.startsWith("/panel-assets/")) { return await Router.handlePanelAsset(request, url, env); }
 			if (url.pathname.startsWith("/api/")) { return await Router.handleApi(request, url, env, ctx); }
 			if (url.pathname === "/panel" || url.pathname === "/login") { return await Router.handlePanel(request, env); }
 			if (url.pathname.startsWith("/status/")) { return await Router.handleUserStatus(request, url, env); }
@@ -1944,8 +1972,8 @@ const PWA_MANIFEST = JSON.stringify({
 	categories: ["utilities", "productivity"]
 });
 const PWA_SERVICE_WORKER = `
-const CACHE_NAME = "blue-worker-pwa-cache-v1";
-const STATIC_ASSETS = ["https://cdn.tailwindcss.com", "https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js", "https://cdn.jsdelivr.net/npm/qr-code-styling@1.5.0/lib/qr-code-styling.js", "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css", "https://cdn.jsdelivr.net/gh/lipis/flag-icons@7.3.2/css/flag-icons.min.css"];
+const CACHE_NAME = "blue-worker-pwa-cache-v2";
+const STATIC_ASSETS = ["https://cdn.tailwindcss.com", "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css", "https://cdn.jsdelivr.net/gh/lipis/flag-icons@7.3.2/css/flag-icons.min.css"];
 self.addEventListener("install", (e) => {
 	self.skipWaiting();
 	e.waitUntil(
@@ -2018,6 +2046,25 @@ const Router = {
 			return new Response("Error building config: " + err.message, { status: 500 });
 		}
 	},
+	async handlePanelAsset(request, url, env) {
+		const m = url.pathname.match(/^\/panel-assets\/([0-9]+\.[0-9]+\.[0-9]+)\/dashboard\.(js|css)$/);
+		if (!m || m[1] !== BLUE_WORKER_VERSION || !["GET", "HEAD"].includes(request.method)) {
+			return new Response("Not Found", { status: 404, headers: bwSecurityHeaders({ "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }) });
+		}
+		const authorized = await DbService.verifyApiAuth(request, env);
+		if (!authorized) {
+			return new Response("Unauthorized", { status: 401, headers: bwSecurityHeaders({ "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }) });
+		}
+		const assets = bwDashboardAssets();
+		const isJs = m[2] === "js";
+		return new Response(isJs ? assets.js : assets.css, {
+			headers: bwSecurityHeaders({
+				"Content-Type": isJs ? "application/javascript; charset=utf-8" : "text/css; charset=utf-8",
+				"Cache-Control": "private, max-age=31536000, immutable",
+				Vary: "Cookie",
+			}),
+		});
+	},
 	async handlePanel(request, env) {
 		const hasPassword = await DbService.getPanelPassword(env.DB);
 		if (hasPassword === undefined) return new Response("Service temporarily unavailable", { status: 503, headers: bwSecurityHeaders({ "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }) });
@@ -2029,7 +2076,7 @@ const Router = {
 		if (!authorized) {
 			return new Response(HTML_TEMPLATES.login.replace(/\/\*\{\{GFX_SETTING\}\}\*\//g, gfxSetting).replace(/\/\*\{\{THEME_SETTING\}\}\*\//g, themeSetting), { headers: bwSecurityHeaders({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }) });
 		}
-		return new Response(HTML_TEMPLATES.panel.replace(/\/\*\{\{GFX_SETTING\}\}\*\//g, gfxSetting).replace(/\/\*\{\{THEME_SETTING\}\}\*\//g, themeSetting), {
+		return new Response(bwDashboardAssets().html.replace(/\/\*\{\{GFX_SETTING\}\}\*\//g, gfxSetting).replace(/\/\*\{\{THEME_SETTING\}\}\*\//g, themeSetting), {
 			headers: bwSecurityHeaders({
 				"Content-Type": "text/html; charset=utf-8",
 				"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
@@ -9911,8 +9958,6 @@ const COMMON_HEAD = `
 		try { localStorage.removeItem('proxy_flag_cache'); } catch(e) {}
 	</script>
 <script src="https://cdn.tailwindcss.com"></script>
-<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/qr-code-styling@1.5.0/lib/qr-code-styling.js"></script>
 	<link rel="manifest" href="/manifest.json">
 	<link rel="icon" type="image/svg+xml" href="/icon.svg">
 	<link rel="apple-touch-icon" href="/icon.svg">
@@ -10387,6 +10432,59 @@ links.push('vle' + 'ss://' + (user.uuid || '') + '@0.0.0.0:1?encryption=none&sec
 		}
 `;
 
+const COMMON_LAZY_JS = `
+		// v1.25.4: Sortable/QR load lazily (single-flight) instead of
+		// blocking every login/dashboard head. Failure resolves false
+		// (safe fallback: no drag / QR unavailable message) and clears
+		// the flight so the next demand can retry.
+		window.__bwScriptLoads = window.__bwScriptLoads || {};
+		function bwLoadScriptOnce(key, src, globalName) {
+			if (typeof window[globalName] !== 'undefined') return Promise.resolve(true);
+			if (window.__bwScriptLoads[key]) return window.__bwScriptLoads[key];
+			window.__bwScriptLoads[key] = new Promise((resolve) => {
+				const script = document.createElement('script');
+				script.src = src;
+				script.async = true;
+				script.onload = () => resolve(typeof window[globalName] !== 'undefined');
+				script.onerror = () => { delete window.__bwScriptLoads[key]; resolve(false); };
+				document.head.appendChild(script);
+			});
+			return window.__bwScriptLoads[key];
+		}
+		function bwLoadSortable() { return bwLoadScriptOnce('sortable', 'https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js', 'Sortable'); }
+		function bwLoadQr() { return bwLoadScriptOnce('qr', 'https://cdn.jsdelivr.net/npm/qr-code-styling@1.5.0/lib/qr-code-styling.js', 'QRCodeStyling'); }
+		function bwRenderQr(container, text) {
+			const fallbackHtml = '<div class="text-center text-sm font-bold p-6">QR در دسترس نیست؛ لینک را دستی کپی کنید.</div>';
+			if (!container) return Promise.resolve(false);
+			const token = (container.__bwQrToken || 0) + 1;
+			container.__bwQrToken = token;
+			const render = () => {
+				try {
+					const qrCode = new QRCodeStyling({
+						width: 280,
+						height: 280,
+						data: text,
+						margin: 5,
+						qrOptions: { errorCorrectionLevel: 'L' },
+						dotsOptions: { color: "#000000", type: "square" },
+						backgroundOptions: { color: "#ffffff" },
+						cornersSquareOptions: { color: "#000000", type: "square" },
+						cornersDotOptions: { color: "#000000", type: "square" }
+					});
+					container.innerHTML = '';
+					qrCode.append(container);
+					return true;
+				} catch (e) { container.innerHTML = fallbackHtml; return false; }
+			};
+			if (typeof QRCodeStyling !== 'undefined') return Promise.resolve(render());
+			container.innerHTML = '<div class="text-center text-sm font-bold p-6">در حال ساخت QR…</div>';
+			return bwLoadQr().then((ok) => {
+				if (container.__bwQrToken !== token) return false;
+				if (!ok) { container.innerHTML = fallbackHtml; return false; }
+				return render();
+			});
+		}
+`;
 const AUTH_STYLE = `<style>
 .auth-bg{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0}
 .auth-blob{position:absolute;border-radius:9999px;filter:blur(70px);opacity:.55;will-change:transform}
@@ -13462,6 +13560,7 @@ ${COMMON_TOAST_HTML}
 		};
 		${COMMON_TOAST_JS}
 		${COMMON_SHARED_FUNCS_JS}
+		${COMMON_LAZY_JS}
 		function customConfirm(message) {
 			return new Promise((resolve) => {
 				const modal = document.getElementById('custom-confirm-modal');
@@ -15355,6 +15454,36 @@ async function executeRocketCreate() {
 		function qChip(label, on) {
 			return '<span class="bw-chip' + (on ? ' bw-chip-on' : '') + '">' + String(label == null ? '' : label).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;') + '</span>';
 		}
+		function bwAttachUsersSortable() {
+			const tbodyEl = document.getElementById('users-tbody');
+			if (!tbodyEl || typeof Sortable === 'undefined') return false;
+			if (window.usersSortable) { try { window.usersSortable.destroy(); } catch (e) {} window.usersSortable = null; }
+			window.usersSortable = new Sortable(tbodyEl, {
+				handle: '.drag-handle',
+				animation: 250,
+				ghostClass: "opacity-30",
+				delay: 200,
+				delayOnTouchOnly: true,
+				touchStartThreshold: 5,
+				onChoose: function () { window.isDraggingRow = true; },
+				onUnchoose: function () { window.isDraggingRow = false; },
+				onStart: function () { window.isDraggingRow = true; },
+				onEnd: function (evt) {
+					window.isDraggingRow = false;
+					const newOrder = Array.from(evt.to.children).map(tr => tr.getAttribute('data-username')).filter(Boolean);
+					localStorage.setItem('blue_worker_users_custom_order', JSON.stringify(newOrder));
+				}
+			});
+			return true;
+		}
+		function bwEnsureUsersSortable() {
+			// v1.25.4: Sortable is fetched after the first list render,
+			// not in the page head; later renders attach synchronously.
+			// A failed load simply leaves drag unavailable.
+			if (bwAttachUsersSortable()) return;
+			if (typeof bwLoadSortable !== 'function') return;
+			bwLoadSortable().then(function (ok) { if (ok) bwAttachUsersSortable(); });
+		}
 		function renderFilteredUsers(users, serverTime) {
 			// Tab separation: periodic local refresh must never unhide the
 			// local list while the Sanaei tab is active (and vice versa).
@@ -15868,29 +15997,7 @@ async function executeRocketCreate() {
 				}).join('');
 				updateBulkActionsBar();
 				if (typeof loadProxyFlags === 'function') { setTimeout(loadProxyFlags, 50); }
-				if (window.usersSortable) { try { window.usersSortable.destroy(); } catch (e) {} window.usersSortable = null; }
-				if (typeof Sortable !== 'undefined') window.usersSortable = new Sortable(document.getElementById('users-tbody'), {
-					handle: '.drag-handle',
-					animation: 250,
-					ghostClass: "opacity-30",
-					delay: 200,
-					delayOnTouchOnly: true,
-					touchStartThreshold: 5,
-					onChoose: function () {
-						window.isDraggingRow = true;
-					},
-					onUnchoose: function () {
-						window.isDraggingRow = false;
-					},
-					onStart: function () {
-						window.isDraggingRow = true;
-					},
-					onEnd: function (evt) {
-						window.isDraggingRow = false;
-						const newOrder = Array.from(evt.to.children).map(tr => tr.getAttribute('data-username')).filter(Boolean);
-						localStorage.setItem('blue_worker_users_custom_order', JSON.stringify(newOrder));
-					}
-				});
+				bwEnsureUsersSortable();
 			}
 		}
 
@@ -17162,40 +17269,8 @@ function downloadBlueWorkerSource() {
 		}
 		function toggleQrModal(show, text) {
 			const container = document.getElementById('qrcode-container');
-			if (show && container) {
-				container.innerHTML = '';
-				try {
-					if (typeof QRCodeStyling !== 'undefined') {
-						const qrCode = new QRCodeStyling({
-							width: 280,
-							height: 280,
-							data: text,
-							margin: 5,
-							qrOptions: { errorCorrectionLevel: 'L' },
-							dotsOptions: {
-								color: "#000000",
-								type: "square"
-							},
-							backgroundOptions: {
-								color: "#ffffff"
-							},
-							cornersSquareOptions: {
-								color: "#000000",
-								type: "square"
-							},
-							cornersDotOptions: {
-								color: "#000000",
-								type: "square"
-							}
-						});
-						qrCode.append(container);
-					} else {
-						container.innerHTML = '<div class="text-center text-sm font-bold p-6">QR در دسترس نیست؛ لینک را دستی کپی کنید.</div>';
-					}
-				} catch (e) {
-					container.innerHTML = '<div class="text-center text-sm font-bold p-6">QR در دسترس نیست؛ لینک را دستی کپی کنید.</div>';
-				}
-			}
+			if (show && container) bwRenderQr(container, text);
+			if (!show && container) container.__bwQrToken = (container.__bwQrToken || 0) + 1;
 			setModalState('qr-modal', show);
 		}
 		function showSubQr(encodedUsername) {
@@ -18570,9 +18645,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.25.3';
+		const CURRENT_VERSION = '1.25.4';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.25.4': 'سرعت لود پنل: جاوااسکریپت و استایل داشبورد به فایل‌های نسخه‌دار هم‌دامنه جدا شدند و فقط با سشن معتبر با کش خصوصی ماندگار داده می‌شوند تا رفرش‌های بعدی سبک‌تر شوند؛ کتابخانه درگ لیست بعد از رندر اول و کتابخانه QR فقط هنگام نیاز لود می‌شود و از صفحه ورود و داشبورد حذف شدند؛ منطق حجم و سینک و کرون و ثنایی بدون تغییر',
 			'1.25.3': 'بستن مسیر تصاحب پنل از بازیابی رمز: دامنه سفارشی فقط با zone فعال کلودفلر پذیرفته می‌شود، رمز جدید و تکرار آن همان‌جا در فرم بازیابی گرفته و هش آن مستقیم جایگزین رمز قبلی می‌شود تا هیچ لحظه‌ای پنل بدون رمز نماند و همه سشن‌های قبلی باطل می‌شوند؛ مسیرهای workers.dev و pages.dev و منطق حجم و سینک و ثنایی بدون تغییر',
 			'1.25.2': 'خوانایی دسکتاپ ویندوز: مقیاس پنل فقط بر اساس عرض صفحه در دسکتاپ پلکانی بزرگ‌تر شد و کارت‌ها، دکمه‌های آیکنی، فضای همگام‌سازی و مودال‌ها متناسب شدند؛ موبایل و تبلت بدون تغییر ماندند و منطق ذخیره و سینک و حجم و ثنایی دست نخورد',
 			'1.25.1': 'یکی‌شدن فیلتر و مرتب‌سازی کاربران لوکال با وضعیت واقعی کارت‌ها: فعال یعنی روشن دستی و منقضی‌نشده، منقضی یعنی اتمام حجم یا درخواست یا زمان، غیرفعال یعنی خاموش دستی؛ شمارش و صفحه‌بندی با همان تعریف و مرتب‌سازی انقضا بر اساس زمان انقضای واقعی با نامحدود و شروع‌نشده در آخر لیست',
@@ -20020,6 +20096,7 @@ ${COMMON_TOAST_HTML}
 		/* {{USER_DATA_PLACEHOLDER}} */
 		${COMMON_TOAST_JS}
 		${COMMON_SHARED_FUNCS_JS}
+		${COMMON_LAZY_JS}
 		function getHost() { return window.location.host; }
 		function copyStatusText(text, successMsg, failMsg) {
 			function fallback() {
@@ -20063,43 +20140,13 @@ ${COMMON_TOAST_HTML}
 			const card = document.getElementById('qr-modal-card');
 			const container = document.getElementById('qrcode-container');
 			if (show) {
-				container.innerHTML = '';
-				try {
-					if (typeof QRCodeStyling !== 'undefined') {
-						const qrCode = new QRCodeStyling({
-							width: 280,
-							height: 280,
-							data: text,
-							margin: 5,
-							qrOptions: { errorCorrectionLevel: 'L' },
-							dotsOptions: {
-								color: "#000000",
-								type: "square"
-							},
-							backgroundOptions: {
-								color: "#ffffff"
-							},
-							cornersSquareOptions: {
-								color: "#000000",
-								type: "square"
-							},
-							cornersDotOptions: {
-								color: "#000000",
-								type: "square"
-							}
-						});
-						qrCode.append(container);
-					} else {
-						container.innerHTML = '<div class="text-center text-sm font-bold p-6">QR در دسترس نیست؛ لینک را دستی کپی کنید.</div>';
-					}
-				} catch (e) {
-					container.innerHTML = '<div class="text-center text-sm font-bold p-6">QR در دسترس نیست؛ لینک را دستی کپی کنید.</div>';
-				}
+				bwRenderQr(container, text);
 				modal.classList.remove('opacity-0', 'pointer-events-none');
 				modal.classList.add('opacity-100', 'pointer-events-auto');
 				card.classList.remove('opacity-0', 'scale-95');
 				card.classList.add('opacity-100', 'scale-100');
 			} else {
+				if (container) container.__bwQrToken = (container.__bwQrToken || 0) + 1;
 				modal.classList.remove('opacity-100', 'pointer-events-auto');
 				modal.classList.add('opacity-0', 'pointer-events-none');
 				card.classList.remove('opacity-100', 'scale-100');
