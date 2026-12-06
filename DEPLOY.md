@@ -346,6 +346,23 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.12.2 external-sub queue fix:
+Current externalLinks are read only from the official
+GET clients/get/{email} payload {client, inboundIds, externalLinks};
+a missing field is an exact keys-only error (check Sanaei >= v3.4.0
+and admin-scope token), never treated as empty, and no replacement
+POST is sent. Bulk propagation / overall sync only enqueue into the
+persistent D1 xui_external_queue; each invocation/cron drains at most
+3 clients under a 9-subrequest Sanaei budget, so bulk work cannot hit
+the Worker subrequest cap. No more ?rev= rewriting: POST only when
+the stored URL differs (legacy /feed/ -> /sub/ once) or state is truly
+unknown; added_unverified is terminal, sent_unverified gets real
+exponential backoff, success clears retry + queue. Legacy negative
+cache only on explicit route/method-unsupported answers. One-client
+manual sync still verifies directly: clients/get read, POST only if
+missing/different, then clients/get read-back. Sanaei read-only rules
+unchanged (dedicated externalLinks POST only).
+
 1.12.1 Sanaei-style subscription links:
 New sub link is https://<host>/sub/<username> (base64 body of config
 lines only, profile info in headers: subscription-userinfo with

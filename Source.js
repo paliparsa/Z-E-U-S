@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.12.1";
+const BLUE_WORKER_VERSION = "1.12.2";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -1715,7 +1715,11 @@ export default {
 		try {
 			if (!env.DB) return;
 			await DbService.ensureSchema(env.DB);
-			await XuiService.detectNewClients(env, { source: "cron" });
+			const externalBudget = XuiService.newSubrequestBudget(9);
+			await XuiService.detectNewClients(env, { source: "cron", externalBudget });
+			// v1.12.2: gradually drain the persistent external-sub queue
+			// (max 3 clients / shared 9-subrequest budget per cron).
+			await XuiService.drainExternalQueue(env, { source: "cron", maxClients: 3, budget: externalBudget });
 		} catch (e) { }
 	},
 };
@@ -2147,7 +2151,7 @@ const Router = {
 			// settings in one read, with checksum. No client-side fallback
 			// to the current page: failure is reported, never partial.
 			try {
-				const secretKeys = new Set(["panel_password", "cf_token", "xui_api_token", "xui_password", "tg_proxy_secret", "socks5", "xui_reconcile_lock"]);
+				const secretKeys = new Set(["panel_password", "cf_token", "xui_api_token", "xui_password", "tg_proxy_secret", "socks5", "xui_reconcile_lock", "xui_external_queue_lock"]);
 				const users = (await env.DB.prepare("SELECT * FROM users ORDER BY id ASC").all()).results || [];
 				const xuiLinks = (await env.DB.prepare("SELECT * FROM xui_links ORDER BY id ASC").all()).results || [];
 				const settingRows = (await env.DB.prepare("SELECT key, value FROM settings").all()).results || [];
@@ -2180,7 +2184,7 @@ const Router = {
 				}
 				const USER_COLS = ["username","uuid","limit_gb","expiry_days","ips","connection_type","tls","port","used_gb","is_active","last_active","created_at","advanced_frag","cipher_suites","tls_mask","ech","fingerprint","max_connections","limit_req","used_req","ip_limit","active_ips","block_porn","block_ads","frag_len","frag_int","lifetime_used_gb","user_proxy_ip","user_proxy_iata","user_socks5","auto_reset_vol_days","auto_reset_req_days","last_reset_vol_time","last_reset_req_time","auto_rotate_ip","rotate_time","ip_operator","ip_count","last_rotate_time","auto_rotate_user_proxy","start_on_first_connect","first_connection_time","trojan_hash","enable_direct","xui_quota_disabled","local_used_gb","xui_used_gb"];
 				const LINK_COLS = ["username","client_email","sub_id","inbound_ids","last_up","last_down","last_sync_at","local_baseline_gb","client_total_bytes","client_used_bytes","managed","client_enable","external_sub_url","proxy_topup_at","proxy_countries_sig","external_sub_state","external_sub_retry_at"];
-				const secretKeys = new Set(["panel_password", "cf_token", "xui_api_token", "xui_password", "tg_proxy_secret", "socks5", "xui_reconcile_lock"]);
+				const secretKeys = new Set(["panel_password", "cf_token", "xui_api_token", "xui_password", "tg_proxy_secret", "socks5", "xui_reconcile_lock", "xui_external_queue_lock"]);
 				const existingUsers = new Set(((await env.DB.prepare("SELECT username FROM users").all()).results || []).map((r) => String(r.username).toLowerCase()));
 				const existingLinks = new Set(((await env.DB.prepare("SELECT client_email FROM xui_links").all()).results || []).map((r) => String(r.client_email).toLowerCase()));
 				const report = { users_total: inUsers.length, users_restored: 0, users_skipped: 0, users_failed: 0, links_total: inLinks.length, links_restored: 0, links_skipped: 0, links_failed: 0, settings_restored: 0, settings_skipped: 0, errors: [] };
@@ -3442,6 +3446,7 @@ const DbService = {
 			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_links (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, client_email TEXT NOT NULL UNIQUE, sub_id TEXT DEFAULT '', inbound_ids TEXT DEFAULT '[]', last_up INTEGER DEFAULT 0, last_down INTEGER DEFAULT 0, last_sync_at TEXT, local_baseline_gb REAL DEFAULT NULL, client_total_bytes INTEGER DEFAULT 0, client_used_bytes INTEGER DEFAULT 0, managed INTEGER DEFAULT 0, client_enable INTEGER DEFAULT NULL, external_sub_url TEXT DEFAULT '', proxy_topup_at INTEGER DEFAULT 0, proxy_countries_sig TEXT DEFAULT '')").run(); } catch (e) { }
 			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_sync_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, level TEXT, event TEXT, client_email TEXT, username TEXT, message TEXT)").run(); } catch (e) { }
 			try { await db.prepare("CREATE TABLE IF NOT EXISTS sync_jobs (id TEXT PRIMARY KEY, type TEXT NOT NULL, email TEXT DEFAULT '', username TEXT DEFAULT '', host TEXT DEFAULT '', status TEXT DEFAULT 'running', current_step INTEGER DEFAULT 0, steps TEXT DEFAULT '[]', counters TEXT DEFAULT '{}', error TEXT DEFAULT '', summary TEXT DEFAULT '', stop_requested INTEGER DEFAULT 0, started_at INTEGER DEFAULT 0, updated_at INTEGER DEFAULT 0, heartbeat_at INTEGER DEFAULT 0, finished_at INTEGER DEFAULT 0)").run(); } catch (e) { }
+			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_external_queue (client_email TEXT PRIMARY KEY, username TEXT DEFAULT '', host TEXT DEFAULT '', reason TEXT DEFAULT '', attempts INTEGER DEFAULT 0, next_attempt_at INTEGER DEFAULT 0, created_at INTEGER DEFAULT 0, updated_at INTEGER DEFAULT 0, last_error TEXT DEFAULT '')").run(); } catch (e) { }
 			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_retry (client_email TEXT PRIMARY KEY, kind TEXT DEFAULT '', retry_count INTEGER DEFAULT 0, next_retry_at INTEGER DEFAULT 0, last_error TEXT DEFAULT '', updated_at INTEGER DEFAULT 0)").run(); } catch (e) { }
 			try {
 				const { results } = await db.prepare("PRAGMA table_info(users)").all();
@@ -3468,7 +3473,7 @@ const DbService = {
 					if (!existingLinkCols.has(col.name)) { try { await db.prepare(`ALTER TABLE xui_links ADD COLUMN ${col.name} ${col.def}`).run(); } catch (colErr) { } }
 				}
 			} catch (e) { }
-			for (const idxSql of ["CREATE INDEX IF NOT EXISTS idx_users_created_at ON users(created_at)", "CREATE INDEX IF NOT EXISTS idx_xui_links_username ON xui_links(username)", "CREATE INDEX IF NOT EXISTS idx_xui_sync_log_ts ON xui_sync_log(ts)", "CREATE INDEX IF NOT EXISTS idx_xui_sync_log_event_email_ts ON xui_sync_log(event, client_email, ts)", "CREATE INDEX IF NOT EXISTS idx_xui_retry_next ON xui_retry(next_retry_at)", "CREATE INDEX IF NOT EXISTS idx_sync_jobs_status_started ON sync_jobs(status, started_at)", "CREATE INDEX IF NOT EXISTS idx_sync_jobs_email_started ON sync_jobs(email, started_at)", "CREATE INDEX IF NOT EXISTS idx_sync_jobs_username_started ON sync_jobs(username, started_at)"]) { try { await db.prepare(idxSql).run(); } catch (e) { } }
+			for (const idxSql of ["CREATE INDEX IF NOT EXISTS idx_users_created_at ON users(created_at)", "CREATE INDEX IF NOT EXISTS idx_xui_links_username ON xui_links(username)", "CREATE INDEX IF NOT EXISTS idx_xui_sync_log_ts ON xui_sync_log(ts)", "CREATE INDEX IF NOT EXISTS idx_xui_sync_log_event_email_ts ON xui_sync_log(event, client_email, ts)", "CREATE INDEX IF NOT EXISTS idx_xui_retry_next ON xui_retry(next_retry_at)", "CREATE INDEX IF NOT EXISTS idx_xui_external_queue_next ON xui_external_queue(next_attempt_at, created_at)", "CREATE INDEX IF NOT EXISTS idx_sync_jobs_status_started ON sync_jobs(status, started_at)", "CREATE INDEX IF NOT EXISTS idx_sync_jobs_email_started ON sync_jobs(email, started_at)", "CREATE INDEX IF NOT EXISTS idx_sync_jobs_username_started ON sync_jobs(username, started_at)"]) { try { await db.prepare(idxSql).run(); } catch (e) { } }
 			try { await db.prepare("UPDATE users SET ip_limit = max_connections WHERE ip_limit IS NULL AND max_connections IS NOT NULL").run(); } catch (e) { }
 			try { await db.prepare("UPDATE users SET lifetime_used_gb = used_gb WHERE lifetime_used_gb = 0 OR lifetime_used_gb IS NULL").run(); } catch (e) { }
 			try { await db.prepare("UPDATE users SET fingerprint = 'chrome' WHERE fingerprint = 'unsafe'").run(); } catch (e) { }
@@ -3592,8 +3597,9 @@ const XuiService = {
         try { return await fetch(url, { ...opts, signal: ctrl.signal, redirect: "manual" }); }
         finally { clearTimeout(t); if (ext && typeof ext.removeEventListener === "function") ext.removeEventListener("abort", onAbort); }
     },
-    async login(cfg, signal) {
+    async login(cfg, signal, budget = null) {
         if (signal && signal.aborted) throw syncStoppedError();
+        this.spendSubrequest(budget);
         const r = await this.fetchTimeout(cfg.base + "/login", {
             method: "POST", headers: { "Content-Type": "application/json" }, signal,
             body: JSON.stringify({ username: cfg.username, password: cfg.password })
@@ -3605,6 +3611,15 @@ const XuiService = {
         if (!cookie) throw new Error("ورود به پنل ثنایی ناموفق بود (کوکی دریافت نشد)");
         XUI_CACHE.cookie = cookie; XUI_CACHE.cookieAt = Date.now(); XUI_CACHE.cookieKey = cfg.base + "\n" + cfg.username;
         return cookie;
+    },
+    // v1.12.2 subrequest budget: every Sanaei fetch (incl. login and
+    // retries) spends from a shared counter, so bulk external work can
+    // never hit the Worker subrequest cap mid-flight.
+    newSubrequestBudget(limit = 9) { return { limit: Math.max(1, Number(limit) || 9), used: 0 }; },
+    spendSubrequest(budget) {
+        if (!budget) return;
+        if (budget.used >= budget.limit) { const e = new Error("بودجه subrequest این اجرا تمام شد؛ بقیه اکسترنال ساب در صف ماندگار می‌ماند"); e.subrequestBudgetExhausted = true; throw e; }
+        budget.used++;
     },
     assertRequestAllowed(path, opts = {}) {
         // Hard safety rule: Sanaei is read-only from Blue Worker except the
@@ -3631,9 +3646,10 @@ const XuiService = {
             const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
             if (cfg.token) headers.Authorization = "Bearer " + cfg.token;
             else {
-                if (!XUI_CACHE.cookie || XUI_CACHE.cookieKey !== cfg.base + "\n" + cfg.username || Date.now() - XUI_CACHE.cookieAt > 20 * 60 * 1000) await this.login(cfg, opts.signal);
+                if (!XUI_CACHE.cookie || XUI_CACHE.cookieKey !== cfg.base + "\n" + cfg.username || Date.now() - XUI_CACHE.cookieAt > 20 * 60 * 1000) await this.login(cfg, opts.signal, opts.budget);
                 headers.Cookie = XUI_CACHE.cookie;
             }
+            this.spendSubrequest(opts.budget);
             return this.fetchTimeout(cfg.base + "/panel/api" + path, {
                 method: opts.method || "GET", headers, signal: opts.signal,
                 body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
@@ -3651,7 +3667,7 @@ const XuiService = {
         }
         if ((r.status === 401 || r.status === 403) && !cfg.token && cfg.username) {
             XUI_CACHE.cookie = null;
-            await this.login(cfg, opts.signal);
+            await this.login(cfg, opts.signal, opts.budget);
             r = await doFetch();
         }
         const endpoint = (opts.method || "GET") + " /panel/api" + path;
@@ -3682,7 +3698,7 @@ const XuiService = {
             comment: String(c.comment || traffic.comment || ""),
             limitIp: xuiNum(c.limitIp ?? traffic.limitIp),
             inboundIds: ids, inbounds,
-            externalLinks: (this.extractExternalLinks(c) || this.extractExternalLinks(item) || { links: null }).links,
+            externalLinks: null,
             _raw: c
         };
     },
@@ -4064,128 +4080,37 @@ const XuiService = {
         } catch (e) { if (throwOnError) throw e; }
         return null;
     },
-    // External-links field aliases across Sanaei/3x-ui versions. Only an
-    // array counts as "exposed"; a missing/non-array field is unknown,
-    // never silently treated as empty here. The generic `links` alias is
-    // accepted only for entry objects (or an explicit empty array), not
-    // for share-link string arrays.
-    extractExternalLinks(obj) {
-        if (!obj || typeof obj !== "object") return null;
-        for (const field of ["externalLinks", "external_links", "links"]) {
-            const v = obj[field];
-            if (!Array.isArray(v)) continue;
-            if (field === "links" && v.length && !v.every((e) => e && typeof e === "object" && ("value" in e || "kind" in e))) continue;
-            return { field, links: v };
-        }
-        return null;
-    },
-    // Read a client's current externalLinks from every read-only Sanaei
-    // path (clients/get, clients/list, inbounds/list) in parallel, because some
-    // panels omit the field on one path but expose it on another (the
-    // Mio case: get returned the client without externalLinks, so sync
-    // stopped forever). First source that actually exposes the list
-    // wins. If no source exposes it for this client but the panel
-    // demonstrably returns an explicit [] for other clients in the
-    // same payloads, absence means empty (provenEmpty) and the caller
-    // may POST safely. Otherwise the set stays UNKNOWN and the caller
-    // must not POST a replacement set. Diagnostics are shape-only
-    // (path, field presence, entry count) — never link values.
+    // v1.12.2: current externalLinks are read ONLY from the official
+    // GET clients/get/{email} payload {client, inboundIds,
+    // externalLinks}. clients/list and inbounds/list do not expose the
+    // field, so racing them only burned subrequests. A missing/non-array
+    // field is UNKNOWN (never empty): the caller must not POST a
+    // full-replacement set. Diagnostics are keys-only, never values.
     async readExternalLinks(env, email, reqOpts = {}) {
-        // v1.10.2: all read paths run IN PARALLEL and the first source
-        // that actually exposes the list wins (losers are aborted).
-        // Sequential reads with a slow Sanaei made the external step
-        // look stuck for minutes. provenEmpty still requires every
-        // path to settle without exposing this client's list while an
-        // explicit [] is seen for other clients. Diagnostics are
-        // shape-only (path, field presence, entry count).
+        const path = "GET /panel/api/clients/get/" + encodeURIComponent(email);
         const deadlineAt = Number(reqOpts.deadlineAt) || 0;
-        const remainingMs = () => deadlineAt ? deadlineAt - Date.now() : Infinity;
-        const scanOthers = (items, emailOf) => {
-            for (const it of items) {
-                if (!it || typeof it !== "object") continue;
-                if (emailOf(it) === email) continue;
-                const inner = (it.client && typeof it.client === "object") ? it.client : it;
-                const found = this.extractExternalLinks(inner) || this.extractExternalLinks(it);
-                if (found && found.links.length === 0) return true;
-            }
-            return false;
-        };
-        const ctrl = new AbortController();
-        if (reqOpts.signal) { if (reqOpts.signal.aborted) ctrl.abort(); else if (typeof reqOpts.signal.addEventListener === "function") reqOpts.signal.addEventListener("abort", () => { try { ctrl.abort(); } catch (_) {} }, { once: true }); }
-        const pathOpts = () => {
-            const remain = remainingMs();
-            if (remain <= 0) throw new Error("The operation was aborted (external stage deadline)");
-            return { ...reqOpts, timeout: Math.max(250, Math.min(Number(reqOpts.timeout) || 20000, remain)), retries: 0, signal: ctrl.signal };
-        };
-        const tasks = [];
-        if (!reqOpts.skipGet) tasks.push((async () => {
-            const path = "GET /panel/api/clients/get/" + encodeURIComponent(email);
-            try {
-                const obj = await this.request(env, "/clients/get/" + encodeURIComponent(email), pathOpts());
-                const raw = (obj && obj.client && typeof obj.client === "object") ? obj.client : obj;
-                if (raw && raw.email) {
-                    const found = this.extractExternalLinks(raw) || this.extractExternalLinks(obj);
-                    if (found) return { path, links: found.links, diag: path + " -> " + found.field + ": " + found.links.length + " entries", sawClient: true };
-                    return { path, links: null, diag: path + " -> client found, externalLinks field absent", sawClient: true };
-                }
-                return { path, links: null, diag: path + " -> response without client", sawClient: false };
-            } catch (e) { return { path, links: null, diag: path + " -> error: " + String((e && e.message) || e).slice(0, 200), sawClient: false, error: e }; }
-        })());
-        if (!reqOpts.skipList) tasks.push((async () => {
-            const path = "GET /panel/api/clients/list";
-            try {
-                const obj = await this.request(env, "/clients/list", pathOpts());
-                if (!Array.isArray(obj)) return { path, links: null, diag: path + " -> unexpected payload shape", sawClient: false };
-                const emailOf = (it) => String(((it && it.client && it.client.email) || (it && it.email) || ""));
-                const provenEmpty = scanOthers(obj, emailOf);
-                const item = obj.find((it) => emailOf(it) === email);
-                if (item) {
-                    const inner = (item.client && typeof item.client === "object") ? item.client : item;
-                    const found = this.extractExternalLinks(inner) || this.extractExternalLinks(item);
-                    if (found) return { path, links: found.links, diag: path + " -> " + found.field + ": " + found.links.length + " entries", sawClient: true, provenEmpty };
-                    return { path, links: null, diag: path + " -> client found, externalLinks field absent", sawClient: true, provenEmpty };
-                }
-                return { path, links: null, diag: path + " -> client not in list (" + obj.length + " clients)", sawClient: false, provenEmpty };
-            } catch (e) { return { path, links: null, diag: path + " -> error: " + String((e && e.message) || e).slice(0, 200), sawClient: false, error: e }; }
-        })());
-        if (!reqOpts.skipInbounds) tasks.push((async () => {
-            const path = "GET /panel/api/inbounds/list";
-            try {
-                const obj = await this.request(env, "/inbounds/list", pathOpts());
-                if (!Array.isArray(obj)) return { path, links: null, diag: path + " -> unexpected payload shape", sawClient: false };
-                const allClients = [];
-                for (const ib of obj) {
-                    const settings = xuiParseMaybe(ib && ib.settings) || {};
-                    for (const c of (Array.isArray(settings.clients) ? settings.clients : [])) allClients.push(c);
-                }
-                const provenEmpty = scanOthers(allClients, (c) => String((c && c.email) || ""));
-                const item = allClients.find((c) => c && String(c.email || "") === email);
-                if (item) {
-                    const found = this.extractExternalLinks(item);
-                    if (found) return { path, links: found.links, diag: path + " -> " + found.field + ": " + found.links.length + " entries", sawClient: true, provenEmpty };
-                    return { path, links: null, diag: path + " -> client found, externalLinks field absent", sawClient: true, provenEmpty };
-                }
-                return { path, links: null, diag: path + " -> client not in inbounds (" + allClients.length + " clients)", sawClient: false, provenEmpty };
-            } catch (e) { return { path, links: null, diag: path + " -> error: " + String((e && e.message) || e).slice(0, 200), sawClient: false, error: e }; }
-        })());
-        const diagnostics = [];
-        let provenEmpty = false, sawClient = false, lastError = null, pending = tasks.length;
-        return await new Promise((resolve) => {
-            let settled = false;
-            const finish = (out) => { if (!settled) { settled = true; try { ctrl.abort(); } catch (_) {} resolve(out); } };
-            if (!tasks.length) { finish({ links: null, source: "", diagnostics, provenEmpty, sawClient, error: null }); return; }
-            for (const t of tasks) t.then((r) => {
-                diagnostics.push(r.diag);
-                if (r.provenEmpty) provenEmpty = true;
-                if (r.sawClient) sawClient = true;
-                if (r.error) lastError = r.error;
-                if (Array.isArray(r.links)) { finish({ links: r.links, source: r.path, diagnostics, provenEmpty: false, sawClient: true }); return; }
-                if (--pending === 0) {
-                    if (provenEmpty) diagnostics.push("explicit externalLinks: [] seen for other clients -> absent for this client means empty");
-                    finish({ links: null, source: "", diagnostics, provenEmpty, sawClient, error: sawClient ? null : lastError });
-                }
+        const remain = deadlineAt ? deadlineAt - Date.now() : Infinity;
+        if (remain <= 0) {
+            const error = new Error("The operation was aborted (external stage deadline)");
+            return { links: null, source: "", diagnostics: [path + " -> deadline before read"], error, payloadKeys: [] };
+        }
+        try {
+            const obj = await this.request(env, "/clients/get/" + encodeURIComponent(email), {
+                ...reqOpts,
+                timeout: Math.max(250, Math.min(Number(reqOpts.timeout) || 20000, remain)),
+                retries: 0
             });
-        });
+            const payloadKeys = obj && typeof obj === "object" && !Array.isArray(obj) ? Object.keys(obj) : [];
+            if (obj && Array.isArray(obj.externalLinks)) {
+                return { links: obj.externalLinks, source: path, diagnostics: [path + " -> externalLinks: " + obj.externalLinks.length + " entries"], error: null, payloadKeys };
+            }
+            const clientKeys = obj && obj.client && typeof obj.client === "object" ? Object.keys(obj.client) : [];
+            const diag = path + " -> externalLinks field absent; payload keys: [" + payloadKeys.join(",") + "]; client keys: [" + clientKeys.join(",") + "]; نسخه ثنایی (externalLinks از v3.4.0) یا اسکوپ admin توکن را بررسی کنید";
+            return { links: null, source: "", diagnostics: [diag], error: null, payloadKeys };
+        } catch (e) {
+            if (isSyncStopped(e, reqOpts.signal)) throw syncStoppedError();
+            return { links: null, source: "", diagnostics: [path + " -> error: " + String((e && e.message) || e).slice(0, 200)], error: e, payloadKeys: [] };
+        }
     },
     async findClient(env, email, force = true) {
         const clients = await this.listClients(env, force, 5000);
@@ -4246,7 +4171,7 @@ const XuiService = {
                 // active-only reconcile re-adds and verifies each one.
                 let cleared = false;
                 try {
-                    await env.DB.prepare("UPDATE xui_links SET external_sub_url = '', external_sub_state = '', external_sub_retry_at = 0 WHERE external_sub_url <> '' OR external_sub_state IN ('added', 'added_unverified')").run();
+                    await env.DB.prepare("UPDATE xui_links SET external_sub_url = '', external_sub_state = '', external_sub_retry_at = 0 WHERE external_sub_url LIKE '%/feed/%' OR external_sub_url LIKE '%rev=%' OR (external_sub_url = '' AND external_sub_state IN ('added', 'added_unverified'))").run();
                     cleared = true;
                 } catch (_) {}
                 if (cleared) {
@@ -4565,17 +4490,23 @@ const XuiService = {
             await env.DB.prepare("UPDATE users SET ips = ?, auto_rotate_ip = 0, ip_count = ? WHERE username = ?").bind(joined, list.length, username).run();
             updated++;
         }
-        const propagation = { ok: 0, failed: 0, skipped: 0 };
+        const propagation = { ok: 0, failed: 0, skipped: 0, queued: 0 };
         const useHost = host || sync.publicHost || "";
-        for (let i = 0; i < usernames.length; i += 5) {
-            const chunk = usernames.slice(i, i + 5);
-            const results = await Promise.all(chunk.map((u) => this.propagateLocalChange(env, u, useHost).catch(() => ({ status: "failed" }))));
-            for (const r of results) {
-                if (r && r.status === "ok") propagation.ok++;
-                else if (r && r.status === "failed") propagation.failed++;
+        if (useHost && sync.externalSub) {
+            const linkRows2 = (await env.DB.prepare("SELECT * FROM xui_links").all()).results || [];
+            const items = [];
+            for (const l of linkRows2) {
+                if (!usernames.includes(l.username)) continue;
+                const value = this.localSubUrl(useHost, l.username);
+                if (this.externalSubNeedsWork(l, value)) items.push({ email: l.client_email, username: l.username, host: useHost, reason: "clean_ips_apply", nextAttemptAt: Number(l.external_sub_retry_at) || 0 });
                 else propagation.skipped++;
             }
-        }
+            propagation.queued = await this.enqueueExternalSub(env, items);
+            const drained = await this.drainExternalQueue(env, { sync, maxClients: 3, priorityEmails: items.map((x) => x.email) });
+            propagation.ok = drained.added;
+            propagation.failed = drained.failed;
+            propagation.queued = drained.remaining;
+        } else propagation.skipped = usernames.length;
         await this.logSync(env, "info", "clean_ips_applied", "", "", "لیست آی‌پی تمیز (" + list.length + ") روی " + updated + " کاربر متصل به ثنایی اعمال شد");
         return { success: true, updated, total_linked: usernames.length, clean_ips: list, propagation };
     },
@@ -4591,6 +4522,110 @@ const XuiService = {
     localSubUrl(host, username) {
         if (!host) return "";
         return "https://" + host + "/sub/" + encodeURIComponent(username);
+    },
+    // ---------- persistent external-sub queue (v1.12.2) ----------
+    // Bulk propagation / overall sync only ENQUEUE here; a drain runs
+    // at most a few clients per invocation under a Sanaei subrequest
+    // budget, cron keeps draining gradually. This ends the retry storm
+    // that hit "Too many subrequests by single Worker invocation".
+    async ensureExternalQueueTable(env) {
+        try { await env.DB.prepare("CREATE TABLE IF NOT EXISTS xui_external_queue (client_email TEXT PRIMARY KEY, username TEXT DEFAULT '', host TEXT DEFAULT '', reason TEXT DEFAULT '', attempts INTEGER DEFAULT 0, next_attempt_at INTEGER DEFAULT 0, created_at INTEGER DEFAULT 0, updated_at INTEGER DEFAULT 0, last_error TEXT DEFAULT '')").run(); } catch (_) {}
+    },
+    externalSubNeedsWork(link, value) {
+        if (!value) return false;
+        if (!link) return true;
+        const state = String(link.external_sub_state || "");
+        const url = String(link.external_sub_url || "");
+        // Terminal: exact /sub URL already added (verified or accepted
+        // unverified). Never re-POST just because a local setting changed;
+        // the dynamic sub content updates itself.
+        if (url === value && (state === "added" || state === "added_unverified")) return false;
+        if (state === "legacy" && Number(link.external_sub_retry_at) > Date.now()) return false;
+        return true;
+    },
+    async enqueueExternalSub(env, items) {
+        const list = (Array.isArray(items) ? items : [items]).filter((x) => x && x.email && x.username && x.host);
+        if (!list.length) return 0;
+        await this.ensureExternalQueueTable(env);
+        const now = Date.now();
+        const stmts = list.map((x) => env.DB.prepare(
+            "INSERT INTO xui_external_queue (client_email, username, host, reason, attempts, next_attempt_at, created_at, updated_at, last_error) VALUES (?, ?, ?, ?, 0, ?, ?, ?, '') " +
+            "ON CONFLICT(client_email) DO UPDATE SET username = excluded.username, host = excluded.host, reason = excluded.reason, next_attempt_at = MIN(xui_external_queue.next_attempt_at, excluded.next_attempt_at), updated_at = excluded.updated_at"
+        ).bind(x.email, x.username, x.host, String(x.reason || ""), Number(x.nextAttemptAt) || 0, now, now));
+        if (typeof env.DB.batch === "function") await env.DB.batch(stmts);
+        else for (const st of stmts) await st.run();
+        return list.length;
+    },
+    async externalQueueCount(env) {
+        await this.ensureExternalQueueTable(env);
+        try {
+            const rows = (await env.DB.prepare("SELECT client_email FROM xui_external_queue").all()).results || [];
+            return rows.length;
+        } catch (_) { return 0; }
+    },
+    async drainExternalQueue(env, opts = {}) {
+        const out = { processed: 0, added: 0, failed: 0, queued: 0, remaining: 0, budgetUsed: 0, budgetLimit: 0, budgetExhausted: false, results: [] };
+        await this.ensureExternalQueueTable(env);
+        const cfg = opts.cfg || await this.getConfig(env);
+        if (!this.isConfigured(cfg)) { out.remaining = await this.externalQueueCount(env); out.queued = out.remaining; return out; }
+        const sync = opts.sync || await this.getSyncSettings(env);
+        if (!sync.externalSub) { out.remaining = await this.externalQueueCount(env); out.queued = out.remaining; return out; }
+        const lock = await this.acquireDbLock(env, "xui_external_queue_lock", 60000, 0, opts.signal || null);
+        if (!lock) { out.locked = true; out.remaining = await this.externalQueueCount(env); out.queued = out.remaining; return out; }
+        try {
+            const budget = opts.budget || this.newSubrequestBudget(9);
+            out.budgetLimit = budget.limit;
+            const maxClients = Math.max(1, Math.min(10, Number(opts.maxClients) || 3));
+            const rows = (await env.DB.prepare("SELECT * FROM xui_external_queue ORDER BY next_attempt_at ASC, created_at ASC LIMIT 100").all()).results || [];
+            const now = Date.now();
+            const priority = new Set((opts.priorityEmails || []).map(String));
+            const due = rows.filter((r) => Number(r.next_attempt_at || 0) <= now)
+                .sort((a, b) => (priority.has(b.client_email) - priority.has(a.client_email)) || (Number(a.created_at || 0) - Number(b.created_at || 0)));
+            for (const row of due) {
+                if (out.processed >= maxClients) break;
+                // Reserve read + POST + verify for the next client.
+                if (budget.limit - budget.used < 3) { out.budgetExhausted = true; break; }
+                if (opts.signal && opts.signal.aborted) throw syncStoppedError();
+                const link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(row.client_email).first();
+                const host = row.host || sync.publicHost || "";
+                const value = this.localSubUrl(host, row.username);
+                if (!link || !value || !this.externalSubNeedsWork(link, value)) {
+                    try { await env.DB.prepare("DELETE FROM xui_external_queue WHERE client_email = ?").bind(row.client_email).run(); } catch (_) {}
+                    continue;
+                }
+                out.processed++;
+                let res;
+                try {
+                    res = await this.ensureExternalSub(env, { email: row.client_email }, row.username, host, sync, link, null,
+                        { status: true, cfg, budget, deadlineMs: Math.max(3000, Number(opts.deadlineMs) || 20000), signal: opts.signal });
+                } catch (e) {
+                    if (isSyncStopped(e, opts.signal)) throw syncStoppedError();
+                    res = { ok: false, status: "failed", error: String((e && e.message) || e) };
+                }
+                const st = res && res.status;
+                out.results.push({ email: row.client_email, status: st || "failed", error: (res && res.error) || "" });
+                if (st === "verified" || st === "already" || st === "added_unverified") {
+                    out.added++;
+                    try { await env.DB.prepare("DELETE FROM xui_external_queue WHERE client_email = ?").bind(row.client_email).run(); } catch (_) {}
+                } else if (st === "legacy" || st === "disabled" || st === "no_host") {
+                    try { await env.DB.prepare("DELETE FROM xui_external_queue WHERE client_email = ?").bind(row.client_email).run(); } catch (_) {}
+                } else {
+                    out.failed++;
+                    const fresh = await env.DB.prepare("SELECT external_sub_retry_at FROM xui_links WHERE client_email = ?").bind(row.client_email).first().catch(() => null);
+                    const next = Math.max(Number(fresh && fresh.external_sub_retry_at) || 0, Date.now() + 300000);
+                    try {
+                        await env.DB.prepare("UPDATE xui_external_queue SET attempts = attempts + 1, next_attempt_at = ?, updated_at = ?, last_error = ? WHERE client_email = ?")
+                            .bind(next, Date.now(), String((res && res.error) || st || "").slice(0, 300), row.client_email).run();
+                    } catch (_) {}
+                    if (res && res.budgetExhausted) { out.budgetExhausted = true; break; }
+                }
+            }
+            out.budgetUsed = budget.used;
+            if (budget.used >= budget.limit) out.budgetExhausted = true;
+            out.remaining = await this.externalQueueCount(env);
+            out.queued = out.remaining;
+            return out;
+        } finally { await this.releaseDbLock(env, lock); }
     },
     async ensureExternalSub(env, client, username, host, sync, link = null, counts = null, opts = null) {
         // Per-client lock: concurrent reconcile/propagation for the same
@@ -4633,17 +4668,20 @@ const XuiService = {
         const done = (ok, extra) => wantStatus ? Object.assign({ ok: !!ok, url: value }, extra || {}) : ok;
         if (!sync.externalSub) return done(false, { status: 'disabled' });
         const baseValue = this.localSubUrl(host, username);
-        const value = (opts && opts.forceRev) ? (baseValue + '?rev=' + encodeURIComponent(String(opts.forceRev))) : baseValue;
+        // v1.12.2: no ?rev= rewriting. The /sub URL is stable and its
+        // content is dynamic; POST only when the stored URL differs
+        // (e.g. legacy /feed/ -> /sub/ once) or state is truly unknown.
+        const value = baseValue;
         if (!value) { await this.logSync(env, "warn", "external_sub_no_host", client.email, username, "دامنه عمومی پنل هنوز مشخص نیست"); return done(false, { status: "no_host" }); }
         // Already added (and verified, or accepted as unverified) in a
         // previous sync: never re-check/re-POST.
-        if (!(opts && opts.forceRev) && link && link.external_sub_url === value && link.external_sub_state !== "sent_unverified") return done(false, { status: "already" });
+        if (!(opts && opts.verifyExisting) && link && link.external_sub_url === value && (link.external_sub_state === "added" || link.external_sub_state === "added_unverified")) return done(false, { status: "already" });
         // Negative cache: legacy panel without externalLinks support is
         // retried at most once a day (or after a client update clears it).
-        if (!(opts && opts.forceRev) && sync.externalUnsupportedUntil && Date.now() < sync.externalUnsupportedUntil) return done(false, { status: "legacy" });
-        if (!(opts && opts.forceRev) && link && Number(link.external_sub_retry_at) > Date.now()) return done(false, { status: "retry" });
-        if (counts && (counts.externalAttempts || 0) >= 10) { counts.pending = (counts.pending || 0) + 1; counts.pendingExternal = (counts.pendingExternal || 0) + 1; if (!counts.currentClient) counts.currentClient = client.email; return done(false, { status: "pending" }); }
-        if (counts) { counts.externalAttempts = (counts.externalAttempts || 0) + 1; counts.phase = "اکسترنال ساب"; counts.currentClient = client.email; }
+        if (!(opts && opts.manualVerify) && sync.externalUnsupportedUntil && Date.now() < sync.externalUnsupportedUntil) return done(false, { status: "legacy" });
+        // Real backoff (incl. sent_unverified). Only an explicit manual
+        // one-client verify may bypass it; queue/cron/bulk never do.
+        if (!(opts && opts.manualVerify) && link && Number(link.external_sub_retry_at) > Date.now()) return done(false, { status: "retry", retryAt: Number(link.external_sub_retry_at) });
         const extEndpoint = "POST /panel/api/clients/" + encodeURIComponent(client.email) + "/externalLinks";
         // Slow-Sanaei handling: retries with backoff for THIS stage
         // only, all inside the hard stage deadline (v1.10.2); exact
@@ -4680,15 +4718,16 @@ const XuiService = {
                     if (isSyncStopped(e, stopSignal)) throw syncStoppedError();
                     lastErr = e;
                     const msg = String((e && e.message) || e || "");
-                    if (attempt >= extAttempts || remainingMs() <= 250 || !/abort|timed? ?out|fetch failed|network|socket|HTTP 5\d\d/i.test(msg)) throw e;
+                    if (e.subrequestBudgetExhausted || attempt >= extAttempts || remainingMs() <= 250 || !/abort|timed? ?out|fetch failed|network|socket|HTTP 5\d\d/i.test(msg)) throw e;
                     await abortableSleep(Math.min(attempt * 1000, Math.max(0, remainingMs() - 250)), stopSignal);
                 }
             }
             throw lastErr;
         };
         const markSentUnverified = async (detail) => {
-            try { await env.DB.prepare("UPDATE xui_links SET external_sub_url = ?, external_sub_state = ?, external_sub_retry_at = 0 WHERE client_email = ?").bind(value, "sent_unverified", client.email).run(); } catch (_) {}
-            if (link) { link.external_sub_url = value; link.external_sub_state = "sent_unverified"; link.external_sub_retry_at = 0; }
+            const retry = await this.noteRetry(env, client.email, "external_sub_sent_unverified", detail);
+            try { await env.DB.prepare("UPDATE xui_links SET external_sub_url = ?, external_sub_state = ?, external_sub_retry_at = ? WHERE client_email = ?").bind(value, "sent_unverified", retry.next, client.email).run(); } catch (_) {}
+            if (link) { link.external_sub_url = value; link.external_sub_state = "sent_unverified"; link.external_sub_retry_at = retry.next; }
             await this.logSync(env, "warn", "external_sub_sent_unverified", client.email, username, detail);
             return done(false, { status: "sent_unverified", error: detail });
         };
@@ -4702,45 +4741,30 @@ const XuiService = {
             await this.logSync(env, "warn", "external_sub_failed", client.email, username, detail);
             return done(false, { status: "failed", error: detail });
         };
-        // The externalLinks POST is a FULL replacement set, so always fetch
-        // the client's current links first and preserve them. Read from
-        // every read-only path (get/list/inbounds): some panels omit the
-        // field on clients/get but expose it elsewhere. Abort only when
-        // the current set is truly UNKNOWN (no source exposes it and
-        // emptiness is not proven by explicit [] for other clients).
+        // The externalLinks POST is a FULL replacement set, so fetch the
+        // current set first (single official clients/get read) and
+        // preserve it. Unknown set -> no POST, exact keys-only error.
         let existing = null;
         let existingSource = "";
         let diagText = "";
-        if (Array.isArray(opts && opts.prefetchedExternalLinks)) {
-            // Fetched once at sync step 1 (clients/list) seconds ago:
-            // reuse it instead of refetching the full list here.
-            existing = opts.prefetchedExternalLinks;
-            existingSource = "prefetched clients/list (sync step 1)";
-            diagText = "مسیرهای خواندن: داده ازپیش‌خوانده‌شده مرحله ۱ (" + existing.length + " entries)";
-            setPhase("استفاده از لینک‌های ازپیش‌خوانده‌شده", 1);
-        } else {
+        {
             setPhase("خواندن لینک‌های فعلی", 1);
             throwIfStopped();
-            const read = await this.readExternalLinks(env, client.email, { timeout: attemptTimeout(), exactError: true, deadlineAt, cfg: opts && opts.cfg, signal: stopSignal });
+            const read = await this.readExternalLinks(env, client.email, { timeout: attemptTimeout(), exactError: true, deadlineAt, cfg: opts && opts.cfg, budget: opts && opts.budget, signal: stopSignal });
             throwIfStopped();
-            diagText = "مسیرهای خواندن: " + read.diagnostics.join("؛ ");
+            diagText = "مسیر خواندن: " + read.diagnostics.join("؛ ");
             if (Array.isArray(read.links)) {
                 existing = read.links;
                 existingSource = read.source;
-            } else if (read.provenEmpty) {
-                existing = [];
-                existingSource = "empty (proven by explicit [] for other clients)";
             } else if (read.error) {
+                if (read.error.subrequestBudgetExhausted) return done(false, { status: "pending", budgetExhausted: true, error: String(read.error.message || read.error) });
                 const detail = exactDetail("خواندن لینک‌های فعلی", read.error) + " | " + diagText + " | POST انجام نشد تا لینک‌های موجود حفظ شوند";
                 if (link && link.external_sub_state === "sent_unverified") return markSentUnverified(detail);
                 return failWithRetry(detail);
             }
         }
         if (existing === null) {
-            // Field not exposed anywhere and emptiness unproven: the
-            // current set is UNKNOWN. Posting a replacement set could
-            // wipe the customer's other external links, so stop.
-            return failWithRetry("externalLinks فعلی کلاینت نامعلوم است (پنل ثنایی آن را برنمی‌گرداند)؛ برای جلوگیری از پاک‌شدن لینک‌های دیگر POST انجام نشد | aborted before " + extEndpoint + " | " + diagText);
+            return failWithRetry("externalLinks فعلی کلاینت نامعلوم است (پنل ثنایی آن را در clients/get برنمی‌گرداند)؛ برای جلوگیری از پاک‌شدن لینک‌های دیگر POST انجام نشد | aborted before " + extEndpoint + " | " + diagText);
         }
         const norm = (e) => {
             const o = { ...e, kind: String(e.kind || "link"), value: String(e.value || ""), remark: String(e.remark || ""), enable: e.enable !== false, expiryTime: Number(e.expiryTime) || 0 };
@@ -4751,6 +4775,8 @@ const XuiService = {
             const state = verified ? "added" : "added_unverified";
             try { await env.DB.prepare("UPDATE xui_links SET external_sub_url = ?, external_sub_state = ?, external_sub_retry_at = 0 WHERE client_email = ?").bind(value, state, client.email).run(); } catch (_) {}
             if (link) { link.external_sub_url = value; link.external_sub_state = state; link.external_sub_retry_at = 0; }
+            await this.clearRetry(env, client.email);
+            try { await env.DB.prepare("DELETE FROM xui_external_queue WHERE client_email = ?").bind(client.email).run(); } catch (_) {}
             await this.logSync(env, "info", verified ? "external_sub_added" : "external_sub_added_unverified", client.email, username,
                 value + (via ? " (" + via + ")" : "") + (verified ? " [verified read-back]" : " [read-back does not expose externalLinks]"));
         };
@@ -4760,19 +4786,23 @@ const XuiService = {
         if (link && link.external_sub_state === "sent_unverified") {
             // Previous POST may have landed but verification timed out:
             // read/verify FIRST, never blindly re-POST.
-            const present = existing.find((e) => isOwnFeed(e.value) && e.enable !== false);
+            const present = existing.find((e) => String(e.value || "") === value && e.enable !== false);
             if (present) {
                 try { await env.DB.prepare("UPDATE xui_links SET external_sub_url = ?, external_sub_state = ?, external_sub_retry_at = 0 WHERE client_email = ?").bind(String(present.value), "added", client.email).run(); } catch (_) {}
                 if (link) { link.external_sub_url = String(present.value); link.external_sub_state = "added"; link.external_sub_retry_at = 0; }
+                await this.clearRetry(env, client.email);
+                try { await env.DB.prepare("DELETE FROM xui_external_queue WHERE client_email = ?").bind(client.email).run(); } catch (_) {}
                 await this.logSync(env, "info", "external_sub_added", client.email, username, String(present.value) + " [verified read-back after sent_unverified]");
                 return done(true, { status: "verified", url: String(present.value) });
             }
             // Confirmed missing on read-back: fall through to one POST.
         }
-        if (!(opts && opts.forceRev) && existing.some((e) => String(e.value || "") === value && e.enable !== false)) {
+        if (existing.some((e) => String(e.value || "") === value && e.enable !== false)) {
             try { await env.DB.prepare("UPDATE xui_links SET external_sub_url = ?, external_sub_state = ?, external_sub_retry_at = 0 WHERE client_email = ?").bind(value, "added", client.email).run(); } catch (_) {}
-            if (link) { link.external_sub_url = value; link.external_sub_state = "added"; }
-            return done(false, { status: "already" });
+            if (link) { link.external_sub_url = value; link.external_sub_state = "added"; link.external_sub_retry_at = 0; }
+            await this.clearRetry(env, client.email);
+            try { await env.DB.prepare("DELETE FROM xui_external_queue WHERE client_email = ?").bind(client.email).run(); } catch (_) {}
+            return done(false, { status: "already", verified: true });
         }
         const kept = existing.map(norm).filter((e) => e.value && e.value !== value && !isOwnFeed(e.value) && !(e.kind === "subscription" && e.remark === "Blue Worker"));
         const entry = { kind: "subscription", value, remark: "Blue Worker", enable: true, expiryTime: 0, namePrefix: "" };
@@ -4782,37 +4812,26 @@ const XuiService = {
         // 'unverified' = panel does not expose externalLinks on read.
         const verifyReadBack = async () => {
             setPhase("تأیید خواندن برگشتی", 1);
-            // Fast path: single-client GET first (no full list refetch
-            // in the normal case). If it is slow or does not expose
-            // the field within a short grace period, race the
-            // list/inbounds paths in parallel inside the deadline.
-            const getCtrl = new AbortController();
-            if (stopSignal) { if (stopSignal.aborted) getCtrl.abort(); else if (typeof stopSignal.addEventListener === "function") stopSignal.addEventListener("abort", () => { try { getCtrl.abort(); } catch (_) {} }, { once: true }); }
-            const getPromise = this.readExternalLinks(env, client.email, { timeout: Math.min(attemptTimeout(), 8000), exactError: true, deadlineAt, cfg: opts && opts.cfg, skipList: true, skipInbounds: true, signal: getCtrl.signal });
-            const graceMs = Math.max(50, Math.min(300, remainingMs() / 4));
-            let back = await Promise.race([getPromise, abortableSleep(graceMs, stopSignal).then(() => null)]);
-            if ((!back || !Array.isArray(back.links)) && remainingMs() > 250) {
-                const rest = await this.readExternalLinks(env, client.email, { timeout: attemptTimeout(), exactError: true, deadlineAt, cfg: opts && opts.cfg, skipGet: true, signal: stopSignal });
-                if (Array.isArray(rest.links) || rest.provenEmpty) { try { getCtrl.abort(); } catch (_) {} back = rest; }
-                else if (!back) back = await getPromise;
-                else if (rest.error && !back.error) back = rest;
-            } else if (!back) back = await getPromise;
+            const back = await this.readExternalLinks(env, client.email, { timeout: attemptTimeout(), exactError: true, deadlineAt, cfg: opts && opts.cfg, budget: opts && opts.budget, signal: stopSignal });
             if (Array.isArray(back.links)) {
                 return back.links.some((e) => String(e.value || "") === value && e.enable !== false) ? "verified" : "missing";
             }
             if (back.error) throw back.error;
-            // Absent everywhere but explicit [] for others proves this
-            // client's set is empty, so our entry really is missing.
-            if (back.provenEmpty) return "missing";
-            return "unverified";
+            // Official payload without the field after a POST: unknown,
+            // not success. Caller records sent_unverified + backoff.
+            throw new Error("read-back clients/get externalLinks field absent; " + back.diagnostics.join("؛ "));
         };
-        const unsupported = (m) => /404|405|not found|legacy|unknown|unsupported|مسیر|نامعتبر|پشتیبانی نمی/i.test(String(m || ""));
+        // Legacy only on an explicit route/method-unsupported answer.
+        // A plain 404 (e.g. client not found) must NOT negative-cache
+        // the whole panel for a day (false-positive fix).
+        const unsupported = (m) => /HTTP\s+(404|405)\b[^|]*(route not found|method not allowed|no route|unsupported|not supported)/i.test(String(m || ""));
         let primaryError = "";
         let postSent = false;
         try {
             await withExtRetry(async (attempt, timeoutMs) => {
+                if (opts && opts.budget && opts.budget.used >= opts.budget.limit) { const be = new Error("بودجه subrequest این اجرا تمام شد؛ بقیه اکسترنال ساب در صف ماندگار می‌ماند"); be.subrequestBudgetExhausted = true; throw be; }
                 postSent = true;
-                return this.request(env, "/clients/" + encodeURIComponent(client.email) + "/externalLinks", { method: "POST", body: { externalLinks: links }, timeout: timeoutMs, exactError: true, retries: 0, cfg: opts && opts.cfg, signal: stopSignal });
+                return this.request(env, "/clients/" + encodeURIComponent(client.email) + "/externalLinks", { method: "POST", body: { externalLinks: links }, timeout: timeoutMs, exactError: true, retries: 0, cfg: opts && opts.cfg, budget: opts && opts.budget, signal: stopSignal });
             }, "ارسال اکسترنال ساب");
             let verdict;
             try { verdict = await verifyReadBack(); }
@@ -4833,7 +4852,8 @@ const XuiService = {
                 throw syncStoppedError();
             }
             primaryError = String((e && e.message) || e);
-            if (postSent && isTimeoutErr(primaryError)) return markSentUnverified(exactDetail("ارسال اکسترنال ساب", e));
+            if (e.subrequestBudgetExhausted && !postSent) return done(false, { status: "pending", budgetExhausted: true, error: primaryError });
+            if (postSent && (isTimeoutErr(primaryError) || e.subrequestBudgetExhausted)) return markSentUnverified(exactDetail("ارسال اکسترنال ساب", e));
             primaryError = exactDetail("ارسال اکسترنال ساب", e);
         }
         // No client-update fallback: updating the full client row could
@@ -4849,53 +4869,40 @@ const XuiService = {
         }
         return failWithRetry(detail);
     },
-    _propagateInFlight: new Map(),
     async propagateLocalChange(env, username, host) {
-        // Instant subscription propagation (v1.8.0): the local feed is
-        // dynamic, and we force the Sanaei side to re-fetch it at the
-        // earliest opportunity by rewriting our externalLinks entry to
-        // the feed URL with a fresh ?rev= revision (dedicated endpoint
-        // only, other links preserved, read-back verified). Never
-        // touches Sanaei traffic/quota/expiry/delete. Failure here
-        // never fails the local save; it is logged + reported.
-        const run = async () => {
-            try {
-                const links = ((await env.DB.prepare("SELECT * FROM xui_links WHERE username = ?").bind(username).all()).results) || [];
-                if (!links.length) return { status: "no_link" };
-                const cfg = await this.getConfig(env);
-                if (!this.isConfigured(cfg)) return { status: "unconfigured" };
-                const sync = await this.getSyncSettings(env);
-                if (!sync.externalSub) return { status: "disabled" };
-                const useHost = host || sync.publicHost || "";
-                if (!useHost) return { status: "no_host" };
-                const rev = Date.now();
-                const results = [];
-                for (const link of links) {
-                    const client = { email: link.client_email };
-                    const res = await this.ensureExternalSub(env, client, username, useHost, sync, link, null, { forceRev: rev, status: true, deadlineMs: 20000 });
-                    results.push(Object.assign({ email: link.client_email }, res || {}));
-                }
-                const okAll = results.every((r) => r.ok);
-                await this.logSync(env, okAll ? "info" : "warn", okAll ? "external_sub_rev" : "external_sub_rev_failed", links[0].client_email, username, "rev=" + rev + " " + results.map((r) => r.email + ":" + (r.status || "?")).join(","));
-                return { status: okAll ? "ok" : "failed", rev, results };
-            } catch (e) {
-                try { await this.logSync(env, "warn", "external_sub_rev_failed", "", username, String((e && e.message) || e)); } catch (_) {}
-                return { status: "failed", error: String((e && e.message) || e) };
+        // v1.12.2: a local setting change does NOT rewrite Sanaei with a
+        // fresh ?rev= anymore (that was the retry storm). The /sub URL
+        // is stable/dynamic. Only enqueue when the stored entry is not
+        // already the exact /sub URL (e.g. legacy /feed/ once), then
+        // drain at most 2 clients under a subrequest budget; the rest
+        // stays in the persistent queue for cron. Local save never fails.
+        try {
+            const links = ((await env.DB.prepare("SELECT * FROM xui_links WHERE username = ?").bind(username).all()).results) || [];
+            if (!links.length) return { status: "no_link" };
+            const cfg = await this.getConfig(env);
+            if (!this.isConfigured(cfg)) return { status: "unconfigured" };
+            const sync = await this.getSyncSettings(env);
+            if (!sync.externalSub) return { status: "disabled" };
+            const useHost = host || sync.publicHost || "";
+            if (!useHost) return { status: "no_host" };
+            const value = this.localSubUrl(useHost, username);
+            const items = links.filter((l) => this.externalSubNeedsWork(l, value))
+                .map((l) => ({ email: l.client_email, username, host: useHost, reason: "local_change", nextAttemptAt: Number(l.external_sub_retry_at) || 0 }));
+            if (!items.length) return { status: "ok", already: true, results: links.map((l) => ({ email: l.client_email, status: "already" })) };
+            await this.enqueueExternalSub(env, items);
+            const drained = await this.drainExternalQueue(env, { cfg, sync, maxClients: 2, budget: this.newSubrequestBudget(6), priorityEmails: items.map((x) => x.email) });
+            const mine = drained.results.filter((r) => items.some((x) => x.email === r.email));
+            const stillQueued = items.length - mine.filter((r) => ["verified", "already", "added_unverified"].includes(r.status)).length;
+            if (mine.some((r) => r.status === "failed" || r.status === "sent_unverified" || r.status === "legacy")) {
+                await this.logSync(env, "warn", "external_sub_rev_failed", items[0].email, username, mine.map((r) => r.email + ":" + r.status).join(","));
+                return { status: "failed", queued: drained.remaining, results: mine };
             }
-        };
-        // Coalesce rapid changes: one in-flight run per user; a change
-        // arriving mid-run queues exactly one follow-up with a new rev.
-        const existing = this._propagateInFlight.get(username);
-        if (existing) { existing.queued = true; return existing.promise; }
-        const entry = { queued: false, promise: null };
-        entry.promise = (async () => {
-            let result = await run();
-            while (entry.queued) { entry.queued = false; result = await run(); }
-            this._propagateInFlight.delete(username);
-            return result;
-        })();
-        this._propagateInFlight.set(username, entry);
-        return entry.promise;
+            if (stillQueued > 0) return { status: "queued", queued: drained.remaining, results: mine };
+            return { status: "ok", queued: drained.remaining, results: mine };
+        } catch (e) {
+            try { await this.logSync(env, "warn", "external_sub_rev_failed", "", username, String((e && e.message) || e)); } catch (_) {}
+            return { status: "failed", error: String((e && e.message) || e) };
+        }
     },
     isOwnConfigLink(link, host, user) {
         const l = String(link || "");
@@ -5026,12 +5033,18 @@ const XuiService = {
                     }
                     let externalDone = !sync.externalSub;
                     if (sync.externalSub && link && username) {
-                        const res = await this.ensureExternalSub(env, client, username, host, sync, link, null, { status: true, prefetchedExternalLinks: Array.isArray(client.externalLinks) ? client.externalLinks : undefined });
-                        const st = res && res.status;
-                        if (st === "verified" || st === "added_unverified" || st === "already") { counts.externalAdded++; externalDone = true; }
-                        else if (st === "legacy" || st === "disabled" || st === "no_host") externalDone = true;
-                        // sent_unverified/failed: stays unknown so the next
-                        // check verify-first retries only this new client.
+                        const value = this.localSubUrl(host, username);
+                        if (!this.externalSubNeedsWork(link, value)) { counts.externalAdded++; externalDone = true; }
+                        else if (!host) externalDone = true;
+                        else {
+                            await this.enqueueExternalSub(env, [{ email: client.email, username, host, reason: "new_client", nextAttemptAt: Number(link.external_sub_retry_at) || 0 }]);
+                            const drained = await this.drainExternalQueue(env, { sync, maxClients: 3, budget: opts.externalBudget || this.newSubrequestBudget(9), priorityEmails: [client.email] });
+                            counts.externalAdded += drained.added;
+                            // Queued persistently = handled; cron drains it
+                            // gradually instead of re-detecting this client
+                            // as new every minute.
+                            externalDone = true;
+                        }
                     }
                     if (externalDone) {
                         known.add(client.email);
@@ -5283,7 +5296,11 @@ const XuiService = {
                         if (user) await this.syncUser(env, user, true, clients, linksByUser.get(link.username) || [link]);
                         counts.phase = "اکسترنال ساب";
                         if (opts.onProgress) { try { await opts.onProgress({ ...counts }); } catch (_) {} }
-                        if (await this.ensureExternalSub(env, client, link.username, host, sync, link, counts, { prefetchedExternalLinks: Array.isArray(client.externalLinks) ? client.externalLinks : undefined, deadlineMs: Math.max(3000, deadline - Date.now()), signal: opts.signal })) counts.externalAdded++;
+                        // v1.12.2: enqueue only here; one bounded drain
+                        // after the loop (max 3 clients / shared budget).
+                        if (sync.externalSub && host && this.externalSubNeedsWork(link, this.localSubUrl(host, link.username))) {
+                            (counts._externalQueueItems = counts._externalQueueItems || []).push({ email: client.email, username: link.username, host, reason: "reconcile", nextAttemptAt: Number(link.external_sub_retry_at) || 0 });
+                        }
                         const freshClient = (XUI_CACHE.clients || []).find((c) => c.email === client.email) || client;
                         const newEnable = freshClient.enable ? 1 : 0;
                         if (Number(link.client_enable) !== newEnable) {
@@ -5297,6 +5314,19 @@ const XuiService = {
                         await this.noteRetry(env, client.email, "reconcile_error", String((e && e.message) || e));
                         await this.logSync(env, "error", "reconcile_client_error", client.email, "", String((e && e.message) || e));
                     }
+                }
+                if (counts._externalQueueItems && counts._externalQueueItems.length) {
+                    const items = counts._externalQueueItems;
+                    delete counts._externalQueueItems;
+                    await this.enqueueExternalSub(env, items);
+                    const drained = await this.drainExternalQueue(env, { sync, maxClients: 3, budget: opts.externalBudget || this.newSubrequestBudget(9), priorityEmails: items.map((x) => x.email), signal: opts.signal });
+                    counts.externalAdded += drained.added;
+                    counts.externalErrors = drained.failed;
+                    counts.pendingExternal = drained.remaining;
+                    counts.externalBudgetExhausted = !!drained.budgetExhausted;
+                    if (drained.remaining) counts.pending += drained.remaining;
+                } else {
+                    counts.pendingExternal = await this.externalQueueCount(env);
                 }
                 counts.phase = counts.pendingProvision ? "ساخت" : counts.pendingRepair ? "پروکسی" : counts.pendingExternal ? "اکسترنال ساب" : counts.pending ? "آپدیت" : (counts.deletedInactive && !counts.updated ? "پاک‌سازی" : "آپدیت");
                 if (lastRoutineEmail) await this.setSetting(env, "xui_reconcile_cursor", lastRoutineEmail);
@@ -5500,11 +5530,12 @@ const XuiService = {
             });
             await runStep(6, async () => {
                 if (!sync.externalSub) return { status: "skipped", detail: "اکسترنال ساب در تنظیمات همگام‌سازی خاموش است." };
-                const res = await this.ensureExternalSub(env, client, username, host, sync, link, null, { forceRev: Date.now(), status: true, cfg, prefetchedExternalLinks: Array.isArray(client.externalLinks) ? client.externalLinks : undefined, onProgress: (detail) => liveDetail(6, detail), signal: opts.signal });
+                const res = await this.ensureExternalSub(env, client, username, host, sync, link, null, { status: true, cfg, verifyExisting: true, manualVerify: true, onProgress: (detail) => liveDetail(6, detail), signal: opts.signal });
                 const st = res && res.status;
                 if (st === "verified") return { detail: "ساب لوکال به اکسترنال ساب ثنایی اضافه و با خواندن برگشتی تأیید شد." };
                 if (st === "sent_unverified") return { status: "warning", detail: "ارسال شد، تأیید نامعلوم؛ ثنایی دیر پاسخ داد. دفعه بعد اول خوانده و تأیید می‌شود و دوباره الکی ارسال نمی‌شود.", error: res.error || "" };
-                if (st === "added_unverified" || st === "already") return { detail: "ساب لوکال روی اکسترنال ساب ثنایی هست؛ پنل ثنایی آن را در خواندن برگشتی نشان نمی‌دهد." };
+                if (st === "already") return { detail: "ساب لوکال روی اکسترنال ساب ثنایی هست و با خواندن برگشتی (clients/get) تأیید شد؛ ارسال دوباره انجام نشد." };
+                if (st === "added_unverified") return { detail: "ساب لوکال روی اکسترنال ساب ثنایی هست؛ وضعیت قبلی تأییدنشده نهایی می‌ماند و ارسال دوباره انجام نمی‌شود." };
                 if (st === "disabled") return { status: "skipped", detail: "اکسترنال ساب در تنظیمات همگام‌سازی خاموش است." };
                 if (st === "no_host") return { status: "skipped", detail: "دامنه عمومی پنل هنوز مشخص نیست." };
                 throw new Error(st === "legacy" ? "پنل ثنایی اکسترنال ساب را پشتیبانی نمی‌کند؛ ثنایی را به‌روز کنید." + (res && res.error ? " | " + res.error : "") : (res && res.error ? res.error : "افزودن اکسترنال ساب ناموفق بود."));
@@ -5720,11 +5751,12 @@ const XuiService = {
         };
         await renderPhase("پاک‌سازی", true);
         let stopped = false;
+        const externalBudget = this.newSubrequestBudget(9);
         for (let round = 1; round <= 30; round++) {
             if (await cachedShouldStop()) { stopped = true; break; }
             const data = await this.reconcile(env, {
                 force: true, host: job.host, source: "manual", cleanupInactive: true,
-                shouldStop: cachedShouldStop, signal,
+                shouldStop: cachedShouldStop, signal, externalBudget,
                 onProgress: async (counts) => {
                     agg.currentClient = counts.currentClient || agg.currentClient;
                     if (counts.totalWork && !agg.totalWork) agg.totalWork = counts.totalWork;
@@ -5746,6 +5778,9 @@ const XuiService = {
             if (data.stopped || await cachedShouldStop()) { stopped = true; break; }
             const progress = (data.created || 0) + (data.linked || 0) + (data.proxiesAdded || 0) + (data.deleted || 0) + (data.deletedInactive || 0) + (data.externalAdded || 0) + (data.processed || 0);
             if (!agg.pending || !progress) break;
+            // External queue remainder drains via cron/next manual sync;
+            // looping rounds here would burn the subrequest budget.
+            if (data.externalBudgetExhausted && data.pendingExternal) break;
         }
         job.counters = { ...agg };
         const summary = "ساخته " + agg.created + "، پاک‌سازی غیرفعال " + agg.deletedInactive + "، پروکسی +" + agg.proxiesAdded + "، اکسترنال ساب " + agg.externalAdded + "، خطا " + agg.errors + (agg.pending ? "، در صف " + agg.pending : "");
@@ -5780,7 +5815,7 @@ const XuiService = {
                 sync.cleanIpResolved = await this.resolveCleanIp(env, sync, url.hostname);
                 const mirrorRows = (await env.DB.prepare("SELECT managed FROM xui_links").all().catch(() => ({ results: [] }))).results || [];
                 const pendingMatch = String(sync.lastSyncStatus || "").match(/pending=(\d+)/);
-                return json({ success: true, configured: this.isConfigured(cfg), mirror_count: mirrorRows.filter((l) => l.managed).length, pending_count: pendingMatch ? parseInt(pendingMatch[1]) || 0 : 0, panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ips: (sync.cleanIps || []).join("\n"), clean_ip_options: await this.cleanIpOptions(), last_check_at: sync.lastCheckAt, last_new_client: sync.lastNewClient, last_new_at: sync.lastNewAt, last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, sync_log: await this.getSyncLog(env, 20) });
+                return json({ success: true, configured: this.isConfigured(cfg), mirror_count: mirrorRows.filter((l) => l.managed).length, pending_count: Math.max(pendingMatch ? parseInt(pendingMatch[1]) || 0 : 0, await this.externalQueueCount(env)), panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ips: (sync.cleanIps || []).join("\n"), clean_ip_options: await this.cleanIpOptions(), last_check_at: sync.lastCheckAt, last_new_client: sync.lastNewClient, last_new_at: sync.lastNewAt, last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, sync_log: await this.getSyncLog(env, 20) });
             }
             if (url.pathname === "/api/xui/settings" && request.method === "POST") {
                 const body = await request.json().catch(() => ({}));
@@ -14444,6 +14479,7 @@ async function executeRocketCreate() {
 						const prop = (result && result.propagation) || {};
 						setQuickStatus('success', '✓ ذخیره شد · ' + quickModalNow() + (window.quickModalQueue.length ? ' · تغییر بعدی در صف است' : ''));
 						if (prop.status === 'ok') showToast('اعمال شد ✓ و ساب ثنایی آپدیت شد', 'success');
+						else if (prop.status === 'queued') showToast('اعمال شد ✓؛ آپدیت ساب ثنایی در صف است و به‌تدریج انجام می‌شود', 'success');
 						else if (prop.status === 'no_link' || prop.status === 'unconfigured' || prop.status === 'disabled' || !prop.status) showToast('اعمال شد ✓', 'success');
 						else showToast('اعمال شد ✓؛ آپدیت ساب ثنایی ناموفق بود', 'error');
 					}
@@ -16584,8 +16620,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.12.1';
+		const CURRENT_VERSION = '1.12.2';
 		const CHANGELOG = {
+			'1.12.2': 'رفع گیر کردن اکسترنال ساب ثنایی: خواندن فقط از clients/get طبق payload رسمی، صف ماندگار با بودجه subrequest و حداکثر چند کلاینت در هر اجرا، حذف rev اجباری و توقف چرخه تلاش با backoff واقعی',
 			'1.12.1': 'لینک ساب شبیه ثنایی: /sub با بدنه base64 استاندارد و /clash برای YAML، هدرهای درست حجم و انقضا، لود سریع بدون گیر کردن روی کندی ثنایی و حفظ لینک قدیمی /feed',
 			'1.11.1': 'لغو همگام‌سازی تکی و کلی فوری درخواست‌های ثنایی را قطع می‌کند و در چند ثانیه قطعی متوقف می‌شود؛ کار قطع‌شده هم اجباری بسته می‌شود و ادامه از همان مرحله ممکن است',
 			'1.11.0': 'لیست آی‌پی تمیز خودت با اعمال مستقیم روی کلاینت‌های متصل به ثنایی، همگام‌سازی خودکار فقط برای کلاینت جدید ثنایی و بازطراحی صفحه ورود با انیمیشن سبک',
