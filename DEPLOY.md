@@ -291,3 +291,18 @@ local/Sanaei usage split, VIP proxies + clean IP, externalLinks
 add with read-back verification, final summary. Inactive/expired
 clients skip work with a clear reason (managed mirror deactivated,
 no Sanaei mutation). Sanaei read-only rules unchanged.
+
+1.9.1 audit fix package 1 (critical data/function): Sanaei client
+card click fixed (ensureXuiInbounds fetch+cache); user edit opens
+only with the full record (fetch failure shows a Persian retryable
+error and never wipes ips/user_socks5); server backup snapshot
+GET /api/backup (all users + xui_links + non-secret settings +
+SHA-256 checksum, no silent current-page fallback) and atomic
+restore POST /api/backup/restore (one D1 batch of upserts, mirror
+email usernames accepted, managed/baselines/external state
+preserved, exact restored/skipped/failed counts); sync concurrency
+via D1 CAS lock with heartbeat for reconcile and atomic conditional
+delta update on previous last_up/last_down (no double-count across
+isolates); externalLinks unknown current set stops the POST,
+full entries preserved, per-client lock, propagation no longer
+assumes an empty list. Sanaei read-only rules unchanged.

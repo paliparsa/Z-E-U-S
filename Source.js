@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.9.0";
+const BLUE_WORKER_VERSION = "1.9.1";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -2136,6 +2136,88 @@ const Router = {
 		if (!authorized && url.pathname !== "/api/test-proxy" && !url.pathname.startsWith("/api/public-proxies") && url.pathname !== "/api/app-releases") {
 			return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: { "Content-Type": "application/json; charset=utf-8" }, });
 		}
+		if (url.pathname === "/api/backup" && request.method === "GET") {
+			// Server snapshot (v1.9.1): ALL users + xui_links + non-secret
+			// settings in one read, with checksum. No client-side fallback
+			// to the current page: failure is reported, never partial.
+			try {
+				const secretKeys = new Set(["panel_password", "cf_token", "xui_api_token", "xui_password", "tg_proxy_secret", "socks5", "xui_reconcile_lock"]);
+				const users = (await env.DB.prepare("SELECT * FROM users ORDER BY id ASC").all()).results || [];
+				const xuiLinks = (await env.DB.prepare("SELECT * FROM xui_links ORDER BY id ASC").all()).results || [];
+				const settingRows = (await env.DB.prepare("SELECT key, value FROM settings").all()).results || [];
+				const settings = {};
+				for (const r of settingRows) { if (!secretKeys.has(r.key) && !String(r.key).startsWith("xui_ext_lock_")) settings[r.key] = r.value; }
+				const payload = { users, xui_links: xuiLinks, settings };
+				const checksum = await DbService.sha256(JSON.stringify(payload));
+				return new Response(JSON.stringify({ success: true, format: "blue-worker-backup", version: BLUE_WORKER_VERSION, exported_at: new Date().toISOString(), counts: { users: users.length, xui_links: xuiLinks.length, settings: Object.keys(settings).length }, checksum, ...payload }), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+			} catch (e) {
+				return new Response(JSON.stringify({ success: false, error: "تهیه نسخه پشتیبان ناموفق بود: " + String((e && e.message) || e) }), { status: 500, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+			}
+		}
+		if (url.pathname === "/api/backup/restore" && request.method === "POST") {
+			// Atomic restore (v1.9.1): validate everything first, then one
+			// D1 batch (transactional) of upserts. Mirror email usernames
+			// are accepted; managed/baseline/external state preserved.
+			// Report exact restored/skipped/failed counts, never false success.
+			try {
+				const body = await readJsonBody(request);
+				const backup = Array.isArray(body) ? { users: body } : (body.backup && typeof body.backup === "object" ? body.backup : body);
+				const overwrite = body.overwrite !== false;
+				const restoreSettings = body.restore_settings !== false;
+				const inUsers = Array.isArray(backup.users) ? backup.users : [];
+				const inLinks = Array.isArray(backup.xui_links) ? backup.xui_links : inUsers.flatMap((u) => (u && Array.isArray(u.xui_links) ? u.xui_links.map((l) => ({ username: u.username, ...l })) : []));
+				const inSettings = (backup.settings && typeof backup.settings === "object" && !Array.isArray(backup.settings)) ? backup.settings : {};
+				if (backup.checksum) {
+					const payload = { users: inUsers, xui_links: Array.isArray(backup.xui_links) ? backup.xui_links : [], settings: inSettings };
+					const actual = await DbService.sha256(JSON.stringify(payload));
+					if (actual !== backup.checksum) return new Response(JSON.stringify({ success: false, error: "چک‌سام فایل پشتیبان معتبر نیست؛ بازیابی انجام نشد" }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } });
+				}
+				const USER_COLS = ["username","uuid","limit_gb","expiry_days","ips","connection_type","tls","port","used_gb","is_active","last_active","created_at","advanced_frag","cipher_suites","tls_mask","ech","fingerprint","max_connections","limit_req","used_req","ip_limit","active_ips","block_porn","block_ads","frag_len","frag_int","lifetime_used_gb","user_proxy_ip","user_proxy_iata","user_socks5","auto_reset_vol_days","auto_reset_req_days","last_reset_vol_time","last_reset_req_time","auto_rotate_ip","rotate_time","ip_operator","ip_count","last_rotate_time","auto_rotate_user_proxy","start_on_first_connect","first_connection_time","trojan_hash","enable_direct","xui_quota_disabled","local_used_gb","xui_used_gb"];
+				const LINK_COLS = ["username","client_email","sub_id","inbound_ids","last_up","last_down","last_sync_at","local_baseline_gb","client_total_bytes","client_used_bytes","managed","client_enable","external_sub_url","proxy_topup_at","proxy_countries_sig","external_sub_state","external_sub_retry_at"];
+				const secretKeys = new Set(["panel_password", "cf_token", "xui_api_token", "xui_password", "tg_proxy_secret", "socks5", "xui_reconcile_lock"]);
+				const existingUsers = new Set(((await env.DB.prepare("SELECT username FROM users").all()).results || []).map((r) => String(r.username).toLowerCase()));
+				const existingLinks = new Set(((await env.DB.prepare("SELECT client_email FROM xui_links").all()).results || []).map((r) => String(r.client_email).toLowerCase()));
+				const report = { users_total: inUsers.length, users_restored: 0, users_skipped: 0, users_failed: 0, links_total: inLinks.length, links_restored: 0, links_skipped: 0, links_failed: 0, settings_restored: 0, settings_skipped: 0, errors: [] };
+				const stmts = [];
+				const seenUsers = new Set();
+				for (const u of inUsers) {
+					const name = u && typeof u.username === "string" ? u.username.trim() : "";
+					if (!name || name.length > 128 || /[\u0000-\u001f\u007f]/.test(name)) { report.users_failed++; report.errors.push("نام کاربری نامعتبر: " + String(name || "?").slice(0, 40)); continue; }
+					if (seenUsers.has(name.toLowerCase())) { report.users_skipped++; continue; }
+					seenUsers.add(name.toLowerCase());
+					if (!overwrite && existingUsers.has(name.toLowerCase())) { report.users_skipped++; continue; }
+					const vals = USER_COLS.map((c) => { const v = c === "username" ? name : u[c]; return v === undefined ? null : v; });
+					const updates = USER_COLS.filter((c) => c !== "username").map((c) => c + " = excluded." + c).join(", ");
+					stmts.push(env.DB.prepare("INSERT INTO users (" + USER_COLS.join(", ") + ") VALUES (" + USER_COLS.map(() => "?").join(", ") + ") ON CONFLICT(username) DO UPDATE SET " + updates).bind(...vals));
+					report.users_restored++;
+				}
+				const seenLinks = new Set();
+				for (const l of inLinks) {
+					const email = l && typeof l.client_email === "string" ? l.client_email.trim() : "";
+					const uname = l && typeof l.username === "string" ? l.username.trim() : "";
+					if (!email || !uname || email.length > 128 || uname.length > 128 || /[\u0000-\u001f\u007f]/.test(email) || /[\u0000-\u001f\u007f]/.test(uname)) { report.links_failed++; report.errors.push("لینک ثنایی نامعتبر: " + String(email || "?").slice(0, 40)); continue; }
+					if (seenLinks.has(email.toLowerCase())) { report.links_skipped++; continue; }
+					seenLinks.add(email.toLowerCase());
+					if (!overwrite && existingLinks.has(email.toLowerCase())) { report.links_skipped++; continue; }
+					const vals = LINK_COLS.map((c) => { const v = c === "username" ? uname : c === "client_email" ? email : l[c]; return v === undefined ? null : v; });
+					const updates = LINK_COLS.filter((c) => c !== "client_email").map((c) => c + " = excluded." + c).join(", ");
+					stmts.push(env.DB.prepare("INSERT INTO xui_links (" + LINK_COLS.join(", ") + ") VALUES (" + LINK_COLS.map(() => "?").join(", ") + ") ON CONFLICT(client_email) DO UPDATE SET " + updates).bind(...vals));
+					report.links_restored++;
+				}
+				if (restoreSettings) {
+					for (const [k, v] of Object.entries(inSettings)) {
+						if (secretKeys.has(k) || String(k).startsWith("xui_ext_lock_") || !/^[a-z0-9_]+$/i.test(k)) { report.settings_skipped++; continue; }
+						stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(k, String(v)));
+						report.settings_restored++;
+					}
+				} else report.settings_skipped = Object.keys(inSettings).length;
+				if (stmts.length) await env.DB.batch(stmts);
+				const success = report.users_failed === 0 && report.links_failed === 0;
+				return new Response(JSON.stringify({ success, ...report }), { status: success ? 200 : 207, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+			} catch (e) {
+				return new Response(JSON.stringify({ success: false, error: "بازیابی ناموفق بود و هیچ تغییری اعمال نشد: " + String((e && e.message) || e) }), { status: 500, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+			}
+		}
 		if (url.pathname === "/api/app-releases" && request.method === "GET") {
 			const releases = await getLatestAppReleases(ctx);
 			return new Response(JSON.stringify(releases), {
@@ -3684,7 +3766,7 @@ const XuiService = {
         if (!user || !user.username) return user;
         if (XUI_CACHE.syncing.has(user.username)) return user;
         try {
-            const links = await this.getLinks(env, user.username);
+            const links = (Array.isArray(prefetchedLinks) && prefetchedLinks.length) ? prefetchedLinks : await this.getLinks(env, user.username);
             if (!links.length) return user;
             if (!force && Date.now() - (XUI_CACHE.syncAt.get(user.username) || 0) < 30000) return user;
             const cfg = await this.getConfig(env);
@@ -3695,41 +3777,37 @@ const XuiService = {
             const baseUsedGb = Number((fresh0 || user).used_gb) || 0;
             const clients = prefetchedClients || await this.listClients(env, force, 5000);
             const matched = [];
-            let deltaBytes = 0;
             for (const link of links) {
                 const client = clients.find((c) => c.email === link.client_email) || (link.sub_id ? clients.find((c) => c.subId && c.subId === link.sub_id) : null);
                 if (!client) continue;
                 // Local volume was reset/edited down: rebase ONLY the local
                 // accounting baseline. Sanaei counters are never touched.
-                if (link.local_baseline_gb !== null && link.local_baseline_gb !== undefined && baseUsedGb < Number(link.local_baseline_gb) - 1e-9) {
-                    link.local_baseline_gb = baseUsedGb;
-                }
+                let baseline = (link.local_baseline_gb === null || link.local_baseline_gb === undefined) ? baseUsedGb : Number(link.local_baseline_gb);
+                if (baseline > baseUsedGb + 1e-9) baseline = baseUsedGb;
                 const dUp = client.up >= xuiNum(link.last_up) ? client.up - xuiNum(link.last_up) : client.up;
                 const dDown = client.down >= xuiNum(link.last_down) ? client.down - xuiNum(link.last_down) : client.down;
-                deltaBytes += dUp + dDown;
-                matched.push({ link, client, effective: 0 });
+                matched.push({ link, client, dBytes: dUp + dDown, baseline, effective: 0, won: false });
             }
-            const deltaGb = deltaBytes / 1073741824;
-            const newUsedGb = baseUsedGb + deltaGb;
-            const stmts = [];
+            // Atomic conditional delta: each link row is claimed with an
+            // UPDATE conditioned on the previous last_up/last_down. Only
+            // the isolate whose UPDATE changes the row may add that delta
+            // to the user, so concurrent syncs never double-count.
+            const totalMatchedDeltaBytes = matched.reduce((a, m) => a + m.dBytes, 0);
+            let wonDeltaBytes = 0;
             for (const m of matched) {
                 const { link, client } = m;
-                // Existing links (pre-upgrade): baseline starts now, no retroactive penalty.
-                let baseline = (link.local_baseline_gb === null || link.local_baseline_gb === undefined) ? baseUsedGb : Number(link.local_baseline_gb);
-                baseline += deltaGb; // xui-sourced usage is not local consumption
-                // Local consumption is counted internally only (effective
-                // usage + relay check). It is NEVER written back to Sanaei
-                // counters, and the baseline is not advanced by it, so it
-                // keeps counting exactly once via localDeltaBytes().
-                link.local_baseline_gb = baseline;
-                m.effective = this.effectiveClientUsage(client, link, newUsedGb);
-                stmts.push(env.DB.prepare("UPDATE xui_links SET last_up = ?, last_down = ?, sub_id = ?, inbound_ids = ?, local_baseline_gb = ?, client_total_bytes = ?, client_used_bytes = ?, last_sync_at = CURRENT_TIMESTAMP WHERE id = ?")
-                    .bind(client.up, client.down, client.subId || link.sub_id || "", JSON.stringify(client.inboundIds || []), baseline, xuiNum(client.total), xuiNum(client.up) + xuiNum(client.down), link.id));
+                const newBaseline = m.baseline + totalMatchedDeltaBytes / 1073741824; // xui-sourced usage is not local consumption
+                const res = await env.DB.prepare("UPDATE xui_links SET last_up = ?, last_down = ?, sub_id = ?, inbound_ids = ?, local_baseline_gb = ?, client_total_bytes = ?, client_used_bytes = ?, last_sync_at = CURRENT_TIMESTAMP WHERE id = ? AND last_up = ? AND last_down = ?")
+                    .bind(client.up, client.down, client.subId || link.sub_id || "", JSON.stringify(client.inboundIds || []), newBaseline, xuiNum(client.total), xuiNum(client.up) + xuiNum(client.down), link.id, xuiNum(link.last_up), xuiNum(link.last_down)).run();
+                m.won = !!(res && res.meta && Number(res.meta.changes) > 0);
+                if (m.won) { wonDeltaBytes += m.dBytes; link.local_baseline_gb = newBaseline; link.last_up = client.up; link.last_down = client.down; }
             }
-            if (deltaBytes > 0) {
-                stmts.push(env.DB.prepare("UPDATE users SET used_gb = used_gb + ?, lifetime_used_gb = lifetime_used_gb + ?, xui_used_gb = COALESCE(xui_used_gb, 0) + ? WHERE username = ?").bind(deltaGb, deltaGb, deltaGb, user.username));
+            const deltaGb = wonDeltaBytes / 1073741824;
+            const newUsedGb = baseUsedGb + deltaGb;
+            for (const m of matched) m.effective = this.effectiveClientUsage(m.client, m.link, newUsedGb);
+            if (wonDeltaBytes > 0) {
+                await env.DB.prepare("UPDATE users SET used_gb = used_gb + ?, lifetime_used_gb = lifetime_used_gb + ?, xui_used_gb = COALESCE(xui_used_gb, 0) + ? WHERE username = ?").bind(deltaGb, deltaGb, deltaGb, user.username).run();
             }
-            if (stmts.length) await env.DB.batch(stmts);
             const fresh = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(user.username).first();
             const current = fresh || user;
             // Shared quota exhausted (local limit OR any linked client total):
@@ -4009,6 +4087,41 @@ const XuiService = {
     async setSetting(env, key, value) {
         try { await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(key, String(value)).run(); } catch (_) {}
     },
+    // Cross-isolate CAS lock in D1 settings: value = "<ts>:<rand>".
+    // Acquire is one conditional UPDATE (compare-and-swap on the stale
+    // timestamp), so two isolates can never both win. Heartbeat keeps
+    // a long holder from looking stale; release only clears own token.
+    async acquireDbLock(env, key, ttlMs = 45000, waitMs = 0) {
+        const rand = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+        const deadline = Date.now() + Math.max(0, waitMs);
+        for (;;) {
+            const token = Date.now() + ":" + rand;
+            try {
+                await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, '')").bind(key).run();
+                const res = await env.DB.prepare("UPDATE settings SET value = ? WHERE key = ? AND (value IS NULL OR value = '' OR CAST(substr(value, 1, instr(value, ':') - 1) AS INTEGER) < ?)")
+                    .bind(token, key, Date.now() - ttlMs).run();
+                if (res && res.meta && Number(res.meta.changes) > 0) {
+                    const lock = { key, token, rand, timer: null };
+                    lock.timer = setInterval(() => { this.heartbeatDbLock(env, lock).catch(() => {}); }, Math.max(5000, Math.floor(ttlMs / 3)));
+                    if (lock.timer && typeof lock.timer.unref === "function") lock.timer.unref();
+                    return lock;
+                }
+            } catch (_) { return null; }
+            if (Date.now() >= deadline) return null;
+            await new Promise((r) => setTimeout(r, 250));
+        }
+    },
+    async heartbeatDbLock(env, lock) {
+        if (!lock) return;
+        const next = Date.now() + ":" + lock.rand;
+        const res = await env.DB.prepare("UPDATE settings SET value = ? WHERE key = ? AND value = ?").bind(next, lock.key, lock.token).run();
+        if (res && res.meta && Number(res.meta.changes) > 0) lock.token = next;
+    },
+    async releaseDbLock(env, lock) {
+        if (!lock) return;
+        if (lock.timer) { clearInterval(lock.timer); lock.timer = null; }
+        try { await env.DB.prepare("UPDATE settings SET value = '' WHERE key = ? AND value = ?").bind(lock.key, lock.token).run(); } catch (_) {}
+    },
     async logSync(env, level, event, clientEmail, username, message) {
         try {
             const msg = String(message || "").slice(0, 300);
@@ -4247,6 +4360,20 @@ const XuiService = {
         return "https://" + host + "/feed/" + encodeURIComponent(username);
     },
     async ensureExternalSub(env, client, username, host, sync, link = null, counts = null, opts = null) {
+        // Per-client lock: concurrent reconcile/propagation for the same
+        // Sanaei client must not interleave read-modify-write of the
+        // full-replacement externalLinks set.
+        const lockKey = "xui_ext_lock_" + String(client && client.email || "").slice(0, 120);
+        const lock = await this.acquireDbLock(env, lockKey, 60000, 30000);
+        if (!lock) {
+            const detail = "externalLinks: قفل هم‌زمانی کلاینت آزاد نشد؛ POST انجام نشد";
+            await this.logSync(env, "warn", "external_sub_failed", client && client.email, username, detail);
+            return (opts && opts.status) ? { ok: false, status: "locked", error: detail } : false;
+        }
+        try { return await this._ensureExternalSubLocked(env, client, username, host, sync, link, counts, opts); }
+        finally { await this.releaseDbLock(env, lock); }
+    },
+    async _ensureExternalSubLocked(env, client, username, host, sync, link = null, counts = null, opts = null) {
         const wantStatus = !!(opts && opts.status);
         const done = (ok, extra) => wantStatus ? Object.assign({ ok: !!ok, url: value }, extra || {}) : ok;
         if (!sync.externalSub) return done(false, { status: 'disabled' });
@@ -4281,9 +4408,14 @@ const XuiService = {
         } catch (e) {
             return failWithRetry(String((e && e.message) || e) + " | aborted before " + extEndpoint + " to preserve existing externalLinks");
         }
-        if (existing === null) existing = Array.isArray(client.externalLinks) ? client.externalLinks : [];
+        if (existing === null) {
+            // Field not exposed anywhere: the current set is UNKNOWN.
+            // Posting a replacement set could wipe the customer's other
+            // external links, so stop before any POST.
+            return failWithRetry("externalLinks فعلی کلاینت نامعلوم است (پنل ثنایی آن را برنمی‌گرداند)؛ برای جلوگیری از پاک‌شدن لینک‌های دیگر POST انجام نشد | aborted before " + extEndpoint);
+        }
         const norm = (e) => {
-            const o = { kind: String(e.kind || "link"), value: String(e.value || ""), remark: String(e.remark || ""), enable: e.enable !== false, expiryTime: Number(e.expiryTime) || 0 };
+            const o = { ...e, kind: String(e.kind || "link"), value: String(e.value || ""), remark: String(e.remark || ""), enable: e.enable !== false, expiryTime: Number(e.expiryTime) || 0 };
             if (e.namePrefix) o.namePrefix = String(e.namePrefix);
             return o;
         };
@@ -4358,7 +4490,7 @@ const XuiService = {
                 const rev = Date.now();
                 const results = [];
                 for (const link of links) {
-                    const client = { email: link.client_email, externalLinks: [] };
+                    const client = { email: link.client_email };
                     const res = await this.ensureExternalSub(env, client, username, useHost, sync, link, null, { forceRev: rev, status: true });
                     results.push(Object.assign({ email: link.client_email }, res || {}));
                 }
@@ -4467,18 +4599,13 @@ const XuiService = {
         if (!opts.force && Date.now() - XUI_CACHE.reconcileAt < 60000) return { ...counts, throttled: true };
         XUI_CACHE.reconcileAt = Date.now();
         const deadline = Date.now() + 20000;
-        const lockToken = Date.now() + ":" + Math.random().toString(36).slice(2);
-        let lockHeld = false;
+        let reconcileLock = null;
         let lastRoutineEmail = "";
         try {
-                // Cross-isolate lock in settings (stale after 2 minutes).
-                try {
-                    const lockRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'xui_reconcile_lock'").first();
-                    const lockTs = lockRow ? parseInt(String(lockRow.value || "").split(":")[0]) || 0 : 0;
-                    if (lockTs && Date.now() - lockTs < 45000) return { ...counts, locked: true, pending: 1, pendingProvision: 1 };
-                    await this.setSetting(env, "xui_reconcile_lock", lockToken);
-                    lockHeld = true;
-                } catch (_) {}
+                // Cross-isolate CAS lock with heartbeat (v1.9.1): exactly
+                // one isolate wins; a slow holder stays fresh via heartbeat.
+                reconcileLock = await this.acquireDbLock(env, "xui_reconcile_lock", 45000, 0);
+                if (!reconcileLock) return { ...counts, locked: true, pending: 1, pendingProvision: 1 };
                 const cfg = await this.getConfig(env);
                 if (!this.isConfigured(cfg)) return { ...counts, configured: false };
                 const sync = await this.getSyncSettings(env);
@@ -4713,12 +4840,7 @@ const XuiService = {
                 if (opts.throwOnError) throw e;
                 return { ...counts, configured: true, error: String((e && e.message) || e) };
             } finally {
-                if (lockHeld) {
-                    try {
-                        const cur = await env.DB.prepare("SELECT value FROM settings WHERE key = 'xui_reconcile_lock'").first();
-                        if (cur && cur.value === lockToken) await this.setSetting(env, "xui_reconcile_lock", "");
-                    } catch (_) {}
-                }
+                await this.releaseDbLock(env, reconcileLock);
             }
     },
 
@@ -14492,17 +14614,18 @@ function downloadBlueWorkerSource() {
 		}
 async function editUser(encodedUsername) {
 	const username = decodeURIComponent(encodedUsername);
-	let user = (window.allUsers || []).find(u => u.username === username);
+	let user = null;
 	try {
 		const _res = await fetch('/api/users/' + encodeURIComponent(username));
-		const _data = await _res.json();
-		if (_data && _data.user) {
-			user = _data.user;
-			const _idx = (window.allUsers || []).findIndex(u => u.username === username);
-			if (_idx >= 0) window.allUsers[_idx] = { ...window.allUsers[_idx], ...user };
-		}
-	} catch (e) {}
-	if (!user) { alert('کاربر یافت نشد!'); return; }
+		const _data = await _res.json().catch(() => null);
+		if (!_res.ok || !_data || !_data.user || !Object.prototype.hasOwnProperty.call(_data.user, 'ips') || !Object.prototype.hasOwnProperty.call(_data.user, 'user_socks5')) throw new Error('full-record');
+		user = _data.user;
+		const _idx = (window.allUsers || []).findIndex(u => u.username === username);
+		if (_idx >= 0) window.allUsers[_idx] = { ...window.allUsers[_idx], ...user };
+	} catch (e) {
+		alert('❌ دریافت اطلاعات کامل کاربر ناموفق بود؛ برای جلوگیری از پاک‌شدن پروکسی و آی‌پی‌ها ویرایش باز نشد. دوباره تلاش کنید.');
+		return;
+	}
 	resetUserModalAsyncState();
 	isEditMode = true;
 	editingUsername = username;
@@ -15147,7 +15270,7 @@ window.fillPatternihaValues = function() {
 			if (btn) btn.disabled = true;
 			if (status) { status.classList.remove('hidden'); status.innerText = 'در حال دریافت کلاینت‌های ثنایی...'; }
 			try {
-				fetch('/api/xui/inbounds').then(function(r) { return r.json(); }).then(function(ib) { if (ib && ib.success) window.xuiInbounds = ib.inbounds || []; }).catch(function() {});
+				ensureXuiInbounds();
 				const results = [await fetch('/api/xui/clients' + (force ? '?force=1' : ''))];
 				const data = await results[0].json();
 				if (!results[0].ok || !data.success) {
@@ -15239,6 +15362,20 @@ window.fillPatternihaValues = function() {
 			if (!selEl) return;
 			const users = window.allUsers || [];
 			selEl.innerHTML = users.map(function(u) { return '<option value="' + xuiEsc(u.username) + '"' + (u.username === selected ? ' selected' : '') + '>' + xuiEsc(u.username) + '</option>'; }).join('');
+		}
+		async function ensureXuiInbounds(force) {
+			if (!force && Array.isArray(window.xuiInbounds) && window.xuiInbounds.length) return window.xuiInbounds;
+			if (window._xuiInboundsPromise) return window._xuiInboundsPromise;
+			window._xuiInboundsPromise = (async function() {
+				try {
+					const res = await fetch('/api/xui/inbounds');
+					const data = await res.json().catch(function() { return null; });
+					if (res.ok && data && data.success && Array.isArray(data.inbounds)) window.xuiInbounds = data.inbounds;
+				} catch (e) {}
+				if (!Array.isArray(window.xuiInbounds)) window.xuiInbounds = [];
+				return window.xuiInbounds;
+			})();
+			try { return await window._xuiInboundsPromise; } finally { window._xuiInboundsPromise = null; }
 		}
 		async function openXuiClientEdit(idx) {
 			const base = (window.xuiTabClients || [])[idx];
@@ -15510,63 +15647,25 @@ async function testUserSocksProxy() {
 	}
 }
 		async function exportUsersBackup() {
+			// Server snapshot only (v1.9.1): all users + links + settings
+			// with checksum. On failure show the error; never fall back
+			// to exporting just the current page.
 			try {
-				let _backupUsers = window.allUsers || [];
-				try { const _r = await fetch('/api/users?full=1'); const _d = await _r.json(); if (_d && Array.isArray(_d.users) && _d.users.length) _backupUsers = _d.users; } catch (e) {}
-				if (!_backupUsers.length) { alert('⚠️ کاربری برای پشتیبان‌گیری وجود ندارد!'); return; }
-				const backupData = _backupUsers.map(u => {
-					let newU = { ...u };
-					if (newU.user_socks5) {
-						try {
-							if (newU.user_socks5.trim().startsWith("[")) {
-								let arr = JSON.parse(newU.user_socks5);
-								arr = arr.map(item => {
-									let proxyStr = typeof item === 'object' && item !== null ? item.proxy : item;
-									let countryCode = typeof item === 'object' && item !== null ? item.country : null;
-									if (proxyStr && (proxyStr.includes('@') || proxyStr.includes('pass=') || proxyStr.includes('t.me/'))) {
-										if (!countryCode) {
-											try {
-												const cache = JSON.parse(localStorage.getItem('proxy_flag_cache_v2') || '{}');
-												countryCode = cache[proxyStr] || 'UN';
-											} catch(e) { countryCode = 'UN'; }
-										}
-										return { proxy: "VIP_PROXY", country: countryCode };
-									}
-									return item;
-								});
-								newU.user_socks5 = JSON.stringify(arr);
-							} else {
-								let proxyStr = newU.user_socks5;
-								if (proxyStr && (proxyStr.includes('@') || proxyStr.includes('pass=') || proxyStr.includes('t.me/'))) {
-									let countryCode = 'UN';
-									try {
-										const cache = JSON.parse(localStorage.getItem('proxy_flag_cache_v2') || '{}');
-										countryCode = cache[proxyStr] || 'UN';
-									} catch(e) {}
-									newU.user_socks5 = JSON.stringify([{ proxy: "VIP_PROXY", country: countryCode }]);
-								}
-							}
-						} catch(e) {}
-					}
-					return newU;
-				});
-				const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(backupData, null, 2));
+				const res = await fetch('/api/backup');
+				const data = await res.json().catch(() => null);
+				if (!res.ok || !data || !data.success) { alert('❌ تهیه نسخه پشتیبان ناموفق بود: ' + ((data && data.error) || ('HTTP ' + res.status))); return; }
+				const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
 				const downloadAnchor = document.createElement('a');
-				const host = window.location.hostname;
 				const now = new Date();
-				const dateTimeStr = now.getFullYear() + '-' + 
-					String(now.getMonth() + 1).padStart(2, '0') + '-' + 
-					String(now.getDate()).padStart(2, '0') + '_' + 
-					String(now.getHours()).padStart(2, '0') + '-' + 
-					String(now.getMinutes()).padStart(2, '0') + '-' + 
-					String(now.getSeconds()).padStart(2, '0');
-				downloadAnchor.setAttribute("href", dataStr);
-				downloadAnchor.setAttribute("download", "blue_worker_users_backup_" + host + "_" + dateTimeStr + ".json");
+				const dateTimeStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0') + '_' + String(now.getHours()).padStart(2, '0') + '-' + String(now.getMinutes()).padStart(2, '0') + '-' + String(now.getSeconds()).padStart(2, '0');
+				downloadAnchor.setAttribute('href', URL.createObjectURL(blob));
+				downloadAnchor.setAttribute('download', 'blue_worker_backup_' + window.location.hostname + '_' + dateTimeStr + '.json');
 				document.body.appendChild(downloadAnchor);
 				downloadAnchor.click();
-				downloadAnchor.remove();
+				setTimeout(() => { URL.revokeObjectURL(downloadAnchor.href); downloadAnchor.remove(); }, 1000);
+				showToast('نسخه پشتیبان کامل ساخته شد: ' + data.counts.users + ' کاربر، ' + data.counts.xui_links + ' لینک ثنایی', 'success');
 			} catch (err) {
-				alert('❌ خطا در تهیه نسخه پشتیبان.');
+				alert('❌ خطا در تهیه نسخه پشتیبان؛ فایلی ساخته نشد.');
 			}
 		}
 		function triggerImportBackup() { document.getElementById('backup-file-input').click(); }
@@ -15576,150 +15675,50 @@ async function testUserSocksProxy() {
 			const reader = new FileReader();
 			reader.onload = async function(e) {
 				const importBtn = document.querySelector('button[onclick="triggerImportBackup()"]');
-				const exportBtn = document.querySelector('button[onclick="exportUsersBackup()"]');
-				const closeBtn = document.querySelector('#settings-modal button[onclick="toggleSettingsModal(false)"]');
 				try {
 					const parsedData = JSON.parse(e.target.result);
-					let backupUsers = [];
-					let backupSettings = null;
-					if (Array.isArray(parsedData)) {
-						backupUsers = parsedData;
-					} else if (parsedData && parsedData.users && Array.isArray(parsedData.users)) {
-						backupUsers = parsedData.users;
-						backupSettings = parsedData.settings;
-					} else { alert('❌ فایل پشتیبان نامعتبر است!'); return; }
-					const validBackupUsers = backupUsers.filter(u => u && typeof u === 'object' && u.username);
-					if (validBackupUsers.length === 0 && !backupSettings) { alert('❌ هیچ داده معتبری در فایل یافت نشد!'); return; }
-					if (backupSettings && Object.keys(backupSettings).length > 0) {
-						const restoreSettings = await customConfirm('⚙️ فایل بک‌آپ شامل تنظیمات پـنـل نیز می‌باشد. آیا می‌خواهید تنظیمات هم بازگردانی شوند؟');
-						if (restoreSettings) {
-							try {
-								await fetch('/api/settings/bulk', {
-									method: 'POST',
-									headers: { 'Content-Type': 'application/json' },
-									body: JSON.stringify({ settings: backupSettings })
-								});
-							} catch (err) {}
-						}
-					}
-					const existingUsernames = new Set((window.allUsers || []).map(u => u.username));
-					const duplicates = validBackupUsers.filter(u => existingUsernames.has(u.username));
-					let overwrite = false;
-					if (duplicates.length > 0) {
-						overwrite = await customConfirm('⚠️ تعداد ' + duplicates.length + ' کاربر تکراری شناسایی شد. آیا می‌خواهید اطلاعات آن‌ها بازنویسی شود؟');
-					}
-					if (importBtn) importBtn.disabled = true;
-					if (exportBtn) exportBtn.disabled = true;
-					if (closeBtn) closeBtn.disabled = true;
-					let successCount = 0;
-					let currentStep = 0;
+					const backup = Array.isArray(parsedData) ? { users: parsedData } : parsedData;
+					if (!backup || !Array.isArray(backup.users)) { alert('❌ فایل پشتیبان نامعتبر است!'); return; }
+					// Legacy VIP_PROXY placeholders: refill from current VIP lists.
 					if (!cachedVipList || cachedVipList.length === 0) { await initVipCache(); }
-					for (const u of validBackupUsers) {
-						currentStep++;
-						if (importBtn) { importBtn.innerText = '⏳ بازیابی (' + currentStep + '/' + validBackupUsers.length + ')'; }
-						if (u.user_socks5) {
-							try {
-								if (u.user_socks5.trim().startsWith("[")) {
-									let arr = JSON.parse(u.user_socks5);
-									let changed = false;
-									arr = arr.map(item => {
-										let proxyStr = typeof item === 'object' && item !== null ? item.proxy : item;
-										let countryCode = typeof item === 'object' && item !== null ? item.country : 'UN';
-										if (proxyStr === "VIP_PROXY") {
-											changed = true;
-											let candidateProxies = [];
-											if (countryCode !== 'UN' && cachedVipProxies[countryCode] && cachedVipProxies[countryCode].length > 0) {
-												candidateProxies = cachedVipProxies[countryCode];
-											}
-											if (candidateProxies.length === 0) {
-												let fallbackCountries = cachedVipList && cachedVipList.length > 0 ? cachedVipList : ["DE", "US", "GB", "NL", "FR", "TR"];
-												const randomCountry = fallbackCountries[Math.floor(Math.random() * fallbackCountries.length)];
-												if (cachedVipProxies[randomCountry] && cachedVipProxies[randomCountry].length > 0) {
-													candidateProxies = cachedVipProxies[randomCountry];
-													countryCode = randomCountry;
-												}
-											}
-											let newProxy = "";
-											if (candidateProxies.length > 0) { newProxy = candidateProxies[Math.floor(Math.random() * candidateProxies.length)]; }
-											return { proxy: newProxy, country: countryCode };
-										}
-										return item;
-									});
-									if (changed) u.user_socks5 = JSON.stringify(arr);
+					for (const u of backup.users) {
+						if (!u || !u.user_socks5 || typeof u.user_socks5 !== 'string' || !u.user_socks5.trim().startsWith('[')) continue;
+						try {
+							let arr = JSON.parse(u.user_socks5); let changed = false;
+							arr = arr.map(item => {
+								let proxyStr = typeof item === 'object' && item !== null ? item.proxy : item;
+								let countryCode = typeof item === 'object' && item !== null ? item.country : 'UN';
+								if (proxyStr !== 'VIP_PROXY') return item;
+								changed = true;
+								let candidates = (countryCode !== 'UN' && cachedVipProxies[countryCode]) || [];
+								if (!candidates.length && cachedVipList && cachedVipList.length) {
+									countryCode = cachedVipList[Math.floor(Math.random() * cachedVipList.length)];
+									candidates = cachedVipProxies[countryCode] || [];
 								}
-							} catch(e) {}
-						}
-						const userDataPayload = {
-							username: u.username,
-							uuid: u.uuid,
-							limit_gb: u.limit_gb,
-							expiry_days: u.expiry_days,
-							limit_req: u.limit_req,
-							ips: u.ips,
-							tls: u.tls,
-							port: u.port,
-							fingerprint: (!u.fingerprint || u.fingerprint === 'unsafe') ? 'chrome' : u.fingerprint,
-							ip_limit: u.ip_limit !== undefined ? u.ip_limit : u.max_connections,
-							used_gb: u.used_gb,
-							local_used_gb: u.local_used_gb,
-							xui_used_gb: u.xui_used_gb,
-							used_req: u.used_req,
-							created_at: u.created_at,
-							is_active: u.is_active,
-							block_porn: u.block_porn,
-							block_ads: u.block_ads,
-							frag_len: u.frag_len,
-							frag_int: u.frag_int,
-							advanced_frag: u.advanced_frag,
-							cipher_suites: u.cipher_suites,
-							tls_mask: u.tls_mask,
-							ech: u.ech,
-							user_proxy_iata: u.user_proxy_iata,
-							user_socks5: u.user_socks5,
-							user_proxy_ip: u.user_proxy_ip,
-							auto_reset_vol_days: u.auto_reset_vol_days,
-							auto_reset_req_days: u.auto_reset_req_days,
-							auto_rotate_ip: u.auto_rotate_ip,
-							rotate_time: u.rotate_time,
-							ip_operator: u.ip_operator,
-							ip_count: u.ip_count,
-							auto_rotate_user_proxy: u.auto_rotate_user_proxy,
-							start_on_first_connect: u.start_on_first_connect,
-							enable_direct: u.enable_direct !== undefined ? u.enable_direct : 1,
-							connection_type: u.connection_type
-						};
-						const exists = existingUsernames.has(u.username);
-						if (exists) {
-							if (overwrite) {
-								try {
-									await fetch('/api/users/' + encodeURIComponent(u.username), { method: 'DELETE' });
-									const res = await fetch('/api/users', {
-										method: 'POST',
-										headers: { 'Content-Type': 'application/json' },
-										body: JSON.stringify(userDataPayload)
-									});
-									if (res.ok) { successCount++; await restoreXuiLinks(u); }
-								} catch(err) {}
-							}
-						} else {
-							try {
-								const res = await fetch('/api/users', {
-									method: 'POST',
-									headers: { 'Content-Type': 'application/json' },
-									body: JSON.stringify(userDataPayload)
-								});
-								if (res.ok) { successCount++; await restoreXuiLinks(u); }
-							} catch(err) {}
-						}
+								return { proxy: candidates.length ? candidates[Math.floor(Math.random() * candidates.length)] : '', country: countryCode };
+							});
+							if (changed) u.user_socks5 = JSON.stringify(arr);
+						} catch (err) {}
 					}
-					alert('✅ عملیات بازیابی با موفقیت انجام شد. صفحه رفرش می‌شود...');
-					setTimeout(() => { window.location.reload(); }, 1500);
-				} catch(err) {
+					let restoreSettings = false;
+					if (backup.settings && Object.keys(backup.settings).length > 0) {
+						restoreSettings = await customConfirm('⚙️ فایل پشتیبان شامل تنظیمات پنل است. تنظیمات هم بازگردانی شوند؟');
+					}
+					const overwrite = await customConfirm('کاربران و لینک‌های تکراری با داده فایل بازنویسی شوند؟\\n«لغو» یعنی فقط موارد جدید اضافه شوند.');
+					if (importBtn) { importBtn.disabled = true; importBtn.innerText = '⏳ در حال بازیابی...'; }
+					const res = await fetch('/api/backup/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ backup, overwrite: !!overwrite, restore_settings: !!restoreSettings }) });
+					const data = await res.json().catch(() => null);
+					if (!data || (data.users_restored === undefined && !data.success)) { alert('❌ بازیابی ناموفق بود: ' + ((data && data.error) || ('HTTP ' + res.status))); return; }
+					const summary = 'کاربر: ' + data.users_restored + ' بازیابی، ' + data.users_skipped + ' رد شده، ' + data.users_failed + ' ناموفق\\n'
+						+ 'لینک ثنایی: ' + data.links_restored + ' بازیابی، ' + data.links_skipped + ' رد شده، ' + data.links_failed + ' ناموفق\\n'
+						+ 'تنظیمات: ' + data.settings_restored + ' بازیابی، ' + data.settings_skipped + ' رد شده'
+						+ ((data.errors && data.errors.length) ? '\\nخطاها:\\n' + data.errors.slice(0, 10).join('\\n') : '');
+					alert((data.success ? '✅ بازیابی انجام شد.\\n' : '⚠️ بازیابی با خطا انجام شد.\\n') + summary);
+					if (data.users_restored > 0 || data.links_restored > 0 || data.settings_restored > 0) setTimeout(() => { window.location.reload(); }, 1500);
+				} catch (err) {
 					alert('❌ خطا در خواندن یا پردازش فایل پشتیبان!');
 				} finally {
 					if (importBtn) { importBtn.disabled = false; importBtn.innerText = '📥 بازیابی'; }
-					if (exportBtn) exportBtn.disabled = false;
-					if (closeBtn) closeBtn.disabled = false;
 					event.target.value = '';
 				}
 			};
@@ -15764,8 +15763,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.9.0';
+		const CURRENT_VERSION = '1.9.1';
 		const CHANGELOG = {
+			'1.9.1': 'پکیج ۱ فیکس‌های حیاتی: کلیک کارت ثنایی، ویرایش امن با داده کامل، بکاپ و بازیابی اتمیک با چک‌سام، هم‌زمانی امن سینک و حفاظت از لینک‌های اکسترنال مشتری',
 			'1.9.0': 'همگام‌سازی تکی هر کلاینت با پاپ‌آپ مراحل گرافیکی: دکمه روی کارت ثنایی و لوکال، وضعیت و زمان هر مرحله و نتیجه واقعی',
 			'1.8.3': 'بازخورد فوری تنظیمات سریع: تغییر همان لحظه روی دکمه و کارت دیده می‌شود، وضعیت ذخیره/خطا واضح است و هنگام خطا برمی‌گردد',
 			'1.8.2': 'رفع لود نشدن کاربران لوکال و خطای operation aborted تب ثنایی: تایم‌اوت و تلاش دوباره اتصال ثنایی، پیام فارسی و لود سریع‌تر لیست',
