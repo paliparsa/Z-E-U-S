@@ -81,8 +81,8 @@ Do not paste tokens into chat or commit them; GitHub secrets only.
 
 ## Versioning
 
-Versions were renumbered from 1 (current: **v1.6.2** = generation 1, sixth
-update, fix counter 2). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
+Versions were renumbered from 1 (current: **v1.6.3** = generation 1, sixth
+update, fix counter 3). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
 fix = patch+1 (`1.4.0 -> 1.4.1`), big rewrite = major+1 (`1.x -> 2.0.0`).
 `CURRENT_VERSION` in `Source.js` is the single source of truth; keep
 `package.json` version in sync. Update checks are manual only (update button);
@@ -190,3 +190,11 @@ Create/update/enable/delete/reset client mutations are disabled in UI
 and API (403), the Sanaei tab is view/attach/detach/copy only, automatic
 enable propagation to Sanaei is removed, and a central request guard
 blocks every non-GET Sanaei request except externalLinks.
+
+1.6.3 fragment toggle display fix: reopening a fragment-off user no
+longer repopulates the length/interval inputs with defaults (they stay
+empty, toggle off, inputs hidden/disabled, status خاموش); turning the
+toggle on fills 200-3000/1-2 if blank, the track is clearly distinct
+in light and dark themes, and a روشن/خاموش status capsule sits next
+to the fragment title. Save/generation semantics unchanged: off stores
+empty frag_len/frag_int and configs carry no fragment parameter.

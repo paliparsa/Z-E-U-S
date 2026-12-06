@@ -626,7 +626,7 @@ function obfuscateSourceForUpdate(sourceCode) {
 	const fixRegex = new RegExp("(?:const|let|var)\\s+UPDATE_" + "FIX\\s*=\\s*(['\"])([^'\"]+)\\1");
 	const verMatch = code.match(verRegex);
 	const fixMatch = code.match(fixRegex);
-	const versionStr = verMatch ? verMatch[2] : "1.6.2";
+	const versionStr = verMatch ? verMatch[2] : "1.6.3";
 	const updateFixStr = fixMatch ? fixMatch[2] : "constsCURRENT_VERSION='d.d.d'";
 	const xorKey1 = 198;
 	const xorKey2 = 124;
@@ -7928,7 +7928,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-8 text-center flex flex-col items-center gap-4 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.6.2</span>
+			<span>v1.6.3</span>
 		</div>
 		<div class="p-4 bg-zinc-50 dark:bg-zinc-900/20 text-zinc-500 rounded-full mb-2">
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -7989,7 +7989,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.6.2</span>
+			<span>v1.6.3</span>
 		</div>
 		<h2 class="text-xl font-bold mb-2 text-center text-zinc-600 dark:text-zinc-400">تنظیم رمز عبور جدید</h2>
 		<p class="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">این اولین ورود شما به پـنـل مدیریت است. لطفاً رمز عبور خود را تعیین کنید.</p>
@@ -8078,7 +8078,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.6.2</span>
+			<span>v1.6.3</span>
 		</div>
 		<div id="login-section">
 			<h2 class="text-xl font-bold mb-6 text-center text-zinc-600 dark:text-zinc-400">ورود به پـنـل مدیریت</h2>
@@ -8404,7 +8404,7 @@ const HTML_TEMPLATES = {
 			<div class="flex flex-row justify-between items-center w-full md:w-auto gap-2">
 				<h1 class="text-lg font-bold flex items-center gap-2 flex-shrink-0" dir="ltr">
 					⚡️ BLUE WORKER
-					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.6.2</span>
+					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.6.3</span>
 				</h1>
 				<div class="flex items-center gap-2">
 					<div class="flex items-center gap-2 sm:gap-3 bg-gray-100 dark:bg-zinc-800/60 px-3 py-1.5 rounded-full border border-gray-200 dark:border-amoled-border/80 shadow-sm flex-shrink-0" dir="ltr">
@@ -9367,33 +9367,34 @@ const HTML_TEMPLATES = {
 										<div>
 											<span class="text-xs font-black text-gray-900 dark:text-zinc-100 flex items-center gap-1.5">
 												<span>فرگمنت ضد فیلترینگ</span>
+												<span id="frag-status-text" class="text-[9px] px-1.5 py-0.5 rounded-full border font-bold" style="background:#fef2f2;color:#b91c1c;border-color:#fecaca">خاموش</span>
 											</span>
 											<span class="text-[10px] text-gray-500 dark:text-zinc-400 block font-normal mt-0.5">تجزیه پکت‌های اتصال برای عبور تضمینی</span>
 										</div>
 									</div>
 									<div class="flex items-center gap-2" onclick="event.stopPropagation()">
 										<label class="relative inline-flex items-center cursor-pointer select-none">
-											<input type="checkbox" id="input-frag-toggle" onchange="toggleFragInputs(this.checked)" checked class="sr-only peer">
-											<div class="w-10 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-black peer-checked:bg-black transition-colors after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-transform peer-checked:after:-translate-x-[20px]"></div>
+											<input type="checkbox" id="input-frag-toggle" onchange="toggleFragInputs(this.checked)" class="sr-only peer">
+											<div class="relative w-10 h-5 bg-zinc-300 border border-zinc-400 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 dark:border-zinc-500 peer-checked:bg-green-600 peer-checked:border-green-600 dark:peer-checked:bg-green-500 dark:peer-checked:border-green-500 transition-colors after:content-[''] after:absolute after:top-[1px] after:right-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:shadow after:transition-transform peer-checked:after:-translate-x-[20px]"></div>
 										</label>
-										<svg id="frag-settings-icon" class="w-4 h-4 text-zinc-600 dark:text-zinc-400 transition-transform duration-300 rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+										<svg id="frag-settings-icon" class="w-4 h-4 text-zinc-600 dark:text-zinc-400 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
 									</div>
 								</div>
-								<div id="frag-inputs-container" class="p-4 pt-0 space-y-3.5 transition-all duration-300">
+								<div id="frag-inputs-container" class="p-4 pt-0 space-y-3.5 transition-all duration-300 hidden opacity-50 pointer-events-none">
 									<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t border-zinc-100 dark:border-amoled-border transition-all duration-200">
 										<div>
 											<label class="block text-[10px] font-bold text-gray-600 dark:text-zinc-300 mb-1 flex items-center justify-between">
 												<span>طول فرگمنت (Length)</span>
 												<span class="text-[9px] text-gray-400">بایت‌های تقسیم پکت</span>
 											</label>
-											<input type="text" id="input-frag-len" value="200-3000" class="w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-mono text-center text-gray-800 dark:text-zinc-100 transition shadow-sm" dir="ltr" placeholder="مثال: 10-30 یا 200-3000">
+											<input type="text" id="input-frag-len" value="" disabled class="w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-mono text-center text-gray-800 dark:text-zinc-100 transition shadow-sm" dir="ltr" placeholder="مثال: 10-30 یا 200-3000">
 										</div>
 										<div>
 											<label class="block text-[10px] font-bold text-gray-600 dark:text-zinc-300 mb-1 flex items-center justify-between">
 												<span>بازه فرگمنت (Interval ms)</span>
 												<span class="text-[9px] text-gray-400">تاخیر میلی‌ثانیه</span>
 											</label>
-											<input type="text" id="input-frag-int" value="1-2" class="w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-mono text-center text-gray-800 dark:text-zinc-100 transition shadow-sm" dir="ltr" placeholder="مثال: 1-2 یا 2-5">
+											<input type="text" id="input-frag-int" value="" disabled class="w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-mono text-center text-gray-800 dark:text-zinc-100 transition shadow-sm" dir="ltr" placeholder="مثال: 1-2 یا 2-5">
 										</div>
 									</div>
 									<div class="pt-2 border-t border-zinc-100/80 dark:border-amoled-border space-y-2">
@@ -10873,10 +10874,26 @@ ${COMMON_TOAST_HTML}
 			if (input) input.value = val;
 		};
 		window.toggleFragInputs = function(show) {
+			const isOn = Boolean(show);
 			const container = document.getElementById('frag-inputs-container');
 			const icon = document.getElementById('frag-settings-icon');
+			const status = document.getElementById('frag-status-text');
+			const lenInput = document.getElementById('input-frag-len');
+			const intInput = document.getElementById('input-frag-int');
+			if (status) {
+				status.textContent = isOn ? 'روشن' : 'خاموش';
+				status.style.background = isOn ? '#f0fdf4' : '#fef2f2';
+				status.style.color = isOn ? '#15803d' : '#b91c1c';
+				status.style.borderColor = isOn ? '#bbf7d0' : '#fecaca';
+			}
+			if (isOn) {
+				if (lenInput && !lenInput.value.trim()) lenInput.value = '200-3000';
+				if (intInput && !intInput.value.trim()) intInput.value = '1-2';
+			}
+			if (lenInput) lenInput.disabled = !isOn;
+			if (intInput) intInput.disabled = !isOn;
 			if (container) {
-				if (show) {
+				if (isOn) {
 					container.classList.remove('hidden', 'opacity-50', 'pointer-events-none');
 					if (icon) icon.classList.add('rotate-180');
 					const advToggle = document.getElementById('input-advanced-settings-toggle');
@@ -10963,9 +10980,9 @@ ${COMMON_TOAST_HTML}
 				const autoRotateUserProxyCheck = document.getElementById('input-auto-rotate-user-proxy');
 				if (autoRotateUserProxyCheck) autoRotateUserProxyCheck.checked = false;
 				const fragLenInput = document.getElementById('input-frag-len');
-				if (fragLenInput) fragLenInput.value = '200-3000';
+				if (fragLenInput) fragLenInput.value = '';
 				const fragIntInput = document.getElementById('input-frag-int');
-				if (fragIntInput) fragIntInput.value = '1-2';
+				if (fragIntInput) fragIntInput.value = '';
 				document.querySelectorAll('.frag-preset-card').forEach(card => card.classList.remove('ring-2', 'ring-zinc-500', 'border-zinc-500', 'bg-zinc-50/50', 'dark:bg-zinc-950/40'));
 				const fragToggle = document.getElementById('input-frag-toggle');
 				if (fragToggle) fragToggle.checked = false;
@@ -11992,6 +12009,10 @@ async function executeRocketCreate() {
 			if (cb80) cb80.checked = false;
 			const fpSelect = document.getElementById('fingerprint-select');
 			if (fpSelect) fpSelect.value = 'unsafe';
+			const fragLenInput2 = document.getElementById('input-frag-len');
+			if (fragLenInput2) fragLenInput2.value = '';
+			const fragIntInput2 = document.getElementById('input-frag-int');
+			if (fragIntInput2) fragIntInput2.value = '';
 			const fragToggle = document.getElementById('input-frag-toggle');
 			if (fragToggle) fragToggle.checked = false;
 			if (typeof window.toggleFragInputs === 'function') window.toggleFragInputs(false);
@@ -13033,8 +13054,8 @@ async function executeRocketCreate() {
 			const rawEch = isEchOn && document.getElementById('input-ech-value') ? document.getElementById('input-ech-value').value.trim() : "";
 			const ech = rawEch.split('\\n').map(x => x.trim()).filter(x => x).join(',');
 			const isFragOn = document.getElementById('input-frag-toggle') ? document.getElementById('input-frag-toggle').checked : true;
-			const frag_len = isFragOn && document.getElementById('input-frag-len') ? document.getElementById('input-frag-len').value.trim() : "";
-			const frag_int = isFragOn && document.getElementById('input-frag-int') ? document.getElementById('input-frag-int').value.trim() : "";
+			const frag_len = isFragOn ? ((document.getElementById('input-frag-len') ? document.getElementById('input-frag-len').value.trim() : "") || "200-3000") : "";
+			const frag_int = isFragOn ? ((document.getElementById('input-frag-int') ? document.getElementById('input-frag-int').value.trim() : "") || "1-2") : "";
 			const isAdvancedSettingsOn = document.getElementById('input-advanced-settings-toggle') ? document.getElementById('input-advanced-settings-toggle').checked : false;
 			const advanced_frag = (isAdvancedSettingsOn && document.getElementById('input-advanced-frag')) ? document.getElementById('input-advanced-frag').value.trim() : "";
 			const cipher_suites = (isAdvancedSettingsOn && document.getElementById('input-cipher-suites')) ? document.getElementById('input-cipher-suites').value.trim() : "";
@@ -13720,9 +13741,9 @@ async function editUser(encodedUsername) {
 	document.getElementById('input-block-porn').checked = (user.block_porn === 1);
 	document.getElementById('input-block-ads').checked = (user.block_ads === 1);
 	const fragLenInput = document.getElementById('input-frag-len');
-	if (fragLenInput) fragLenInput.value = user.frag_len || '200-3000';
+	if (fragLenInput) fragLenInput.value = user.frag_len || '';
 	const fragIntInput = document.getElementById('input-frag-int');
-	if (fragIntInput) fragIntInput.value = user.frag_int || '1-2';
+	if (fragIntInput) fragIntInput.value = user.frag_int || '';
 	document.querySelectorAll('.frag-preset-card').forEach(card => card.classList.remove('ring-2', 'ring-zinc-500', 'border-zinc-500', 'bg-zinc-50/50', 'dark:bg-zinc-950/40'));
 	if (user.frag_len === '10-30' && user.frag_int === '2-5') { const b = document.querySelector('button[onclick*="mci"]'); if(b) b.classList.add('ring-2', 'ring-zinc-500', 'border-zinc-500', 'bg-zinc-50/50', 'dark:bg-zinc-950/40'); }
 	else if (user.frag_len === '100-200' && user.frag_int === '5-10') { const b = document.querySelector('button[onclick*="irancell"]'); if(b) b.classList.add('ring-2', 'ring-zinc-500', 'border-zinc-500', 'bg-zinc-50/50', 'dark:bg-zinc-950/40'); }
@@ -14771,8 +14792,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.6.2';
+		const CURRENT_VERSION = '1.6.3';
 		const CHANGELOG = {
+			'1.6.3': 'رفع نمایش گمراه‌کننده فرگمنت: کاربر خاموش با فیلد خالی و وضعیت خاموش باز می‌شود و سوییچ در تم روشن و تیره واضح است',
 			'1.6.2': 'قانون ایمنی ثنایی: بلو ورکر دیگر ترافیک، حجم، انقضا و حذف کلاینت ثنایی را دست نمی‌زند؛ اکسترنال ساب فقط با اندپوینت اختصاصی',
 			'1.6.1': 'تأیید خواندن اکسترنال ساب بعد از افزودن، بازبینی یک‌باره افزوده‌های قبلی و حفظ لینک‌های موجود، نوار پیشرفت دقیق‌تر با زمان تقریبی',
 			'1.6.0': 'پاک‌سازی آینه‌های غیرفعال در همگام‌سازی دستی، نوار پیشرفت همگام‌سازی و بازطراحی تنظیمات پنل ثنایی',
