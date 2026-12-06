@@ -626,7 +626,7 @@ function obfuscateSourceForUpdate(sourceCode) {
 	const fixRegex = new RegExp("(?:const|let|var)\\s+UPDATE_" + "FIX\\s*=\\s*(['\"])([^'\"]+)\\1");
 	const verMatch = code.match(verRegex);
 	const fixMatch = code.match(fixRegex);
-	const versionStr = verMatch ? verMatch[2] : "1.5.4";
+	const versionStr = verMatch ? verMatch[2] : "1.6.0";
 	const updateFixStr = fixMatch ? fixMatch[2] : "constsCURRENT_VERSION='d.d.d'";
 	const xorKey1 = 198;
 	const xorKey2 = 124;
@@ -4508,7 +4508,7 @@ const XuiService = {
         // external-sub attempts and ~20s per run; the rest continues on
         // the next cron minute. Conflicts/errors back off exponentially
         // (xui_retry) instead of retrying every minute.
-        const counts = { created: 0, linked: 0, skipped: 0, updated: 0, renamed: 0, deleted: 0, unlinked: 0, externalAdded: 0, externalAttempts: 0, proxiesAdded: 0, topups: 0, topupAttempts: 0, pending: 0, pendingProvision: 0, pendingRepair: 0, skippedInactive: 0, errors: 0, clients: 0 };
+        const counts = { created: 0, linked: 0, skipped: 0, updated: 0, renamed: 0, deleted: 0, unlinked: 0, externalAdded: 0, externalAttempts: 0, proxiesAdded: 0, topups: 0, topupAttempts: 0, pending: 0, pendingProvision: 0, pendingRepair: 0, skippedInactive: 0, deletedInactive: 0, processed: 0, errors: 0, clients: 0 };
         // No module-level promise is cached/shared between requests
         // (handle_cross_request_promise_resolution): the in-flight guard
         // is the DB lock below (settings token+timestamp, stale expiry).
@@ -4584,6 +4584,32 @@ const XuiService = {
                 } else if (linkRows.length) {
                     await this.logSync(env, "warn", "reconcile_empty_list", "", "", "لیست کلاینت‌های ثنایی خالی برگشت؛ حذف‌ها انجام نشد");
                 }
+                // Manual-sync cleanup (v1.6.0): only when the admin pressed
+                // the sync button (opts.cleanupInactive), delete managed
+                // mirrors whose client is now inactive/expired so the
+                // local list stays decluttered. Cron never does this.
+                // Manual attaches / local-only users are untouched, and an
+                // empty client list (outage guard above) skips cleanup.
+                if (opts.cleanupInactive && clients.length > 0) {
+                    const clientByEmail = new Map(clients.map((c) => [c.email, c]));
+                    for (const link of [...linkRows]) {
+                        if (!link.managed) continue;
+                        const client = clientByEmail.get(link.client_email);
+                        if (!client || this.clientIsActive(client)) continue;
+                        const siblings = linksByUser.get(link.username) || [];
+                        if (siblings.length <= 1) {
+                            await env.DB.prepare("DELETE FROM users WHERE username = ?").bind(link.username).run();
+                            usersByName.delete(link.username);
+                        }
+                        await env.DB.prepare("DELETE FROM xui_links WHERE id = ?").bind(link.id).run();
+                        byEmail.delete(link.client_email);
+                        if (link.sub_id) bySubId.delete(link.sub_id);
+                        linksByUser.set(link.username, siblings.filter((l) => l.id !== link.id));
+                        const li = linkRows.indexOf(link); if (li >= 0) linkRows.splice(li, 1);
+                        counts.deletedInactive++;
+                        await this.logSync(env, "info", "mirror_deleted_inactive", link.client_email, link.username, "کلاینت ثنایی غیرفعال/منقضی است؛ آینه لوکال در همگام‌سازی دستی پاک شد");
+                    }
+                }
                 // Rotate the starting point across runs (persisted cursor)
                 // so routine linked updates at the end of the list are not
                 // starved by the deadline run after run. The stable sort
@@ -4625,6 +4651,7 @@ const XuiService = {
                 for (let ci = 0; ci < clients.length; ci++) {
                     const client = clients[ci];
                     if (Date.now() > deadline) { counts.pending += clients.length - ci; break; }
+                    counts.processed++;
                     try {
                         let link = byEmail.get(client.email) || (client.subId ? bySubId.get(client.subId) : null);
                         if (!this.clientIsActive(client)) {
@@ -4707,7 +4734,7 @@ const XuiService = {
                 }
                 if (lastRoutineEmail) await this.setSetting(env, "xui_reconcile_cursor", lastRoutineEmail);
                 await this.setSetting(env, "xui_last_sync_at", Date.now());
-                await this.setSetting(env, "xui_last_sync_status", "ok created=" + counts.created + " linked=" + counts.linked + " updated=" + counts.updated + " deleted=" + counts.deleted + " proxiesAdded=" + counts.proxiesAdded + " pending=" + counts.pending + " errors=" + counts.errors);
+                await this.setSetting(env, "xui_last_sync_status", "ok created=" + counts.created + " linked=" + counts.linked + " updated=" + counts.updated + " deleted=" + counts.deleted + " deletedInactive=" + counts.deletedInactive + " proxiesAdded=" + counts.proxiesAdded + " pending=" + counts.pending + " errors=" + counts.errors);
                 return { ...counts, configured: true };
             } catch (e) {
                 counts.errors++;
@@ -4732,7 +4759,9 @@ const XuiService = {
                 const cfg = await this.getConfig(env);
                 const sync = await this.getSyncSettings(env);
                 sync.cleanIp = await this.resolveCleanIp(env, sync, url.hostname);
-                return json({ success: true, panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ip_options: await this.cleanIpOptions(), last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, sync_log: await this.getSyncLog(env, 20) });
+                const mirrorRows = (await env.DB.prepare("SELECT managed FROM xui_links").all().catch(() => ({ results: [] }))).results || [];
+                const pendingMatch = String(sync.lastSyncStatus || "").match(/pending=(\d+)/);
+                return json({ success: true, configured: this.isConfigured(cfg), mirror_count: mirrorRows.filter((l) => l.managed).length, pending_count: pendingMatch ? parseInt(pendingMatch[1]) || 0 : 0, panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ip_options: await this.cleanIpOptions(), last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, sync_log: await this.getSyncLog(env, 20) });
             }
             if (url.pathname === "/api/xui/settings" && request.method === "POST") {
                 const body = await request.json().catch(() => ({}));
@@ -4882,7 +4911,8 @@ const XuiService = {
                 return json({ success: true });
             }
             if (url.pathname === "/api/xui/reconcile" && request.method === "POST") {
-                const result = await this.reconcile(env, { force: true, host: url.hostname, source: "manual" });
+                const body = await request.json().catch(() => ({}));
+                const result = await this.reconcile(env, { force: true, host: url.hostname, source: "manual", cleanupInactive: !!(body && body.cleanup_inactive) });
                 return json({ success: !result.error, ...result });
             }
             if (url.pathname === "/api/xui/sync" && request.method === "POST") {
@@ -8140,7 +8170,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-8 text-center flex flex-col items-center gap-4 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.5.4</span>
+			<span>v1.6.0</span>
 		</div>
 		<div class="p-4 bg-zinc-50 dark:bg-zinc-900/20 text-zinc-500 rounded-full mb-2">
 			<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -8201,7 +8231,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.5.4</span>
+			<span>v1.6.0</span>
 		</div>
 		<h2 class="text-xl font-bold mb-2 text-center text-zinc-600 dark:text-zinc-400">تنظیم رمز عبور جدید</h2>
 		<p class="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">این اولین ورود شما به پـنـل مدیریت است. لطفاً رمز عبور خود را تعیین کنید.</p>
@@ -8290,7 +8320,7 @@ const HTML_TEMPLATES = {
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
 		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
 			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
-			<span>v1.5.4</span>
+			<span>v1.6.0</span>
 		</div>
 		<div id="login-section">
 			<h2 class="text-xl font-bold mb-6 text-center text-zinc-600 dark:text-zinc-400">ورود به پـنـل مدیریت</h2>
@@ -8616,7 +8646,7 @@ const HTML_TEMPLATES = {
 			<div class="flex flex-row justify-between items-center w-full md:w-auto gap-2">
 				<h1 class="text-lg font-bold flex items-center gap-2 flex-shrink-0" dir="ltr">
 					⚡️ BLUE WORKER
-					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.5.4</span>
+					<span id="panel-version" class="text-xs px-2 py-0.5 font-semibold bg-zinc-100 text-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400 rounded-full">v1.6.0</span>
 				</h1>
 				<div class="flex items-center gap-2">
 					<div class="flex items-center gap-2 sm:gap-3 bg-gray-100 dark:bg-zinc-800/60 px-3 py-1.5 rounded-full border border-gray-200 dark:border-amoled-border/80 shadow-sm flex-shrink-0" dir="ltr">
@@ -8809,6 +8839,16 @@ const HTML_TEMPLATES = {
 			<button type="button" id="tab-btn-xui-users" onclick="switchUsersSourceTab('xui')" class="flex-1 py-2 px-3 rounded-md text-xs sm:text-sm font-black transition bg-transparent text-gray-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 cursor-pointer">کاربران ثنایی <span id="xui-users-count" class="opacity-70 font-bold"></span></button>
 			<button type="button" id="xui-sync-now-btn" onclick="syncXuiLocalNow()" class="py-2 px-3 sm:px-4 rounded-md text-xs sm:text-sm font-black transition bg-green-600 text-white hover:bg-green-700 cursor-pointer whitespace-nowrap shadow-sm">همگام‌سازی ثنایی و لوکال</button>
 			<button type="button" id="xui-sync-stop-btn" onclick="stopXuiSyncNow()" class="hidden py-2 px-3 sm:px-4 rounded-md text-xs sm:text-sm font-black transition bg-red-600 text-white hover:bg-red-700 cursor-pointer whitespace-nowrap shadow-sm">توقف همگام‌سازی</button>
+		</div>
+		<div id="xui-sync-progress" class="hidden mb-4 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-3 shadow-sm">
+			<div class="flex items-center justify-between gap-2 mb-2">
+				<span id="xui-sync-phase" class="text-xs font-black text-gray-800 dark:text-zinc-100">پاک‌سازی</span>
+				<span id="xui-sync-percent" class="text-xs font-black text-gray-800 dark:text-zinc-100" dir="ltr">0%</span>
+			</div>
+			<div class="w-full h-2.5 rounded-full bg-gray-200 dark:bg-zinc-800 overflow-hidden">
+				<div id="xui-sync-progress-bar" class="h-full rounded-full bg-green-600 transition-all duration-300" style="width:0%"></div>
+			</div>
+			<p id="xui-sync-counters" class="text-[11px] text-gray-500 dark:text-zinc-400 mt-2"></p>
 		</div>
 		<div id="loading-state" class="text-center py-12">
 			<span class="text-gray-500 dark:text-gray-400">در حال بارگذاری کاربران...</span>
@@ -10185,36 +10225,57 @@ const HTML_TEMPLATES = {
 					</div>
 				</div>
 									<div class="pt-4 border-t-2 border-gray-300 dark:border-zinc-700">
-						<h4 class="text-xs font-black text-gray-800 dark:text-zinc-200 mb-2">🔗 پنل ثنایی (3x-ui)</h4>
+						<div class="flex items-center justify-between gap-2 mb-1">
+							<h4 class="text-xs font-black text-gray-800 dark:text-zinc-200 flex items-center gap-2"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg>پنل ثنایی (3x-ui)</h4>
+							<span id="xui-conn-capsule" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400">تنظیم نشده</span>
+						</div>
 						<p class="text-[11px] text-gray-500 dark:text-zinc-400 mb-3">اتصال به پنل ثنایی برای وصل‌کردن کلاینت‌های آن به کاربران و اشتراک حجم.</p>
-						<div class="space-y-2">
-							<input type="url" id="xui-panel-url" dir="ltr" placeholder="https://panel.example.com:2053/webBasePath" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
-							<input type="url" id="xui-sub-url" dir="ltr" placeholder="https://panel.example.com:2096/sub" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
-							<input type="text" id="xui-api-token" dir="ltr" placeholder="API Token (نسخه‌های جدید)" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
-							<div class="grid grid-cols-2 gap-2">
-								<input type="text" id="xui-username" dir="ltr" placeholder="نام کاربری پنل (نسخه‌های قدیمی)" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
-								<input type="password" id="xui-password" dir="ltr" placeholder="رمز پنل" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
+						<div class="space-y-3">
+							<div class="rounded-xl border border-gray-200 dark:border-zinc-800 p-3 space-y-2">
+								<p class="flex items-center gap-2 text-[11px] font-black text-gray-800 dark:text-zinc-100"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01M5.636 18.364a9 9 0 010-12.728M18.364 5.636a9 9 0 010 12.728"></path></svg>اتصال</p>
+								<label class="block text-[11px] font-bold text-gray-700 dark:text-zinc-300">آدرس پنل</label>
+								<input type="url" id="xui-panel-url" dir="ltr" placeholder="https://panel.example.com:2053/webBasePath" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
+								<label class="block text-[11px] font-bold text-gray-700 dark:text-zinc-300">آدرس اشتراک</label>
+								<input type="url" id="xui-sub-url" dir="ltr" placeholder="https://panel.example.com:2096/sub" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
+								<label class="block text-[11px] font-bold text-gray-700 dark:text-zinc-300">توکن API</label>
+								<input type="text" id="xui-api-token" dir="ltr" placeholder="API Token (نسخه‌های جدید)" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
+								<div class="grid grid-cols-2 gap-2">
+									<input type="text" id="xui-username" dir="ltr" placeholder="نام کاربری پنل (نسخه‌های قدیمی)" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
+									<input type="password" id="xui-password" dir="ltr" placeholder="رمز پنل" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs text-gray-900 dark:text-zinc-100">
+								</div>
+								<div class="flex gap-2">
+									<button type="button" id="xui-save-btn" onclick="saveXuiSettings()" class="flex-1 py-2.5 bg-transparent border-2 border-green-600 text-green-600 dark:text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20 font-bold rounded-xl text-xs">ذخیره تنظیمات ثنایی</button>
+									<button type="button" id="xui-test-btn" onclick="testXuiConnection()" class="flex-1 py-2.5 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 font-bold rounded-xl text-xs">تست اتصال</button>
+								</div>
+								<p id="xui-settings-status" class="text-[11px] text-gray-500 dark:text-zinc-400"></p>
 							</div>
-							<div class="flex gap-2">
-								<button type="button" id="xui-save-btn" onclick="saveXuiSettings()" class="flex-1 py-2.5 bg-transparent border-2 border-green-600 text-green-600 dark:text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20 font-bold rounded-xl text-xs">ذخیره تنظیمات ثنایی</button>
-								<button type="button" id="xui-test-btn" onclick="testXuiConnection()" class="flex-1 py-2.5 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 font-bold rounded-xl text-xs">تست اتصال</button>
-							</div>
-							<p id="xui-settings-status" class="text-[11px] text-gray-500 dark:text-zinc-400"></p>
-							<div class="space-y-2 pt-2 border-t border-gray-200 dark:border-zinc-800">
+							<div class="rounded-xl border border-gray-200 dark:border-zinc-800 p-3 space-y-2">
+								<p class="flex items-center gap-2 text-[11px] font-black text-gray-800 dark:text-zinc-100"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>رفتار همگام‌سازی</p>
 								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300 cursor-pointer"><span>ساخت خودکار کاربر لوکال برای هر کلاینت ثنایی</span><input type="checkbox" id="xui-auto-provision" class="w-4 h-4 cursor-pointer" style="accent-color:#16a34a"></label>
 								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300 cursor-pointer"><span>افزودن خودکار اکسترنال ساب به کلاینت ثنایی</span><input type="checkbox" id="xui-external-sub" class="w-4 h-4 cursor-pointer" style="accent-color:#16a34a"></label>
+								<p class="text-[11px] text-gray-500 dark:text-zinc-400">فقط اشتراک‌های فعال همگام‌سازی می‌شوند؛ غیرفعال یا منقضی‌شده‌ها در همگام‌سازی دستی از لوکال پاک می‌شوند و با فعال‌شدن دوباره ساخته می‌شوند.</p>
 								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300"><span>تعداد کشورها (پروکسی؛ پیش‌فرض ۱۲ کشور منتخب، ۱- = همه کشورها)</span><input type="number" id="xui-countries-count" min="-1" max="200" value="0" class="w-16 p-1.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-lg text-xs text-center text-gray-900 dark:text-zinc-100"></label>
 								<label class="block text-[11px] font-bold text-gray-700 dark:text-zinc-300">آی‌پی/دامنه تمیز آینه‌ها (فقط یکی برای همه؛ خالی = اولین آی‌پی لیست)</label>
 								<div class="grid grid-cols-2 gap-2">
 									<select id="xui-clean-ip-select" onchange="document.getElementById('xui-clean-ip').value=this.value" class="w-full p-2 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-lg text-xs text-gray-900 dark:text-zinc-100" dir="ltr"><option value="">پیش‌فرض (اولین آی‌پی)</option></select>
 									<input type="text" id="xui-clean-ip" dir="ltr" placeholder="یا دستی وارد کنید" class="w-full p-2 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-lg text-xs text-gray-900 dark:text-zinc-100">
 								</div>
+							</div>
+							<div class="rounded-xl border border-gray-200 dark:border-zinc-800 p-3 space-y-2">
+								<p class="flex items-center gap-2 text-[11px] font-black text-gray-800 dark:text-zinc-100"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>وضعیت</p>
+								<div class="grid grid-cols-2 gap-2 text-center">
+									<div class="rounded-lg bg-gray-50 dark:bg-zinc-900 p-2"><p id="xui-mirror-count" class="text-sm font-black text-gray-900 dark:text-zinc-100">0</p><p class="text-[10px] text-gray-500 dark:text-zinc-400">آینه لوکال</p></div>
+									<div class="rounded-lg bg-gray-50 dark:bg-zinc-900 p-2"><p id="xui-pending-count" class="text-sm font-black text-gray-900 dark:text-zinc-100">0</p><p class="text-[10px] text-gray-500 dark:text-zinc-400">در صف همگام‌سازی</p></div>
+								</div>
 								<button type="button" id="xui-reconcile-btn" onclick="reconcileXuiNow()" class="w-full py-2.5 bg-black text-white dark:bg-white dark:text-black font-bold rounded-xl text-xs">همگام‌سازی همه</button>
 								<p id="xui-sync-status" class="text-[11px] text-gray-500 dark:text-zinc-400"></p>
-								<div id="xui-sync-log" class="space-y-1 max-h-32 overflow-y-auto"></div>
 							</div>
+							<details id="xui-log-details" class="rounded-xl border border-gray-200 dark:border-zinc-800 p-3 space-y-2">
+								<summary class="flex items-center gap-2 text-[11px] font-black text-gray-800 dark:text-zinc-100 cursor-pointer"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>لاگ همگام‌سازی</summary>
+								<div id="xui-sync-log" class="space-y-1 max-h-32 overflow-y-auto pt-2"></div>
+							</details>
 						</div>
-					</div>
+						</div>
 <div class="pt-4 border-t-2 border-gray-300 dark:border-zinc-700">
 					<h4 class="text-sm font-bold mb-3 text-gray-800 dark:text-zinc-200">💾 پشتیبان‌گیری و بازیابی کاربران</h4>
 					<div class="grid grid-cols-2 gap-2.5">
@@ -14065,6 +14126,10 @@ window.fillPatternihaValues = function() {
 				const cip = document.getElementById('xui-clean-ip'); if (cip) cip.value = data.clean_ip || '';
 				const cips = document.getElementById('xui-clean-ip-select');
 				if (cips) { cips.innerHTML = '<option value="">پیش‌فرض (اولین آی‌پی)</option>' + (data.clean_ip_options || []).map(function(o) { return '<option value="' + xuiEsc(o) + '"' + (o === data.clean_ip ? ' selected' : '') + '>' + xuiEsc(o) + '</option>'; }).join(''); }
+				const capsule = document.getElementById('xui-conn-capsule');
+				if (capsule) { const okc = !!data.configured; capsule.innerText = okc ? 'تنظیم شده' : 'تنظیم نشده'; capsule.className = 'text-[10px] font-black px-2 py-0.5 rounded-full ' + (okc ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'); }
+				const mc = document.getElementById('xui-mirror-count'); if (mc) mc.innerText = data.mirror_count ?? 0;
+				const pc = document.getElementById('xui-pending-count'); if (pc) pc.innerText = data.pending_count ?? 0;
 				const st = document.getElementById('xui-sync-status');
 				if (st) st.innerText = data.last_sync_at ? ('آخرین همگام‌سازی: ' + new Date(data.last_sync_at).toLocaleString('fa-IR') + ' — ' + (data.last_sync_status || '')) : 'هنوز همگام‌سازی انجام نشده است.';
 				const lg = document.getElementById('xui-sync-log');
@@ -14101,7 +14166,10 @@ window.fillPatternihaValues = function() {
 			try {
 				const res = await fetch('/api/xui/test', { method: 'POST' });
 				const data = await res.json();
-				status.innerText = (res.ok && data.success) ? ('✅ اتصال برقرار است. تعداد کلاینت‌ها: ' + data.count) : ('❌ ' + (data.error || 'اتصال ناموفق'));
+				const okc = !!(res.ok && data.success);
+				status.innerText = okc ? ('اتصال برقرار است. تعداد کلاینت‌ها: ' + data.count) : (data.error || 'اتصال ناموفق');
+				const capsule = document.getElementById('xui-conn-capsule');
+				if (capsule) { capsule.innerText = okc ? 'متصل' : 'قطع'; capsule.className = 'text-[10px] font-black px-2 py-0.5 rounded-full ' + (okc ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'); }
 			} catch (e) { status.innerText = '❌ خطا در ارتباط با سرور'; }
 			finally { btn.disabled = false; }
 		}
@@ -14110,6 +14178,27 @@ window.fillPatternihaValues = function() {
 			const status = document.getElementById('xui-sync-status');
 			if (status) status.innerText = 'در حال توقف همگام‌سازی...';
 		}
+		function xuiSyncPhaseLabel(data, round) {
+			if (round === 1 && (data.deletedInactive || 0) > 0) return 'پاک‌سازی';
+			if ((data.pendingProvision || 0) > 0) return 'ساخت';
+			if ((data.pendingRepair || 0) > 0) return 'پروکسی';
+			if ((data.created || 0) > 0) return 'ساخت';
+			if ((data.proxiesAdded || 0) > 0) return 'پروکسی';
+			if ((data.externalAdded || 0) > 0) return 'اکسترنال ساب';
+			return 'آپدیت';
+		}
+		function xuiSyncRenderProgress(agg, percent, phase) {
+			const panel = document.getElementById('xui-sync-progress');
+			if (panel) panel.classList.remove('hidden');
+			const bar = document.getElementById('xui-sync-progress-bar');
+			if (bar) bar.style.width = percent + '%';
+			const pct = document.getElementById('xui-sync-percent');
+			if (pct) pct.innerText = percent + '%';
+			const ph = document.getElementById('xui-sync-phase');
+			if (ph) ph.innerText = phase;
+			const counters = document.getElementById('xui-sync-counters');
+			if (counters) counters.innerText = 'ساخته ' + agg.created + ' · پاک‌سازی غیرفعال ' + agg.deletedInactive + ' · پروکسی +' + agg.proxiesAdded + ' · اکسترنال ساب ' + agg.externalAdded + ' · در صف ' + agg.pending;
+		}
 		async function syncXuiLocalNow() {
 			const btns = [document.getElementById('xui-sync-now-btn'), document.getElementById('xui-reconcile-btn')].filter(Boolean);
 			const stopBtn = document.getElementById('xui-sync-stop-btn');
@@ -14117,28 +14206,44 @@ window.fillPatternihaValues = function() {
 			window.xuiSyncStopRequested = false;
 			btns.forEach(function(b) { b.disabled = true; });
 			if (stopBtn) stopBtn.classList.remove('hidden');
-			const agg = { created: 0, linked: 0, deleted: 0, proxiesAdded: 0, pending: 0 };
+			const agg = { created: 0, linked: 0, deleted: 0, deletedInactive: 0, proxiesAdded: 0, externalAdded: 0, pending: 0 };
 			let stopped = false;
+			let processedTotal = 0;
+			let maxPercent = 0;
+			xuiSyncRenderProgress(agg, 0, 'پاک‌سازی');
 			try {
 				for (let round = 1; round <= 30; round++) {
 					if (window.xuiSyncStopRequested) { stopped = true; break; }
 					if (status) status.innerText = 'در حال همگام‌سازی ثنایی و لوکال... (دور ' + round + ')';
-					const res = await fetch('/api/xui/reconcile', { method: 'POST' });
+					const res = await fetch('/api/xui/reconcile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cleanup_inactive: true }) });
 					const data = await res.json();
-					if (!res.ok || !data.success) { showToast('❌ ' + (data.error || 'همگام‌سازی ناموفق'), 'error'); break; }
+					if (!res.ok || !data.success) { showToast(data.error || 'همگام‌سازی ناموفق', 'error'); break; }
 					agg.created += data.created || 0; agg.linked += data.linked || 0; agg.deleted += data.deleted || 0;
-					agg.proxiesAdded += data.proxiesAdded || 0; agg.pending = data.pending || 0;
-					const progress = (data.created || 0) + (data.linked || 0) + (data.proxiesAdded || 0) + (data.ipsNormalized || 0) + (data.deleted || 0);
+					agg.deletedInactive += data.deletedInactive || 0;
+					agg.proxiesAdded += data.proxiesAdded || 0; agg.externalAdded += data.externalAdded || 0;
+					agg.pending = data.pending || 0;
+					processedTotal += (typeof data.processed === 'number') ? data.processed : Math.max(0, (data.clients || 0) - agg.pending);
+					const denom = processedTotal + agg.pending;
+					let percent = denom > 0 ? Math.round(processedTotal / denom * 100) : 100;
+					if (!agg.pending) percent = 100;
+					percent = Math.max(maxPercent, Math.min(100, percent));
+					maxPercent = percent;
+					xuiSyncRenderProgress(agg, percent, agg.pending ? xuiSyncPhaseLabel(data, round) : 'کامل شد');
+					const progress = (data.created || 0) + (data.linked || 0) + (data.proxiesAdded || 0) + (data.ipsNormalized || 0) + (data.deleted || 0) + (data.deletedInactive || 0) + (data.externalAdded || 0);
 					if (window.xuiSyncStopRequested) { stopped = true; break; }
-					showToast('همگام‌سازی: ساخته ' + agg.created + '، وصل ' + agg.linked + '، پروکسی +' + agg.proxiesAdded + (agg.pending ? '، در صف ' + agg.pending : '، کامل شد'), 'success');
 					if (!agg.pending || !progress) break;
 				}
+				const summary = 'ساخته ' + agg.created + '، پاک‌سازی غیرفعال ' + agg.deletedInactive + '، پروکسی +' + agg.proxiesAdded + '، اکسترنال ساب ' + agg.externalAdded + (agg.pending ? '، در صف ' + agg.pending : '');
 				if (stopped) {
-					const msg = 'همگام‌سازی متوقف شد: ساخته ' + agg.created + '، وصل ' + agg.linked + '، پروکسی +' + agg.proxiesAdded + (agg.pending ? '، در صف ' + agg.pending : '');
-					if (status) status.innerText = msg;
-					showToast(msg, 'success');
+					xuiSyncRenderProgress(agg, maxPercent, 'متوقف شد');
+					if (status) status.innerText = 'همگام‌سازی متوقف شد: ' + summary;
+					showToast('همگام‌سازی متوقف شد: ' + summary, 'success');
+				} else {
+					if (!agg.pending) xuiSyncRenderProgress(agg, 100, 'کامل شد');
+					if (status) status.innerText = 'همگام‌سازی: ' + summary;
+					showToast('همگام‌سازی: ' + summary, 'success');
 				}
-			} catch (e) { showToast('❌ خطا در همگام‌سازی', 'error'); }
+			} catch (e) { showToast('خطا در همگام‌سازی', 'error'); }
 			finally {
 				window.xuiSyncStopRequested = false;
 				btns.forEach(function(b) { b.disabled = false; });
@@ -14996,8 +15101,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.5.4';
+		const CURRENT_VERSION = '1.6.0';
 		const CHANGELOG = {
+			'1.6.0': 'پاک‌سازی آینه‌های غیرفعال در همگام‌سازی دستی، نوار پیشرفت همگام‌سازی و بازطراحی تنظیمات پنل ثنایی',
 			'1.5.4': 'رفع ارور همگام‌سازی، سینک فقط اشتراک‌های فعال، دکمه توقف همگام‌سازی، آپدیت مطمئن آینه‌های قبلی و مسیر جایگزین اکسترنال ساب',
 			'1.5.3': 'ادامه ساخت خودکار آینه‌ها، تعمیر پروکسی و آی‌پی تمیز خودکار، صفحه‌بندی ۱۰تایی و دکمه همگام‌سازی ثنایی و لوکال',
 			'1.5.2': 'بهینه‌سازی عملکرد: سینک ثنایی دسته‌ای با بک‌آف خطاها، لیست کاربران صفحه‌بندی‌شده و سبک، آی‌پی تمیز تکی برای آینه‌ها',

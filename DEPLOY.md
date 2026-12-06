@@ -81,8 +81,8 @@ Do not paste tokens into chat or commit them; GitHub secrets only.
 
 ## Versioning
 
-Versions were renumbered from 1 (current: **v1.5.4** = generation 1, fifth
-update, fix counter 4). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
+Versions were renumbered from 1 (current: **v1.6.0** = generation 1, sixth
+update, fix counter 0). Scheme: feature update = minor+1 (`1.4.0 -> 1.5.0`),
 fix = patch+1 (`1.4.0 -> 1.4.1`), big rewrite = major+1 (`1.x -> 2.0.0`).
 `CURRENT_VERSION` in `Source.js` is the single source of truth; keep
 `package.json` version in sync. Update checks are manual only (update button);
@@ -150,3 +150,17 @@ update payload when the dedicated endpoint is unsupported, is only
 marked legacy when both paths fail as unsupported (exact errors in
 the sync log), and the old legacy negative cache is cleared once on
 upgrade so the fallback is retried.
+
+1.6.0 manual-sync cleanup + progress + settings redesign: pressing
+the sync button (manual reconcile with cleanup_inactive) first
+deletes managed mirrors whose 3x-ui client is inactive/expired
+(user row + link, counted as deletedInactive; manual attaches and
+local-only users untouched, empty client list skips cleanup, cron
+never cleans up inactive mirrors; reactivation re-provisions
+fresh). Manual sync shows a progress bar (percent from
+processed/(processed+pending), monotonic, 100% at end) with phase
+label (cleanup/provision/proxy/external-sub/update), live counters
+and the stop button. The 3x-ui settings section is redesigned into
+connection / sync-behavior / status / collapsible-log sections with
+a red/green connection capsule and mirror/pending counts; all
+setting keys, ids and handlers preserved.
