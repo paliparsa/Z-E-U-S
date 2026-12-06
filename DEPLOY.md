@@ -345,3 +345,22 @@ POST with a shape-only diagnostic of paths tried (no link
 values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
+
+1.11.0 clean-IP list + new-client-only cron + login redesign:
+settings xui section has an editable clean-IP list (one IP/domain
+per line, xui_clean_ips; the old single xui_clean_ip migrates into
+it) with invalid-line reporting, and an apply button
+(POST /api/xui/clean-ips/apply) that writes ONLY users.ips for
+local users linked to Sanaei plus sub rev propagation — no full
+sync, proxies/other settings untouched, updated count reported.
+New mirrors are provisioned with the list. Cron no longer
+reconciles everyone: it only checks Sanaei client identities
+(xui_known_clients + first-run baseline so existing clients are
+not treated as new) and provisions/links + external-subs only
+newly appeared active clients; existing clients change only via
+manual per-client/overall sync. Settings show last check and
+last new client. Login/setup pages redesigned black/white with
+lightweight CSS animated background (no WebGL), glass card,
+logo/version, password show toggle, loading state, shake +
+Persian error, autofocus, dark/light, prefers-reduced-motion.
+Sanaei read-only rules and externalLinks protections unchanged.

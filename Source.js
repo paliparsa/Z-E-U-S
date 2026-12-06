@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.10.2";
+const BLUE_WORKER_VERSION = "1.11.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -1715,7 +1715,7 @@ export default {
 		try {
 			if (!env.DB) return;
 			await DbService.ensureSchema(env.DB);
-			await XuiService.reconcile(env, { force: true, source: "cron" });
+			await XuiService.detectNewClients(env, { source: "cron" });
 		} catch (e) { }
 	},
 };
@@ -4167,9 +4167,9 @@ const XuiService = {
     async getSyncSettings(env) {
         // countries: 0/empty = curated 12-country default; -1 = ALL
         // available countries; positive = explicit numeric limit.
-        const out = { autoProvision: true, externalSub: true, countries: 0, publicHost: "", lastSyncAt: 0, lastSyncStatus: "", externalUnsupportedUntil: 0, cleanIp: "", reconcileCursor: "", externalFallbackV154: false, externalReverifyV161: false };
+        const out = { autoProvision: true, externalSub: true, countries: 0, publicHost: "", lastSyncAt: 0, lastSyncStatus: "", externalUnsupportedUntil: 0, cleanIp: "", cleanIps: [], reconcileCursor: "", externalFallbackV154: false, externalReverifyV161: false, lastCheckAt: 0, lastNewClient: "", lastNewAt: 0, knownClients: null, knownBaseline: false };
         try {
-            const rows = await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('xui_auto_provision','xui_external_sub','xui_countries_count','xui_countries_all_migrated','xui_public_host','xui_last_sync_at','xui_last_sync_status','xui_external_sub_unsupported_until','xui_clean_ip','xui_reconcile_cursor','xui_external_fallback_v154','xui_external_reverify_v161')").all();
+            const rows = await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('xui_auto_provision','xui_external_sub','xui_countries_count','xui_countries_all_migrated','xui_public_host','xui_last_sync_at','xui_last_sync_status','xui_external_sub_unsupported_until','xui_clean_ip','xui_clean_ips','xui_last_check_at','xui_last_new_client','xui_last_new_at','xui_known_clients','xui_known_baseline_v111','xui_reconcile_cursor','xui_external_fallback_v154','xui_external_reverify_v161')").all();
             let rawCountries = null, countriesMigrated = false;
             for (const r of (rows.results || [])) {
                 if (r.key === "xui_auto_provision") out.autoProvision = r.value !== "0";
@@ -4181,10 +4181,19 @@ const XuiService = {
                 if (r.key === "xui_last_sync_status") out.lastSyncStatus = String(r.value || "");
                 if (r.key === "xui_external_sub_unsupported_until") out.externalUnsupportedUntil = parseInt(r.value) || 0;
                 if (r.key === "xui_clean_ip") out.cleanIp = String(r.value || "").trim();
+                if (r.key === "xui_clean_ips") out.cleanIps = this.parseCleanIpList(r.value).list;
+                if (r.key === "xui_last_check_at") out.lastCheckAt = parseInt(r.value) || 0;
+                if (r.key === "xui_last_new_client") out.lastNewClient = String(r.value || "");
+                if (r.key === "xui_last_new_at") out.lastNewAt = parseInt(r.value) || 0;
+                if (r.key === "xui_known_clients") { try { const arr = JSON.parse(r.value || "[]"); out.knownClients = Array.isArray(arr) ? arr.map(String) : []; } catch (_) { out.knownClients = []; } }
+                if (r.key === "xui_known_baseline_v111") out.knownBaseline = r.value === "1";
                 if (r.key === "xui_reconcile_cursor") out.reconcileCursor = String(r.value || "");
                 if (r.key === "xui_external_fallback_v154") out.externalFallbackV154 = r.value === "1";
                 if (r.key === "xui_external_reverify_v161") out.externalReverifyV161 = r.value === "1";
             }
+            // v1.11.0: migrate the single clean IP into the editable list.
+            if (!out.cleanIps.length && this.isValidCleanIp(out.cleanIp)) out.cleanIps = [out.cleanIp];
+            if (out.cleanIps.length) out.cleanIp = out.cleanIps[0];
             if (rawCountries !== null) {
                 const parsed = parseInt(rawCountries);
                 out.countries = Number.isFinite(parsed) && parsed > 0 ? Math.min(200, parsed) : (parsed < 0 ? -1 : 0);
@@ -4469,23 +4478,77 @@ const XuiService = {
         }
         return added;
     },
-    isValidCleanIp(v) { return /^[a-zA-Z0-9.\-\[\]:]+$/.test(String(v || "").trim()) && String(v || "").trim().length >= 3; },
+    isValidCleanIp(v) { const t = String(v || "").trim(); return /^[a-zA-Z0-9.\-\[\]:]+$/.test(t) && t.length >= 3 && !t.includes("..") && !/^[.\-]/.test(t) && !/[.\-]$/.test(t); },
+    parseCleanIpList(input) {
+        // One IP/domain per line (commas also accepted). Returns the
+        // deduped valid list plus every invalid line for UI reporting.
+        const lines = String(input || "").split(/[\n,;]+/);
+        const list = [], invalid = [], seen = new Set();
+        lines.forEach((raw, i) => {
+            const v = String(raw || "").trim();
+            if (!v) return;
+            if (!this.isValidCleanIp(v)) { invalid.push({ line: i + 1, value: v }); return; }
+            const key = v.toLowerCase();
+            if (!seen.has(key)) { seen.add(key); list.push(v); }
+        });
+        return { list: list.slice(0, 50), invalid };
+    },
     async resolveCleanIp(env, sync, host) {
-        // یک آی‌پی/دامنه تمیز برای همه آینه‌ها: انتخاب ادمین، وگرنه
-        // انتخاب خودکار از لیست آی‌پی‌های تمیز و ذخیره در تنظیمات تا
-        // همه آینه‌ها دقیقاً همان یکی را بگیرند.
-        if (sync && this.isValidCleanIp(sync.cleanIp)) return String(sync.cleanIp).trim();
+        // The admin's clean-IP list (v1.11.0) for every mirror/linked
+        // user, newline-joined exactly like users.ips. Empty list =
+        // auto-pick the first known clean IP and store it as the list.
+        const list = (sync && Array.isArray(sync.cleanIps) && sync.cleanIps.length) ? sync.cleanIps
+            : (sync && this.isValidCleanIp(sync.cleanIp) ? [String(sync.cleanIp).trim()] : []);
+        if (list.length) { if (sync) { sync.cleanIps = list; sync.cleanIp = list[0]; } return list.join("\n"); }
         try {
             const data = await getCachedIps();
             const options = [...(data.ips || []), ...(data.domains || []), ...(data.ipv6 || [])];
             const first = options.find((o) => this.isValidCleanIp(o)) || "";
             if (first) {
-                if (sync) sync.cleanIp = first;
-                if (env) await this.setSetting(env, "xui_clean_ip", first);
+                if (sync) { sync.cleanIp = first; sync.cleanIps = [first]; }
+                if (env) { await this.setSetting(env, "xui_clean_ip", first); await this.setSetting(env, "xui_clean_ips", first); }
                 return first;
             }
         } catch (_) {}
         return host || "";
+    },
+    async applyCleanIpsToLinked(env, host, input) {
+        // v1.11.0: apply ONLY the clean-IP list to local users linked
+        // to Sanaei + sub rev propagation. No full sync; proxies and
+        // every other setting stay untouched.
+        const sync = await this.getSyncSettings(env);
+        let list = sync.cleanIps;
+        if (input !== undefined && input !== null) {
+            const parsed = this.parseCleanIpList(input);
+            if (parsed.invalid.length) return { success: false, error: "آی‌پی/دامنه نامعتبر در لیست: " + parsed.invalid.map((x) => "خط " + x.line + " («" + x.value + "»)" ).join("، "), invalid_lines: parsed.invalid };
+            list = parsed.list;
+            await this.setSetting(env, "xui_clean_ips", list.join("\n"));
+            await this.setSetting(env, "xui_clean_ip", list[0] || "");
+        }
+        if (!list.length) return { success: false, error: "لیست آی‌پی تمیز خالی است؛ اول آی‌پی‌ها را وارد و ذخیره کنید." };
+        const joined = list.join("\n");
+        const linkRows = (await env.DB.prepare("SELECT DISTINCT username FROM xui_links").all()).results || [];
+        const usernames = [...new Set(linkRows.map((l) => l.username).filter(Boolean))];
+        let updated = 0;
+        for (const username of usernames) {
+            const user = await env.DB.prepare("SELECT username FROM users WHERE username = ?").bind(username).first();
+            if (!user) continue;
+            await env.DB.prepare("UPDATE users SET ips = ?, auto_rotate_ip = 0, ip_count = ? WHERE username = ?").bind(joined, list.length, username).run();
+            updated++;
+        }
+        const propagation = { ok: 0, failed: 0, skipped: 0 };
+        const useHost = host || sync.publicHost || "";
+        for (let i = 0; i < usernames.length; i += 5) {
+            const chunk = usernames.slice(i, i + 5);
+            const results = await Promise.all(chunk.map((u) => this.propagateLocalChange(env, u, useHost).catch(() => ({ status: "failed" }))));
+            for (const r of results) {
+                if (r && r.status === "ok") propagation.ok++;
+                else if (r && r.status === "failed") propagation.failed++;
+                else propagation.skipped++;
+            }
+        }
+        await this.logSync(env, "info", "clean_ips_applied", "", "", "لیست آی‌پی تمیز (" + list.length + ") روی " + updated + " کاربر متصل به ثنایی اعمال شد");
+        return { success: true, updated, total_linked: usernames.length, clean_ips: list, propagation };
     },
     async cleanIpOptions() {
         try {
@@ -4825,7 +4888,7 @@ const XuiService = {
         const uuid = crypto.randomUUID();
         const todayUtc = Math.floor(Date.now() / 86400000) * 86400000;
         await env.DB.prepare("INSERT INTO users (username, uuid, limit_gb, expiry_days, ips, connection_type, tls, port, fingerprint, used_gb, local_used_gb, xui_used_gb, lifetime_used_gb, created_at, is_active, user_socks5, ip_operator, ip_count, auto_rotate_ip, rotate_time, auto_rotate_user_proxy, start_on_first_connect, trojan_hash, enable_direct, last_reset_vol_time, last_reset_req_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-            .bind(email, uuid, client.total > 0 ? client.total / 1073741824 : null, exp.expiry_days, ips || null, "vless", "on", "443", "chrome", usedGb, 0, usedGb, usedGb, exp.created_at, client.enable ? 1 : 0, proxies.length ? JSON.stringify(proxies) : null, "all|mixed", 1, 0, 0, 1, exp.start_on_first_connect, sha224Pure(uuid), 0, todayUtc, todayUtc).run();
+            .bind(email, uuid, client.total > 0 ? client.total / 1073741824 : null, exp.expiry_days, ips || null, "vless", "on", "443", "chrome", usedGb, 0, usedGb, usedGb, exp.created_at, client.enable ? 1 : 0, proxies.length ? JSON.stringify(proxies) : null, "all|mixed", ips ? ips.split("\n").filter(Boolean).length : 1, 0, 0, 1, exp.start_on_first_connect, sha224Pure(uuid), 0, todayUtc, todayUtc).run();
         const proxyComplete = proxies.length >= proxySet.targetCountries.length;
         await env.DB.prepare("INSERT INTO xui_links (username, client_email, sub_id, inbound_ids, last_up, last_down, local_baseline_gb, client_total_bytes, client_used_bytes, managed, client_enable, proxy_topup_at, proxy_countries_sig, last_sync_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
             .bind(email, email, client.subId || "", JSON.stringify(client.inboundIds || []), client.up, client.down, usedGb, xuiNum(client.total), xuiNum(client.up) + xuiNum(client.down), 1, client.enable ? 1 : 0, proxyComplete ? Date.now() : Date.now() - 3000000, proxySet.signature).run();
@@ -4859,6 +4922,90 @@ const XuiService = {
             if (user) user.is_active = cur;
         }
         return fieldsChanged || (stored !== null && stored !== cur);
+    },
+    async detectNewClients(env, opts = {}) {
+        // v1.11.0: cron no longer reconciles everyone. It only checks
+        // the Sanaei client identities; existing clients stay untouched
+        // until a manual per-client/overall sync. Only a newly appeared
+        // active client gets provisioned/linked + external sub.
+        const counts = { checked: 0, baseline: false, newClients: 0, created: 0, linked: 0, externalAdded: 0, pending: 0, errors: 0, configured: true };
+        let lock = null;
+        try {
+            const cfg = await this.getConfig(env);
+            if (!this.isConfigured(cfg)) return { ...counts, configured: false };
+            const sync = await this.getSyncSettings(env);
+            if (!sync.autoProvision) { await this.setSetting(env, "xui_last_check_at", Date.now()); return counts; }
+            lock = await this.acquireDbLock(env, "xui_reconcile_lock", 45000, 0);
+            if (!lock) return { ...counts, locked: true };
+            const host = String(opts.host || sync.publicHost || env.PUBLIC_HOSTNAME || "");
+            sync.cleanIpResolved = await this.resolveCleanIp(env, sync, host);
+            const clients = await this.listClients(env, true, 0);
+            counts.checked = clients.length;
+            await this.setSetting(env, "xui_last_check_at", Date.now());
+            if (!clients.length) return counts; // empty list = outage guard, never wipe known set
+            const linkRows = (await env.DB.prepare("SELECT * FROM xui_links").all()).results || [];
+            const linkedEmails = new Set(linkRows.map((l) => l.client_email));
+            const linkedSubIds = new Set(linkRows.filter((l) => l.sub_id).map((l) => l.sub_id));
+            const currentEmails = clients.map((c) => c.email);
+            if (!sync.knownBaseline) {
+                // First run after upgrade: baseline everyone who already
+                // exists so they are not all treated as new.
+                const known = [...new Set([...currentEmails, ...linkedEmails])];
+                await this.setSetting(env, "xui_known_clients", JSON.stringify(known));
+                await this.setSetting(env, "xui_known_baseline_v111", "1");
+                counts.baseline = true;
+                return counts;
+            }
+            const known = new Set((sync.knownClients || []).filter((e) => currentEmails.includes(e) || linkedEmails.has(e)));
+            const fresh = clients.filter((c) => !known.has(c.email) && !(c.subId && linkedSubIds.has(c.subId) && !linkedEmails.has(c.email)));
+            // Renamed client (same subId, new email): known, not new.
+            for (const c of clients) if (c.subId && linkedSubIds.has(c.subId)) known.add(c.email);
+            counts.newClients = fresh.length;
+            let handled = 0;
+            for (const client of fresh) {
+                if (handled >= 10) { counts.pending++; continue; }
+                if (!this.clientIsActive(client)) { counts.pending++; continue; } // stays unknown until active
+                const retry = await env.DB.prepare("SELECT * FROM xui_retry WHERE client_email = ?").bind(client.email).first().catch(() => null);
+                if (retry && retry.kind === "provision_conflict" && Number(retry.next_retry_at) > Date.now()) { counts.pending++; continue; }
+                handled++;
+                try {
+                    let link = linkRows.find((l) => l.client_email === client.email) || null;
+                    let username = link ? link.username : null;
+                    if (!link) {
+                        const pc = { created: 0, linked: 0, skipped: 0, proxiesAdded: 0 };
+                        username = await this.provisionMirror(env, client, sync, host, pc);
+                        counts.created += pc.created || 0; counts.linked += pc.linked || 0;
+                        if (!username) { counts.pending++; continue; } // conflict: retry after backoff
+                        link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(client.email).first();
+                        if (link) linkRows.push(link);
+                    }
+                    let externalDone = !sync.externalSub;
+                    if (sync.externalSub && link && username) {
+                        const res = await this.ensureExternalSub(env, client, username, host, sync, link, null, { status: true, prefetchedExternalLinks: Array.isArray(client.externalLinks) ? client.externalLinks : undefined });
+                        const st = res && res.status;
+                        if (st === "verified" || st === "added_unverified" || st === "already") { counts.externalAdded++; externalDone = true; }
+                        else if (st === "legacy" || st === "disabled" || st === "no_host") externalDone = true;
+                        // sent_unverified/failed: stays unknown so the next
+                        // check verify-first retries only this new client.
+                    }
+                    if (externalDone) {
+                        known.add(client.email);
+                        await this.setSetting(env, "xui_last_new_client", client.email);
+                        await this.setSetting(env, "xui_last_new_at", Date.now());
+                        await this.logSync(env, "info", "new_client_detected", client.email, username || "", "کلاینت جدید ثنایی شناسایی و ساخته/وصل شد");
+                    } else counts.pending++;
+                } catch (e) {
+                    counts.errors++;
+                    await this.logSync(env, "error", "new_client_failed", client.email, "", String((e && e.message) || e));
+                }
+            }
+            await this.setSetting(env, "xui_known_clients", JSON.stringify([...known]));
+            return counts;
+        } catch (e) {
+            counts.errors++;
+            try { await this.logSync(env, "error", "new_client_check_failed", "", "", String((e && e.message) || e)); } catch (_) {}
+            return counts;
+        } finally { await this.releaseDbLock(env, lock); }
     },
     async reconcile(env, opts = {}) {
         // Batched + time-boxed: at most 10 provisions / 10 top-ups / 10
@@ -5072,11 +5219,11 @@ const XuiService = {
                         if (link.managed) {
                             // نرمال‌سازی آی‌پی: فقط یک آی‌پی تمیز انتخابی (جلوگیری از ~۱۳۰ کانفیگ)
                             const mu = usersByName.get(link.username);
-                            if (mu && sync.cleanIpResolved && ((mu.ips || "") !== sync.cleanIpResolved || mu.auto_rotate_ip !== 0 || mu.ip_count !== 1)) {
+                            if (mu && sync.cleanIpResolved && ((mu.ips || "") !== sync.cleanIpResolved || mu.auto_rotate_ip !== 0 || mu.ip_count !== sync.cleanIpResolved.split("\n").length)) {
                                 if ((counts.ipNormalizeAttempts || 0) < 50) {
                                     counts.ipNormalizeAttempts = (counts.ipNormalizeAttempts || 0) + 1;
-                                    await env.DB.prepare("UPDATE users SET ips = ?, auto_rotate_ip = 0, ip_count = 1 WHERE username = ?").bind(sync.cleanIpResolved, link.username).run();
-                                    mu.ips = sync.cleanIpResolved; mu.auto_rotate_ip = 0; mu.ip_count = 1;
+                                    await env.DB.prepare("UPDATE users SET ips = ?, auto_rotate_ip = 0, ip_count = ? WHERE username = ?").bind(sync.cleanIpResolved, sync.cleanIpResolved.split("\n").length, link.username).run();
+                                    mu.ips = sync.cleanIpResolved; mu.auto_rotate_ip = 0; mu.ip_count = sync.cleanIpResolved.split("\n").length;
                                     counts.ipsNormalized = (counts.ipsNormalized || 0) + 1;
                                 } else counts.pending++;
                             }
@@ -5107,6 +5254,14 @@ const XuiService = {
                 }
                 counts.phase = counts.pendingProvision ? "ساخت" : counts.pendingRepair ? "پروکسی" : counts.pendingExternal ? "اکسترنال ساب" : counts.pending ? "آپدیت" : (counts.deletedInactive && !counts.updated ? "پاک‌سازی" : "آپدیت");
                 if (lastRoutineEmail) await this.setSetting(env, "xui_reconcile_cursor", lastRoutineEmail);
+                // Manual sync handled everyone present: record the known
+                // set so cron detection only fires for later additions.
+                try {
+                    const knownNow = [...new Set([...(sync.knownClients || []), ...clientEmails])];
+                    await this.setSetting(env, "xui_known_clients", JSON.stringify(knownNow));
+                    await this.setSetting(env, "xui_known_baseline_v111", "1");
+                    await this.setSetting(env, "xui_last_check_at", Date.now());
+                } catch (_) {}
                 await this.setSetting(env, "xui_last_sync_at", Date.now());
                 await this.setSetting(env, "xui_last_sync_status", "ok created=" + counts.created + " linked=" + counts.linked + " updated=" + counts.updated + " deleted=" + counts.deleted + " deletedInactive=" + counts.deletedInactive + " proxiesAdded=" + counts.proxiesAdded + " pending=" + counts.pending + " errors=" + counts.errors);
                 return { ...counts, configured: true };
@@ -5285,9 +5440,9 @@ const XuiService = {
             });
             await runStep(5, async () => {
                 const counts = { proxiesAdded: 0, topups: 0, topupAttempts: 0, pending: 0, pendingRepair: 0 };
-                if (link.managed && sync.cleanIpResolved && ((user.ips || "") !== sync.cleanIpResolved || user.auto_rotate_ip !== 0 || user.ip_count !== 1)) {
-                    await env.DB.prepare("UPDATE users SET ips = ?, auto_rotate_ip = 0, ip_count = 1 WHERE username = ?").bind(sync.cleanIpResolved, username).run();
-                    user.ips = sync.cleanIpResolved; user.auto_rotate_ip = 0; user.ip_count = 1;
+                if (link.managed && sync.cleanIpResolved && ((user.ips || "") !== sync.cleanIpResolved || user.auto_rotate_ip !== 0 || user.ip_count !== sync.cleanIpResolved.split("\n").length)) {
+                    await env.DB.prepare("UPDATE users SET ips = ?, auto_rotate_ip = 0, ip_count = ? WHERE username = ?").bind(sync.cleanIpResolved, sync.cleanIpResolved.split("\n").length, username).run();
+                    user.ips = sync.cleanIpResolved; user.auto_rotate_ip = 0; user.ip_count = sync.cleanIpResolved.split("\n").length;
                 }
                 await this.topUpMirrorProxies(env, client, link, user, sync, counts);
                 const proxies = this.parseMirrorProxies(user).filter((e) => e && typeof e === "object" && e.country && e.proxy);
@@ -5529,10 +5684,10 @@ const XuiService = {
             if (url.pathname === "/api/xui/settings" && request.method === "GET") {
                 const cfg = await this.getConfig(env);
                 const sync = await this.getSyncSettings(env);
-                sync.cleanIp = await this.resolveCleanIp(env, sync, url.hostname);
+                sync.cleanIpResolved = await this.resolveCleanIp(env, sync, url.hostname);
                 const mirrorRows = (await env.DB.prepare("SELECT managed FROM xui_links").all().catch(() => ({ results: [] }))).results || [];
                 const pendingMatch = String(sync.lastSyncStatus || "").match(/pending=(\d+)/);
-                return json({ success: true, configured: this.isConfigured(cfg), mirror_count: mirrorRows.filter((l) => l.managed).length, pending_count: pendingMatch ? parseInt(pendingMatch[1]) || 0 : 0, panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ip_options: await this.cleanIpOptions(), last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, sync_log: await this.getSyncLog(env, 20) });
+                return json({ success: true, configured: this.isConfigured(cfg), mirror_count: mirrorRows.filter((l) => l.managed).length, pending_count: pendingMatch ? parseInt(pendingMatch[1]) || 0 : 0, panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ips: (sync.cleanIps || []).join("\n"), clean_ip_options: await this.cleanIpOptions(), last_check_at: sync.lastCheckAt, last_new_client: sync.lastNewClient, last_new_at: sync.lastNewAt, last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, sync_log: await this.getSyncLog(env, 20) });
             }
             if (url.pathname === "/api/xui/settings" && request.method === "POST") {
                 const body = await request.json().catch(() => ({}));
@@ -5555,15 +5710,26 @@ const XuiService = {
                     stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_countries_count', ?)").bind(String(normalizedCountries)));
                     stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_countries_all_migrated', '1')"));
                 }
-                if (body.clean_ip !== undefined) {
+                if (body.clean_ips !== undefined) {
+                    const parsed = this.parseCleanIpList(body.clean_ips);
+                    if (parsed.invalid.length) return json({ success: false, error: "آی‌پی/دامنه نامعتبر در لیست: " + parsed.invalid.map((x) => "خط " + x.line + " («" + x.value + "»)" ).join("، "), invalid_lines: parsed.invalid }, 400);
+                    stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_clean_ips', ?)").bind(parsed.list.join("\n")));
+                    stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_clean_ip', ?)").bind(parsed.list[0] || ""));
+                } else if (body.clean_ip !== undefined) {
                     const cip = String(body.clean_ip || "").trim();
-                    if (cip && !/^[a-zA-Z0-9.\-\[\]:]+$/.test(cip)) return json({ success: false, error: "آی‌پی/دامنه تمیز معتبر نیست" }, 400);
+                    if (cip && !this.isValidCleanIp(cip)) return json({ success: false, error: "آی‌پی/دامنه تمیز معتبر نیست" }, 400);
                     stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_clean_ip', ?)").bind(cip));
+                    stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_clean_ips', ?)").bind(cip));
                 }
                 if (body.public_host) stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('xui_public_host', ?)").bind(String(body.public_host).trim()));
                 await env.DB.batch(stmts);
                 XUI_CACHE.clients = null; XUI_CACHE.cookie = null; XUI_CACHE.links.clear();
                 return json({ success: true });
+            }
+            if (url.pathname === "/api/xui/clean-ips/apply" && request.method === "POST") {
+                const body = await request.json().catch(() => ({}));
+                const result = await this.applyCleanIpsToLinked(env, url.hostname, body.clean_ips);
+                return json(result, result.success ? 200 : 400);
             }
             if (url.pathname === "/api/xui/test" && request.method === "POST") {
                 const clients = await this.listClients(env, true);
@@ -8932,6 +9098,54 @@ links.push('vle' + 'ss://' + (user.uuid || '') + '@0.0.0.0:1?encryption=none&sec
 			return links.join('\\n');
 		}
 `;
+
+const AUTH_STYLE = `<style>
+.auth-bg{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+.auth-blob{position:absolute;border-radius:9999px;filter:blur(70px);opacity:.55;will-change:transform}
+.auth-blob-a{width:26rem;height:26rem;top:-8rem;inset-inline-start:-6rem;background:radial-gradient(circle,#d4d4d8,transparent 65%);animation:authDrift 16s ease-in-out infinite alternate}
+.auth-blob-b{width:22rem;height:22rem;bottom:-7rem;inset-inline-end:-5rem;background:radial-gradient(circle,#a1a1aa,transparent 65%);animation:authDrift 20s ease-in-out infinite alternate-reverse}
+.dark .auth-blob-a{background:radial-gradient(circle,#3f3f46,transparent 65%)}
+.dark .auth-blob-b{background:radial-gradient(circle,#27272a,transparent 65%)}
+.auth-grid{position:absolute;inset:0;background-image:linear-gradient(to left,rgba(0,0,0,.045) 1px,transparent 1px),linear-gradient(to bottom,rgba(0,0,0,.045) 1px,transparent 1px);background-size:44px 44px;mask-image:radial-gradient(ellipse at center,black 30%,transparent 78%);animation:authGrid 24s linear infinite}
+.dark .auth-grid{background-image:linear-gradient(to left,rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.05) 1px,transparent 1px)}
+@keyframes authDrift{from{transform:translate(0,0) scale(1)}to{transform:translate(3.5rem,2.5rem) scale(1.12)}}
+@keyframes authGrid{from{background-position:0 0}to{background-position:44px 44px}}
+.auth-card{animation:authIn .55s cubic-bezier(.16,1,.3,1) both;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+@keyframes authIn{from{opacity:0;transform:translateY(18px) scale(.98)}to{opacity:1;transform:none}}
+.auth-logo{animation:authFloat 5s ease-in-out infinite}
+@keyframes authFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+.auth-shake{animation:authShake .45s ease-in-out}
+@keyframes authShake{0%,100%{transform:translateX(0)}20%{transform:translateX(-9px)}40%{transform:translateX(9px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}
+.auth-spinner{display:inline-block;width:1rem;height:1rem;border-radius:9999px;border:2px solid currentColor;border-top-color:transparent;animation:authSpin .7s linear infinite;vertical-align:-3px}
+@keyframes authSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.auth-blob,.auth-grid,.auth-card,.auth-logo,.auth-shake{animation:none!important}}
+</style>`;
+const AUTH_BG = `<div class="auth-bg" aria-hidden="true"><div class="auth-blob auth-blob-a"></div><div class="auth-blob auth-blob-b"></div><div class="auth-grid"></div></div>`;
+const AUTH_LOGO = `<div class="auth-logo mx-auto mb-3 w-16 h-16 rounded-3xl bg-black dark:bg-white text-white dark:text-black flex items-center justify-center shadow-xl"><svg class="w-9 h-9" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg></div>
+		<p class="text-center text-lg font-black tracking-tight text-gray-900 dark:text-white" dir="ltr">Blue Worker</p>`;
+const AUTH_JS = `
+		function togglePasswordVisibility(id, btn) {
+			const input = document.getElementById(id);
+			if (!input) return;
+			const show = input.type === 'password';
+			input.type = show ? 'text' : 'password';
+			if (btn) { btn.setAttribute('aria-label', show ? 'پنهان کردن رمز' : 'نمایش رمز'); btn.classList.toggle('text-black', show); btn.classList.toggle('dark:text-white', show); }
+			input.focus();
+		}
+		function authShowError(id, cardId, message) {
+			const box = document.getElementById(id);
+			if (box) { box.textContent = message; box.classList.remove('hidden'); }
+			const card = document.getElementById(cardId);
+			if (card) { card.classList.remove('auth-shake'); void card.offsetWidth; card.classList.add('auth-shake'); }
+		}
+		function authHideError(id) { const box = document.getElementById(id); if (box) box.classList.add('hidden'); }
+		function authSetLoading(btn, loading, label) {
+			if (!btn) return;
+			btn.disabled = loading;
+			btn.innerHTML = loading ? '<span class="auth-spinner"></span> در حال بررسی…' : label;
+		}
+`;
+
 const HTML_TEMPLATES = {
 	nginx: `<!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -9000,66 +9214,52 @@ const HTML_TEMPLATES = {
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>تعریف رمز عبور پـنـل</title>
+	<title>تعریف رمز عبور پنل</title>
 	${COMMON_HEAD}
+	${AUTH_STYLE}
 </head>
 <body class="bg-gray-50 text-gray-900 dark:bg-amoled-bg dark:text-zinc-100 min-h-screen flex flex-col items-center justify-center p-4 gap-6">
-	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
-		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
-			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
+	${AUTH_BG}
+	<div id="auth-card" class="auth-card w-full max-w-md bg-white/80 dark:bg-amoled-card/80 border border-gray-200 dark:border-amoled-border rounded-3xl shadow-2xl p-6 sm:p-8 relative z-10">
+		<div class="absolute top-4 left-4 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none" dir="ltr">
+			<span class="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"></span>
 			<span>v${BLUE_WORKER_VERSION}</span>
 		</div>
-		<h2 class="text-xl font-bold mb-2 text-center text-zinc-600 dark:text-zinc-400">تنظیم رمز عبور جدید</h2>
-		<p class="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">این اولین ورود شما به پـنـل مدیریت است. لطفاً رمز عبور خود را تعیین کنید.</p>
+		${AUTH_LOGO}
+		<h2 class="text-xl font-black mt-4 mb-2 text-center text-gray-900 dark:text-white">تنظیم رمز عبور جدید</h2>
+		<p class="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">این اولین ورود شما به پنل مدیریت است. لطفاً رمز عبور خود را تعیین کنید.</p>
+		<div id="setup-error" role="alert" class="hidden mb-4 p-3 rounded-2xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-400 text-xs font-bold text-center"></div>
 		<form onsubmit="handleSetup(event)" class="space-y-4">
 			<div>
-				<label class="block text-sm font-medium mb-1.5">رمز عبور</label>
-				<input type="password" id="password" class="w-full px-3 py-2 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md focus:outline-none focus:ring-2 focus:ring-zinc-500 text-sm text-center font-mono" required minlength="4">
+				<label class="block text-sm font-bold mb-1.5" for="password">رمز عبور</label>
+				<div class="relative">
+					<input type="password" id="password" autocomplete="new-password" autofocus class="w-full px-3 py-3 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-zinc-500 text-sm text-center font-mono" required minlength="4">
+					<button type="button" aria-label="نمایش رمز" onclick="togglePasswordVisibility('password', this)" class="absolute inset-y-0 left-2 my-auto w-9 h-9 flex items-center justify-center text-zinc-500 hover:text-black dark:hover:text-white transition"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg></button>
+				</div>
 			</div>
 			<div>
-				<label class="block text-sm font-medium mb-1.5">تکرار رمز عبور</label>
-				<input type="password" id="confirm-password" class="w-full px-3 py-2 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md focus:outline-none focus:ring-2 focus:ring-zinc-500 text-sm text-center font-mono" required minlength="4">
+				<label class="block text-sm font-bold mb-1.5" for="confirm-password">تکرار رمز عبور</label>
+				<div class="relative">
+					<input type="password" id="confirm-password" autocomplete="new-password" class="w-full px-3 py-3 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-zinc-500 text-sm text-center font-mono" required minlength="4">
+					<button type="button" aria-label="نمایش رمز" onclick="togglePasswordVisibility('confirm-password', this)" class="absolute inset-y-0 left-2 my-auto w-9 h-9 flex items-center justify-center text-zinc-500 hover:text-black dark:hover:text-white transition"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg></button>
+				</div>
 			</div>
-			<button type="submit" id="submit-btn" class="w-full py-2.5 bg-transparent border-2 border-green-600 text-green-700 hover:bg-green-900/20 hover:text-green-800 dark:border-green-500 dark:text-green-500 dark:hover:bg-green-900/40 dark:hover:text-green-400 font-medium rounded-md text-sm transition font-bold">ثبت و ورود</button>
+			<button type="submit" id="submit-btn" class="w-full min-h-[48px] py-3 bg-black text-white dark:bg-white dark:text-black hover:opacity-85 font-black rounded-2xl text-sm transition shadow-lg">ثبت و ورود</button>
 		</form>
-	</div>
-	<div class="flex flex-col gap-4 relative z-10 w-full max-w-md">
-		<div class="flex flex-wrap items-center gap-3 sm:gap-4 justify-center">
-			<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-black dark:hover:text-white group">
-				<svg class="w-5 h-5 group-hover:scale-110 transition" viewBox="0 0 24 24" fill="currentColor">
-					<path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/>
-				</svg>
-				گیت‌هاب
-			</a>
-			<a href="#" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-zinc-500 dark:hover:text-zinc-400 group">
-				<svg class="w-5 h-5 text-zinc-500 group-hover:scale-110 transition" viewBox="0 0 24 24" fill="currentColor">
-					<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.94-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.37.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .24z"/>
-				</svg>
-				Blue Worker
-			</a>
-		</div>
-		<div class="flex flex-wrap items-center gap-3 sm:gap-4 justify-center">
-			
-			<a href="#" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-red-600 dark:text-red-400 hover:text-red-500 dark:hover:text-red-300 group">
-				<svg class="w-5 h-5 text-red-500 dark:text-red-400 group-hover:scale-110 transition" fill="currentColor" viewBox="0 0 24 24">
-					<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3 9.24 3 10.91 3.81 12 5.08 13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
-				</svg>
-				دونیت
-			</a>
-		</div>
 	</div>
 	${COMMON_TOAST_HTML}
 	<script>
 		${COMMON_TOAST_JS}
 		${COMMON_SHARED_FUNCS_JS};
+		${AUTH_JS}
 		async function handleSetup(event) {
 			event.preventDefault();
+			authHideError('setup-error');
 			const password = document.getElementById('password').value.trim();
 			const confirmPassword = document.getElementById('confirm-password').value.trim();
 			const btn = document.getElementById('submit-btn');
-			if (password !== confirmPassword) { alert('⚠️ رمز عبور و تکرار آن مطابقت ندارند!'); return; }
-			btn.disabled = true;
-			btn.innerText = 'در حال ثبت...';
+			if (password !== confirmPassword) { authShowError('setup-error', 'auth-card', 'رمز عبور و تکرار آن مطابقت ندارند.'); return; }
+			authSetLoading(btn, true, 'ثبت و ورود');
 			try {
 				const res = await fetch('/api/setup-password', {
 					method: 'POST',
@@ -9068,20 +9268,16 @@ const HTML_TEMPLATES = {
 				});
 				const data = await res.json();
 				if (res.ok && data.success) {
-					alert('✅ رمز عبور با موفقیت تنظیم شد. در حال ورود...');
-					setTimeout(() => {
-						window.location.reload();
-					}, 1500);
-				} else { alert('خطا: ' + (data.error || 'عملیات ناموفق بود')); }
+					btn.innerHTML = 'رمز تنظیم شد؛ در حال ورود…';
+					setTimeout(() => { window.location.reload(); }, 900);
+				} else { authShowError('setup-error', 'auth-card', data.error || 'عملیات ناموفق بود.'); authSetLoading(btn, false, 'ثبت و ورود'); }
 			} catch (err) {
-				alert('خطا در ارتباط با سرور');
-			} finally {
-				btn.disabled = false;
-				btn.innerText = 'ثبت و ورود';
+				authShowError('setup-error', 'auth-card', 'خطا در ارتباط با سرور؛ دوباره تلاش کنید.');
+				authSetLoading(btn, false, 'ثبت و ورود');
 			}
 		}
+		document.getElementById('password').focus();
 	</script>
-	${COMMON_WAVES_SCRIPT}
 </body>
 </html>`,
 	login: `<!DOCTYPE html>
@@ -9089,85 +9285,77 @@ const HTML_TEMPLATES = {
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>ورود به پــنــل مدیریت</title>
+	<title>ورود به پنل مدیریت</title>
 	${COMMON_HEAD}
+	${AUTH_STYLE}
 </head>
 <body class="bg-gray-50 text-gray-900 dark:bg-amoled-bg dark:text-zinc-100 min-h-screen flex flex-col items-center justify-center p-4 gap-6">
-	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl p-6 relative z-10">
-		<div class="absolute top-3.5 right-3.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none shadow-sm" dir="ltr">
-			<span class="w-1.5 h-1.5 rounded-full bg-black animate-pulse"></span>
+	${AUTH_BG}
+	<div id="auth-card" class="auth-card w-full max-w-md bg-white/80 dark:bg-amoled-card/80 border border-gray-200 dark:border-amoled-border rounded-3xl shadow-2xl p-6 sm:p-8 relative z-10">
+		<div class="absolute top-4 left-4 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-50 dark:bg-zinc-950/40 border border-zinc-200 dark:border-zinc-800/50 text-[11px] font-mono font-bold text-zinc-600 dark:text-zinc-400 select-none" dir="ltr">
+			<span class="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"></span>
 			<span>v${BLUE_WORKER_VERSION}</span>
 		</div>
+		${AUTH_LOGO}
 		<div id="login-section">
-			<h2 class="text-xl font-bold mb-6 text-center text-zinc-600 dark:text-zinc-400">ورود به پـنـل مدیریت</h2>
+			<h2 class="text-xl font-black mt-4 mb-6 text-center text-gray-900 dark:text-white">ورود به پنل مدیریت</h2>
+			<div id="login-error" role="alert" class="hidden mb-4 p-3 rounded-2xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-400 text-xs font-bold text-center"></div>
 			<form onsubmit="handleLogin(event)" class="space-y-4">
 				<div>
-					<label class="block text-sm font-medium mb-1.5">رمز عبور</label>
-					<input type="password" id="password" class="w-full px-3 py-2 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md focus:outline-none focus:ring-2 focus:ring-zinc-500 text-sm text-center font-mono" required>
+					<label class="block text-sm font-bold mb-1.5" for="password">رمز عبور</label>
+					<div class="relative">
+						<input type="password" id="password" autocomplete="current-password" autofocus class="w-full px-3 py-3 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-zinc-500 text-sm text-center font-mono" required>
+						<button type="button" id="password-toggle" aria-label="نمایش رمز" onclick="togglePasswordVisibility('password', this)" class="absolute inset-y-0 left-2 my-auto w-9 h-9 flex items-center justify-center text-zinc-500 hover:text-black dark:hover:text-white transition"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg></button>
+					</div>
 				</div>
-				<button type="submit" id="submit-btn" class="w-full py-2.5 bg-transparent border-2 border-green-600 text-green-700 hover:bg-green-900/20 hover:text-green-800 dark:border-green-500 dark:text-green-500 dark:hover:bg-green-900/40 dark:hover:text-green-400 font-medium rounded-md text-sm transition font-bold">ورود</button>
+				<button type="submit" id="submit-btn" class="w-full min-h-[48px] py-3 bg-black text-white dark:bg-white dark:text-black hover:opacity-85 font-black rounded-2xl text-sm transition shadow-lg">ورود</button>
 			</form>
-			<div class="mt-4 pt-3 border-t border-gray-150 dark:border-amoled-border text-center">
-				<button type="button" onclick="toggleRecovery(true)" class="w-full py-2.5 bg-zinc-50/60 hover:bg-zinc-100 dark:bg-zinc-950/20 dark:hover:bg-zinc-900/40 border border-zinc-300 dark:border-zinc-700/60 text-zinc-700 dark:text-zinc-400 rounded-md text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm">
+			<div class="mt-4 pt-4 border-t border-gray-200 dark:border-amoled-border text-center">
+				<button type="button" onclick="toggleRecovery(true)" class="w-full min-h-[44px] py-2.5 bg-zinc-50/60 hover:bg-zinc-100 dark:bg-zinc-950/20 dark:hover:bg-zinc-900/40 border border-zinc-300 dark:border-zinc-700/60 text-zinc-700 dark:text-zinc-400 rounded-2xl text-xs font-bold transition flex items-center justify-center gap-1.5">
 					<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"></path></svg>
-					<span>بازیابی رمز عبور پـنـل</span>
+					<span>بازیابی رمز عبور پنل</span>
 				</button>
 			</div>
 		</div>
 		<div id="recovery-section" class="hidden">
-			<h2 class="text-xl font-bold mb-4 text-center text-zinc-600 dark:text-zinc-400">بازیابی رمز پـنـل</h2>
-			<div class="mb-5 p-3 bg-zinc-50 dark:bg-zinc-900/20 border border-zinc-200 dark:border-zinc-800/50 rounded-md text-xs leading-relaxed text-zinc-800 dark:text-zinc-300">
-				برای احراز هویت و اثبات مالکیت پـنـل، از طریق دکمه زیر وارد کلودفلر شوید و توکن دریافتی را کپی کرده و در کادر زیر وارد کنید.
-				<a href="https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22page%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22workers_kv_storage%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22d1%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%2C%7B%22key%22%3A%22workers_subdomain%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_analytics%22%2C%22type%22%3A%22read%22%7D%5D&accountId=*&zoneId=all&name=Blue-Worker-Deployer-Token" target="_blank" class="mt-3 w-full flex items-center justify-center gap-2 py-2 bg-transparent border-2 border-green-600 text-green-700 hover:bg-green-900/20 hover:text-green-800 dark:border-green-500 dark:text-green-500 dark:hover:bg-green-900/40 dark:hover:text-green-400 rounded-md font-bold transition shadow-md">
+			<h2 class="text-xl font-black mt-4 mb-4 text-center text-gray-900 dark:text-white">بازیابی رمز پنل</h2>
+			<div class="mb-5 p-3 bg-zinc-50 dark:bg-zinc-900/20 border border-zinc-200 dark:border-zinc-800/50 rounded-2xl text-xs leading-relaxed text-zinc-800 dark:text-zinc-300">
+				برای احراز هویت و اثبات مالکیت پنل، از طریق دکمه زیر وارد کلودفلر شوید و توکن دریافتی را کپی کرده و در کادر زیر وارد کنید.
+				<a href="https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22page%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22workers_kv_storage%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22d1%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%2C%7B%22key%22%3A%22workers_subdomain%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_analytics%22%2C%22type%22%3A%22read%22%7D%5D&accountId=*&zoneId=all&name=Blue-Worker-Deployer-Token" target="_blank" class="mt-3 w-full min-h-[44px] flex items-center justify-center gap-2 py-2 bg-black text-white dark:bg-white dark:text-black hover:opacity-85 rounded-2xl font-bold transition shadow-md">
 					<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
 					دریافت توکن
 				</a>
 			</div>
+			<div id="recovery-error" role="alert" class="hidden mb-4 p-3 rounded-2xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-400 text-xs font-bold text-center"></div>
 			<form onsubmit="handleRecovery(event)" class="space-y-4">
 				<div>
-					<input type="password" id="api-token" placeholder="توکن را وارد کنید" class="w-full px-3 py-2 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-md focus:outline-none focus:ring-2 focus:ring-zinc-500 text-xs text-center font-mono" required>
+					<input type="password" id="api-token" placeholder="توکن را وارد کنید" class="w-full px-3 py-3 bg-gray-50 dark:bg-amoled-input border border-gray-300 dark:border-amoled-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-zinc-500 text-xs text-center font-mono" required>
 				</div>
 				<div class="flex gap-2 pt-2">
-					<button type="button" onclick="toggleRecovery(false)" class="w-1/3 py-2.5 bg-transparent border-2 border-red-700 text-red-700 hover:bg-red-900/20 hover:text-red-800 dark:border-red-700 dark:text-red-500 dark:hover:bg-red-900/40 dark:hover:text-red-400 font-bold rounded-md text-sm transition shadow-sm">انصراف</button>
-					<button type="submit" id="recover-btn" class="w-2/3 py-2.5 bg-transparent border-2 border-green-600 text-green-700 hover:bg-green-900/20 hover:text-green-800 dark:border-green-500 dark:text-green-500 dark:hover:bg-green-900/40 dark:hover:text-green-400 font-medium rounded-md text-sm transition font-bold">بازیابی رمز پـنـل</button>
+					<button type="button" onclick="toggleRecovery(false)" class="w-1/3 min-h-[48px] py-3 bg-transparent border-2 border-red-700 text-red-700 hover:bg-red-900/20 dark:border-red-700 dark:text-red-500 font-bold rounded-2xl text-sm transition">انصراف</button>
+					<button type="submit" id="recover-btn" class="w-2/3 min-h-[48px] py-3 bg-black text-white dark:bg-white dark:text-black hover:opacity-85 font-black rounded-2xl text-sm transition shadow-lg">بازیابی رمز پنل</button>
 				</div>
 			</form>
 		</div>
 	</div>
-	<div class="flex flex-col gap-4 relative z-10 w-full max-w-md">
-		<div class="flex flex-wrap items-center gap-3 sm:gap-4 justify-center">
-			<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-black dark:hover:text-white group">
-				<svg class="w-5 h-5 group-hover:scale-110 transition" viewBox="0 0 24 24" fill="currentColor">
-					<path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/>
-				</svg>
-				گیت‌هاب
-			</a>
-			<a href="#" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-zinc-500 dark:hover:text-zinc-400 group">
-				<svg class="w-5 h-5 text-zinc-500 group-hover:scale-110 transition" viewBox="0 0 24 24" fill="currentColor">
-					<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.94-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.37.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .24z"/>
-				</svg>
-				Blue Worker
-			</a>
-		</div>
-		<div class="flex flex-wrap items-center gap-3 sm:gap-4 justify-center">
-			
-			<a href="#" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-red-600 dark:text-red-400 hover:text-red-500 dark:hover:text-red-300 group">
-				<svg class="w-5 h-5 text-red-500 dark:text-red-400 group-hover:scale-110 transition" fill="currentColor" viewBox="0 0 24 24">
-					<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3 9.24 3 10.91 3.81 12 5.08 13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
-				</svg>
-				دونیت
-			</a>
-		</div>
+	<div class="flex flex-wrap items-center gap-3 justify-center relative z-10 w-full max-w-md">
+		<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white/80 dark:bg-amoled-card/80 border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-black dark:hover:text-white">
+			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/></svg>
+			گیت‌هاب
+		</a>
+		<span class="flex items-center gap-2 px-4 py-2 bg-white/80 dark:bg-amoled-card/80 border border-gray-200 dark:border-amoled-border rounded-full shadow-sm text-sm font-bold text-gray-700 dark:text-zinc-300" dir="ltr">Blue Worker</span>
 	</div>
 	${COMMON_TOAST_HTML}
 	<script>
 		${COMMON_TOAST_JS}
 		${COMMON_SHARED_FUNCS_JS}
+		${AUTH_JS}
 		async function handleLogin(event) {
 			event.preventDefault();
+			authHideError('login-error');
 			const password = document.getElementById('password').value.trim();
 			const btn = document.getElementById('submit-btn');
-			btn.disabled = true;
+			authSetLoading(btn, true, 'ورود');
 			try {
 				const res = await fetch('/api/login', {
 					method: 'POST',
@@ -9176,12 +9364,16 @@ const HTML_TEMPLATES = {
 				});
 				const data = await res.json();
 				if (res.ok && data.success) {
+					btn.innerHTML = 'در حال ورود…';
 					window.location.reload();
-				} else { alert(data.error || '❌ رمز عبور اشتباه است'); }
+				} else {
+					authShowError('login-error', 'auth-card', data.error || 'رمز عبور اشتباه است؛ دوباره تلاش کنید.');
+					authSetLoading(btn, false, 'ورود');
+					document.getElementById('password').select();
+				}
 			} catch (err) {
-				alert('خطا در ارتباط با سرور');
-			} finally {
-				btn.disabled = false;
+				authShowError('login-error', 'auth-card', 'خطا در ارتباط با سرور؛ دوباره تلاش کنید.');
+				authSetLoading(btn, false, 'ورود');
 			}
 		}
 		function toggleRecovery(show) {
@@ -9193,10 +9385,10 @@ const HTML_TEMPLATES = {
 		}
 		async function handleRecovery(event) {
 			event.preventDefault();
+			authHideError('recovery-error');
 			const apiToken = document.getElementById('api-token').value;
 			const btn = document.getElementById('recover-btn');
-			btn.disabled = true;
-			btn.innerText = 'در حال بررسی...';
+			authSetLoading(btn, true, 'بازیابی رمز پنل');
 			try {
 				const res = await fetch('/api/recover', {
 					method: 'POST',
@@ -9205,20 +9397,19 @@ const HTML_TEMPLATES = {
 				});
 				const data = await res.json();
 				if (res.ok && data.success) {
-					alert('✅ رمز عبور با موفقیت حذف شد. در حال انتقال به صفحه تنظیمات اولیه...');
-					setTimeout(() => {
-						window.location.reload();
-					}, 1500);
-				} else { alert('❌ ' + (data.error || 'خطا در تایید اطلاعات')); }
+					btn.innerHTML = 'رمز حذف شد؛ در حال انتقال…';
+					setTimeout(() => { window.location.reload(); }, 1200);
+				} else {
+					authShowError('recovery-error', 'auth-card', data.error || 'خطا در تایید اطلاعات.');
+					authSetLoading(btn, false, 'بازیابی رمز پنل');
+				}
 			} catch (err) {
-				alert('خطا در ارتباط با سرور');
-			} finally {
-				btn.disabled = false;
-				btn.innerText = 'بازیابی رمز پـنـل';
+				authShowError('recovery-error', 'auth-card', 'خطا در ارتباط با سرور؛ دوباره تلاش کنید.');
+				authSetLoading(btn, false, 'بازیابی رمز پنل');
 			}
 		}
+		document.getElementById('password').focus();
 	</script>
-	${COMMON_WAVES_SCRIPT}
 </body>
 </html>`,
 	panel: `
@@ -11141,13 +11332,12 @@ const HTML_TEMPLATES = {
 								<p class="flex items-center gap-2 text-[11px] font-black text-gray-800 dark:text-zinc-100"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>رفتار همگام‌سازی</p>
 								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300 cursor-pointer"><span>ساخت خودکار کاربر لوکال برای هر کلاینت ثنایی</span><input type="checkbox" id="xui-auto-provision" class="w-4 h-4 cursor-pointer" style="accent-color:#16a34a"></label>
 								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300 cursor-pointer"><span>افزودن خودکار اکسترنال ساب به کلاینت ثنایی</span><input type="checkbox" id="xui-external-sub" class="w-4 h-4 cursor-pointer" style="accent-color:#16a34a"></label>
-								<p class="text-[11px] text-gray-500 dark:text-zinc-400">فقط اشتراک‌های فعال همگام‌سازی می‌شوند؛ غیرفعال یا منقضی‌شده‌ها در همگام‌سازی دستی از لوکال پاک می‌شوند و با فعال‌شدن دوباره ساخته می‌شوند.</p>
+								<p class="text-[11px] text-gray-500 dark:text-zinc-400">همگام‌سازی خودکار فقط وقتی کلاینت جدیدی به ثنایی اضافه شود انجام می‌شود؛ کلاینت‌های موجود فقط با همگام‌سازی دستی تکی یا کلی به‌روز می‌شوند.</p>
 								<label class="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-700 dark:text-zinc-300"><span>تعداد کشورها (پروکسی؛ پیش‌فرض ۱۲ کشور منتخب، ۱- = همه کشورها)</span><input type="number" id="xui-countries-count" min="-1" max="200" value="0" class="w-16 p-1.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-lg text-xs text-center text-gray-900 dark:text-zinc-100"></label>
-								<label class="block text-[11px] font-bold text-gray-700 dark:text-zinc-300">آی‌پی/دامنه تمیز آینه‌ها (فقط یکی برای همه؛ خالی = اولین آی‌پی لیست)</label>
-								<div class="grid grid-cols-2 gap-2">
-									<select id="xui-clean-ip-select" onchange="document.getElementById('xui-clean-ip').value=this.value" class="w-full p-2 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-lg text-xs text-gray-900 dark:text-zinc-100" dir="ltr"><option value="">پیش‌فرض (اولین آی‌پی)</option></select>
-									<input type="text" id="xui-clean-ip" dir="ltr" placeholder="یا دستی وارد کنید" class="w-full p-2 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-lg text-xs text-gray-900 dark:text-zinc-100">
-								</div>
+								<label class="block text-[11px] font-bold text-gray-700 dark:text-zinc-300" for="xui-clean-ips">لیست آی‌پی تمیز خودت (هر خط یک آی‌پی یا دامنه)</label>
+								<textarea id="xui-clean-ips" dir="ltr" rows="4" placeholder="1.0.0.168&#10;cdn.example.net" class="w-full p-2.5 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-xl text-xs font-mono text-gray-900 dark:text-zinc-100"></textarea>
+								<button type="button" id="xui-clean-ips-apply-btn" onclick="applyCleanIpsToLinked()" class="w-full py-2.5 bg-black text-white dark:bg-white dark:text-black font-bold rounded-xl text-xs">اعمال روی کلاینت‌های متصل به ثنایی</button>
+								<p id="xui-clean-ips-status" class="text-[11px] text-gray-500 dark:text-zinc-400"></p>
 							</div>
 							<div class="rounded-xl border border-gray-200 dark:border-zinc-800 p-3 space-y-2">
 								<p class="flex items-center gap-2 text-[11px] font-black text-gray-800 dark:text-zinc-100"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>وضعیت</p>
@@ -11157,6 +11347,7 @@ const HTML_TEMPLATES = {
 								</div>
 								<button type="button" id="xui-reconcile-btn" onclick="reconcileXuiNow()" class="w-full py-2.5 bg-black text-white dark:bg-white dark:text-black font-bold rounded-xl text-xs">همگام‌سازی همه</button>
 								<p id="xui-sync-status" class="text-[11px] text-gray-500 dark:text-zinc-400"></p>
+								<p id="xui-new-client-status" class="text-[11px] text-gray-500 dark:text-zinc-400"></p>
 							</div>
 							<details id="xui-log-details" class="rounded-xl border border-gray-200 dark:border-zinc-800 p-3 space-y-2">
 								<summary class="flex items-center gap-2 text-[11px] font-black text-gray-800 dark:text-zinc-100 cursor-pointer"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>لاگ همگام‌سازی</summary>
@@ -15354,15 +15545,15 @@ window.fillPatternihaValues = function() {
 				const ap = document.getElementById('xui-auto-provision'); if (ap) ap.checked = data.auto_provision !== false;
 				const es = document.getElementById('xui-external-sub'); if (es) es.checked = data.external_sub !== false;
 				const cc = document.getElementById('xui-countries-count'); if (cc) cc.value = data.countries_count ?? 0;
-				const cip = document.getElementById('xui-clean-ip'); if (cip) cip.value = data.clean_ip || '';
-				const cips = document.getElementById('xui-clean-ip-select');
-				if (cips) { cips.innerHTML = '<option value="">پیش‌فرض (اولین آی‌پی)</option>' + (data.clean_ip_options || []).map(function(o) { return '<option value="' + xuiEsc(o) + '"' + (o === data.clean_ip ? ' selected' : '') + '>' + xuiEsc(o) + '</option>'; }).join(''); }
+				const cip = document.getElementById('xui-clean-ips'); if (cip) cip.value = data.clean_ips || data.clean_ip || '';
 				const capsule = document.getElementById('xui-conn-capsule');
 				if (capsule) { const okc = !!data.configured; capsule.innerText = okc ? 'تنظیم شده' : 'تنظیم نشده'; capsule.className = 'text-[10px] font-black px-2 py-0.5 rounded-full ' + (okc ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'); }
 				const mc = document.getElementById('xui-mirror-count'); if (mc) mc.innerText = data.mirror_count ?? 0;
 				const pc = document.getElementById('xui-pending-count'); if (pc) pc.innerText = data.pending_count ?? 0;
 				const st = document.getElementById('xui-sync-status');
 				if (st) st.innerText = data.last_sync_at ? ('آخرین همگام‌سازی: ' + new Date(data.last_sync_at).toLocaleString('fa-IR') + ' — ' + (data.last_sync_status || '')) : 'هنوز همگام‌سازی انجام نشده است.';
+				const nc = document.getElementById('xui-new-client-status');
+				if (nc) nc.innerText = 'آخرین چک کلاینت جدید: ' + (data.last_check_at ? new Date(data.last_check_at).toLocaleString('fa-IR') : 'هنوز انجام نشده') + (data.last_new_client ? ' · آخرین کلاینت جدید: ' + data.last_new_client + (data.last_new_at ? ' (' + new Date(data.last_new_at).toLocaleString('fa-IR') + ')' : '') : '');
 				const lg = document.getElementById('xui-sync-log');
 				if (lg) lg.innerHTML = (data.sync_log || []).map(function(l) { return '<p class="text-[10px] ' + (l.level === 'error' ? 'text-red-500' : l.level === 'warn' ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-zinc-400') + '">' + xuiEsc(l.client_email || '') + ' ' + xuiEsc(l.message || l.event || '') + '</p>'; }).join('');
 			} catch (e) {}
@@ -15379,7 +15570,7 @@ window.fillPatternihaValues = function() {
 					auto_provision: document.getElementById('xui-auto-provision').checked,
 					external_sub: document.getElementById('xui-external-sub').checked,
 					countries_count: (function() { const raw = document.getElementById('xui-countries-count').value.trim(); return raw === '' ? 0 : Math.max(-1, parseInt(raw) || 0); })(),
-					clean_ip: document.getElementById('xui-clean-ip').value.trim(),
+					clean_ips: document.getElementById('xui-clean-ips').value,
 					public_host: window.location.host,
 					api_token: document.getElementById('xui-api-token').value.trim(),
 					password: document.getElementById('xui-password').value
@@ -15389,6 +15580,20 @@ window.fillPatternihaValues = function() {
 				else { status.innerText = '❌ ' + (data.error || 'خطا در ذخیره'); }
 			} catch (e) { status.innerText = '❌ خطا در ارتباط با سرور'; }
 			finally { btn.disabled = false; }
+		}
+		async function applyCleanIpsToLinked() {
+			const btn = document.getElementById('xui-clean-ips-apply-btn');
+			const status = document.getElementById('xui-clean-ips-status');
+			btn.disabled = true; const oldText = btn.innerText; btn.innerText = 'در حال اعمال…';
+			try {
+				const res = await fetch('/api/xui/clean-ips/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clean_ips: document.getElementById('xui-clean-ips').value }) });
+				const data = await res.json();
+				if (res.ok && data.success) {
+					status.innerText = '✅ لیست آی‌پی تمیز روی ' + data.updated + ' کاربر متصل به ثنایی اعمال شد.';
+					showToast('آی‌پی تمیز روی ' + data.updated + ' کاربر اعمال شد', 'success');
+				} else status.innerText = '❌ ' + (data.error || 'خطا در اعمال لیست');
+			} catch (e) { status.innerText = '❌ خطا در ارتباط با سرور'; }
+			finally { btn.disabled = false; btn.innerText = oldText; }
 		}
 		async function testXuiConnection() {
 			const btn = document.getElementById('xui-test-btn');
@@ -16309,8 +16514,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.10.2';
+		const CURRENT_VERSION = '1.11.0';
 		const CHANGELOG = {
+			'1.11.0': 'لیست آی‌پی تمیز خودت با اعمال مستقیم روی کلاینت‌های متصل به ثنایی، همگام‌سازی خودکار فقط برای کلاینت جدید ثنایی و بازطراحی صفحه ورود با انیمیشن سبک',
 			'1.10.2': 'سرعت و نمایش همگام‌سازی: خواندن کلاینت یک بار برای همه مرحله‌ها، خواندن موازی اکسترنال با سقف زمانی کل مرحله و جزئیات زنده تلاش، تایمر زنده مرحله و برگشت خودکار پاپ‌آپ با آخرین وضعیت هنگام برگشت به تب',
 			'1.10.1': 'رفع گیر کردن اکسترنال ساب وقتی ثنایی فیلد لینک‌ها را در یک مسیر برنمی‌گرداند: خواندن از چند مسیر، تشخیص خالی از نامعلوم و گزارش دقیق مسیرهای خواندن',
 			'1.10.0': 'همگام‌سازی واقعی مرحله‌به‌مرحله با کار ماندگار سمت سرور: پاپ‌آپ تکی و کلی یکسان، ادامه بعد از رفرش، توقف و ادامه از همان مرحله، ارور دقیق قابل کپی و هندل کندی ثنایی در اکسترنال ساب',
