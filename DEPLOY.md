@@ -271,3 +271,11 @@ longer fall through to the legacy list call, stale client cache is
 served on failure, and errors are friendly Persian instead of raw
 "operation aborted". Version badges are single-sourced from
 BLUE_WORKER_VERSION. Sanaei read-only rules unchanged.
+
+1.8.3 quick-settings feedback: every popup control updates
+optimistically on click (toggle/capsule/selected value/card chips)
+with a saving spinner and inline status; success shows
+«اعمال شد ✓» toast + saved time, failure reverts to the last
+confirmed state with a red toast/status. Rapid clicks queue in
+order (same-control queued changes coalesce to the latest) so the
+final state is preserved. Sanaei read-only rules unchanged.
