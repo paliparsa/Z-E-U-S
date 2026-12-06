@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.9.1";
+const BLUE_WORKER_VERSION = "1.10.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -3263,6 +3263,12 @@ const Router = {
 								const xl = await env.DB.prepare("SELECT username, client_email, managed FROM xui_links WHERE username IN (" + names.map(() => "?").join(",") + ")").bind(...names).all();
 								const byUser = {}; for (const l of (xl.results || [])) { (byUser[l.username] = byUser[l.username] || []).push(l); }
 								for (const u of enrichedUsers) u.xui_links = byUser[u.username] || [];
+								try {
+									const jobs = await env.DB.prepare("SELECT * FROM sync_jobs WHERE username IN (" + names.map(() => "?").join(",") + ") ORDER BY started_at DESC LIMIT 300").bind(...names).all();
+									const byJobUser = {};
+									for (const j of (jobs.results || [])) if (j.username && !byJobUser[j.username]) byJobUser[j.username] = { status: j.status, summary: j.summary || "", finished_at: Number(j.finished_at) || 0, started_at: Number(j.started_at) || 0 };
+									for (const u of enrichedUsers) u.xui_last_sync = byJobUser[u.username] || null;
+								} catch (_) {}
 							}
 						} catch (_) {}
 						let cfReqs = { today: 0, total: 0, d1Reads: 0, d1Writes: 0 };
@@ -3386,7 +3392,7 @@ const Router = {
 				}
 			}
 		}
-		if (url.pathname.startsWith("/api/xui/")) { return await XuiService.handleApi(request, url, env); }
+		if (url.pathname.startsWith("/api/xui/")) { return await XuiService.handleApi(request, url, env, ctx); }
 			if (url.pathname.startsWith("/api/telegram-proxy/")) { return await handleTelegramProxyApi(request, url, env, ctx); }
 		return new Response(JSON.stringify({ error: "Not Found" }), { status: 404, headers: { "Content-Type": "application/json" } });
 	},
@@ -3429,6 +3435,7 @@ const DbService = {
 			try { await db.prepare("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)").run(); } catch (e) { }
 			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_links (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, client_email TEXT NOT NULL UNIQUE, sub_id TEXT DEFAULT '', inbound_ids TEXT DEFAULT '[]', last_up INTEGER DEFAULT 0, last_down INTEGER DEFAULT 0, last_sync_at TEXT, local_baseline_gb REAL DEFAULT NULL, client_total_bytes INTEGER DEFAULT 0, client_used_bytes INTEGER DEFAULT 0, managed INTEGER DEFAULT 0, client_enable INTEGER DEFAULT NULL, external_sub_url TEXT DEFAULT '', proxy_topup_at INTEGER DEFAULT 0, proxy_countries_sig TEXT DEFAULT '')").run(); } catch (e) { }
 			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_sync_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, level TEXT, event TEXT, client_email TEXT, username TEXT, message TEXT)").run(); } catch (e) { }
+			try { await db.prepare("CREATE TABLE IF NOT EXISTS sync_jobs (id TEXT PRIMARY KEY, type TEXT NOT NULL, email TEXT DEFAULT '', username TEXT DEFAULT '', host TEXT DEFAULT '', status TEXT DEFAULT 'running', current_step INTEGER DEFAULT 0, steps TEXT DEFAULT '[]', counters TEXT DEFAULT '{}', error TEXT DEFAULT '', summary TEXT DEFAULT '', stop_requested INTEGER DEFAULT 0, started_at INTEGER DEFAULT 0, updated_at INTEGER DEFAULT 0, heartbeat_at INTEGER DEFAULT 0, finished_at INTEGER DEFAULT 0)").run(); } catch (e) { }
 			try { await db.prepare("CREATE TABLE IF NOT EXISTS xui_retry (client_email TEXT PRIMARY KEY, kind TEXT DEFAULT '', retry_count INTEGER DEFAULT 0, next_retry_at INTEGER DEFAULT 0, last_error TEXT DEFAULT '', updated_at INTEGER DEFAULT 0)").run(); } catch (e) { }
 			try {
 				const { results } = await db.prepare("PRAGMA table_info(users)").all();
@@ -3455,7 +3462,7 @@ const DbService = {
 					if (!existingLinkCols.has(col.name)) { try { await db.prepare(`ALTER TABLE xui_links ADD COLUMN ${col.name} ${col.def}`).run(); } catch (colErr) { } }
 				}
 			} catch (e) { }
-			for (const idxSql of ["CREATE INDEX IF NOT EXISTS idx_users_created_at ON users(created_at)", "CREATE INDEX IF NOT EXISTS idx_xui_links_username ON xui_links(username)", "CREATE INDEX IF NOT EXISTS idx_xui_sync_log_ts ON xui_sync_log(ts)", "CREATE INDEX IF NOT EXISTS idx_xui_sync_log_event_email_ts ON xui_sync_log(event, client_email, ts)", "CREATE INDEX IF NOT EXISTS idx_xui_retry_next ON xui_retry(next_retry_at)"]) { try { await db.prepare(idxSql).run(); } catch (e) { } }
+			for (const idxSql of ["CREATE INDEX IF NOT EXISTS idx_users_created_at ON users(created_at)", "CREATE INDEX IF NOT EXISTS idx_xui_links_username ON xui_links(username)", "CREATE INDEX IF NOT EXISTS idx_xui_sync_log_ts ON xui_sync_log(ts)", "CREATE INDEX IF NOT EXISTS idx_xui_sync_log_event_email_ts ON xui_sync_log(event, client_email, ts)", "CREATE INDEX IF NOT EXISTS idx_xui_retry_next ON xui_retry(next_retry_at)", "CREATE INDEX IF NOT EXISTS idx_sync_jobs_status_started ON sync_jobs(status, started_at)", "CREATE INDEX IF NOT EXISTS idx_sync_jobs_email_started ON sync_jobs(email, started_at)", "CREATE INDEX IF NOT EXISTS idx_sync_jobs_username_started ON sync_jobs(username, started_at)"]) { try { await db.prepare(idxSql).run(); } catch (e) { } }
 			try { await db.prepare("UPDATE users SET ip_limit = max_connections WHERE ip_limit IS NULL AND max_connections IS NOT NULL").run(); } catch (e) { }
 			try { await db.prepare("UPDATE users SET lifetime_used_gb = used_gb WHERE lifetime_used_gb = 0 OR lifetime_used_gb IS NULL").run(); } catch (e) { }
 			try { await db.prepare("UPDATE users SET fingerprint = 'chrome' WHERE fingerprint = 'unsafe'").run(); } catch (e) { }
@@ -3611,7 +3618,7 @@ const XuiService = {
         for (let attempt = 0; ; attempt++) {
             try { r = await doFetch(); break; }
             catch (e) {
-                if (method !== "GET" || attempt >= 1 || !/abort|timed? ?out|fetch failed|network|socket/i.test(String((e && e.message) || e))) throw new Error(this.friendlyError(e));
+                if (method !== "GET" || attempt >= 1 || !/abort|timed? ?out|fetch failed|network|socket/i.test(String((e && e.message) || e))) throw new Error(opts.exactError ? String((e && e.message) || e) : this.friendlyError(e));
             }
         }
         if ((r.status === 401 || r.status === 403) && !cfg.token && cfg.username) {
@@ -3704,7 +3711,7 @@ const XuiService = {
     },
     publicClient(c, linkInfo) {
         const li = linkInfo && typeof linkInfo === "object" ? linkInfo : { username: linkInfo || null, managed: 0 };
-        return { email: c.email, subId: c.subId, enable: c.enable, up: c.up, down: c.down, total: c.total, expiryTime: c.expiryTime, comment: c.comment || "", limitIp: c.limitIp || 0, inboundIds: c.inboundIds, inbounds: c.inbounds, linkedUsername: li.username || null, managed: li.managed ? 1 : 0, mirror: !!(li.username && li.managed) };
+        return { email: c.email, subId: c.subId, enable: c.enable, up: c.up, down: c.down, total: c.total, expiryTime: c.expiryTime, comment: c.comment || "", limitIp: c.limitIp || 0, inboundIds: c.inboundIds, inbounds: c.inbounds, linkedUsername: li.username || null, managed: li.managed ? 1 : 0, mirror: !!(li.username && li.managed), lastSync: li.lastSync || null };
     },
     async getLinks(env, username) {
         const rows = await env.DB.prepare("SELECT * FROM xui_links WHERE username = ?").bind(username).all();
@@ -4010,9 +4017,9 @@ const XuiService = {
         } catch (_) {}
         return map;
     },
-    async getClientRaw(env, email, throwOnError = false) {
+    async getClientRaw(env, email, throwOnError = false, reqOpts = null) {
         try {
-            const obj = await this.request(env, "/clients/get/" + encodeURIComponent(email));
+            const obj = await this.request(env, "/clients/get/" + encodeURIComponent(email), reqOpts || {});
             const raw = (obj && obj.client && typeof obj.client === "object") ? obj.client : obj;
             if (raw && raw.email) return { raw, inboundIds: Array.isArray(obj.inboundIds) ? obj.inboundIds.map(Number) : (Array.isArray(raw.inboundIds) ? raw.inboundIds.map(Number) : []) };
             if (throwOnError) throw new Error("GET /panel/api/clients/get/" + encodeURIComponent(email) + " -> پاسخ بدون کلاینت");
@@ -4382,7 +4389,7 @@ const XuiService = {
         if (!value) { await this.logSync(env, "warn", "external_sub_no_host", client.email, username, "دامنه عمومی پنل هنوز مشخص نیست"); return done(false, { status: "no_host" }); }
         // Already added (and verified, or accepted as unverified) in a
         // previous sync: never re-check/re-POST.
-        if (!(opts && opts.forceRev) && link && link.external_sub_url === value) return done(false, { status: "already" });
+        if (!(opts && opts.forceRev) && link && link.external_sub_url === value && link.external_sub_state !== "sent_unverified") return done(false, { status: "already" });
         // Negative cache: legacy panel without externalLinks support is
         // retried at most once a day (or after a client update clears it).
         if (!(opts && opts.forceRev) && sync.externalUnsupportedUntil && Date.now() < sync.externalUnsupportedUntil) return done(false, { status: "legacy" });
@@ -4390,10 +4397,45 @@ const XuiService = {
         if (counts && (counts.externalAttempts || 0) >= 10) { counts.pending = (counts.pending || 0) + 1; counts.pendingExternal = (counts.pendingExternal || 0) + 1; if (!counts.currentClient) counts.currentClient = client.email; return done(false, { status: "pending" }); }
         if (counts) { counts.externalAttempts = (counts.externalAttempts || 0) + 1; counts.phase = "اکسترنال ساب"; counts.currentClient = client.email; }
         const extEndpoint = "POST /panel/api/clients/" + encodeURIComponent(client.email) + "/externalLinks";
+        // Slow-Sanaei handling (v1.10.0): longer timeout + retries with
+        // backoff for THIS stage only; exact error (endpoint, time,
+        // timeout/HTTP, Sanaei message) is preserved for the popup's
+        // copy-error report. Nothing is wiped on failure.
+        const extTimeoutMs = Math.max(5000, Number(opts && opts.timeoutMs) || 45000);
+        const extAttempts = Math.max(1, Math.min(4, Number(opts && opts.attempts) || 3));
+        const isTimeoutErr = (m) => /abort|timed? ?out|operation aborted/i.test(String(m || ""));
+        const exactDetail = (stage, e) => {
+            const msg = String((e && e.message) || e || "");
+            const http = (msg.match(/HTTP\s+(\d{3})/) || [])[1];
+            return "مرحله: اکسترنال ساب ثنایی و تأیید آن (" + stage + ") | زمان: " + new Date().toISOString()
+                + " | " + (isTimeoutErr(msg) ? "تایم‌اوت پس از " + extTimeoutMs + "ms" : http ? "HTTP " + http : "خطای ارتباط")
+                + " | " + extEndpoint + " | پیام ثنایی: " + msg;
+        };
+        const withExtRetry = async (fn) => {
+            let lastErr = null;
+            for (let attempt = 1; attempt <= extAttempts; attempt++) {
+                try { return await fn(attempt); } catch (e) {
+                    lastErr = e;
+                    const msg = String((e && e.message) || e || "");
+                    if (attempt >= extAttempts || !/abort|timed? ?out|fetch failed|network|socket|HTTP 5\d\d/i.test(msg)) throw e;
+                    await new Promise((r) => setTimeout(r, attempt * 1000));
+                }
+            }
+            throw lastErr;
+        };
+        const markSentUnverified = async (detail) => {
+            try { await env.DB.prepare("UPDATE xui_links SET external_sub_url = ?, external_sub_state = ?, external_sub_retry_at = 0 WHERE client_email = ?").bind(value, "sent_unverified", client.email).run(); } catch (_) {}
+            if (link) { link.external_sub_url = value; link.external_sub_state = "sent_unverified"; link.external_sub_retry_at = 0; }
+            await this.logSync(env, "warn", "external_sub_sent_unverified", client.email, username, detail);
+            return done(false, { status: "sent_unverified", error: detail });
+        };
         const failWithRetry = async (detail) => {
             const retry = await this.noteRetry(env, client.email, "external_sub", detail);
-            try { await env.DB.prepare("UPDATE xui_links SET external_sub_state = ?, external_sub_retry_at = ? WHERE client_email = ?").bind("failed", retry.next, client.email).run(); } catch (_) {}
-            if (link) link.external_sub_retry_at = retry.next;
+            // Preserve prior added/sent state + URL: a slow Sanaei must
+            // never wipe what was already there.
+            const keepState = link && (link.external_sub_state === "added" || link.external_sub_state === "added_unverified" || link.external_sub_state === "sent_unverified");
+            try { await env.DB.prepare("UPDATE xui_links SET external_sub_state = ?, external_sub_retry_at = ? WHERE client_email = ?").bind(keepState ? link.external_sub_state : "failed", retry.next, client.email).run(); } catch (_) {}
+            if (link) { link.external_sub_retry_at = retry.next; if (!keepState) link.external_sub_state = "failed"; }
             await this.logSync(env, "warn", "external_sub_failed", client.email, username, detail);
             return done(false, { status: "failed", error: detail });
         };
@@ -4403,10 +4445,12 @@ const XuiService = {
         // wiping the client's other external links.
         let existing = null;
         try {
-            const got = await this.getClientRaw(env, client.email, true);
+            const got = await withExtRetry(() => this.getClientRaw(env, client.email, true, { timeout: extTimeoutMs, exactError: true }));
             if (Array.isArray(got.raw.externalLinks)) existing = got.raw.externalLinks;
         } catch (e) {
-            return failWithRetry(String((e && e.message) || e) + " | aborted before " + extEndpoint + " to preserve existing externalLinks");
+            const detail = exactDetail("خواندن لینک‌های فعلی", e) + " | POST انجام نشد تا لینک‌های موجود حفظ شوند";
+            if (link && link.external_sub_state === "sent_unverified") return markSentUnverified(detail);
+            return failWithRetry(detail);
         }
         if (existing === null) {
             // Field not exposed anywhere: the current set is UNKNOWN.
@@ -4429,6 +4473,18 @@ const XuiService = {
         // Already present and enabled: done. Present but disabled falls
         // through so the POST below re-enables it.
         const isOwnFeed = (v) => { try { const u = new URL(String(v || "")); const b = new URL(baseValue); return u.host === b.host && u.pathname === b.pathname; } catch (_) { return String(v || "").split("?")[0] === baseValue; } };
+        if (link && link.external_sub_state === "sent_unverified") {
+            // Previous POST may have landed but verification timed out:
+            // read/verify FIRST, never blindly re-POST.
+            const present = existing.find((e) => isOwnFeed(e.value) && e.enable !== false);
+            if (present) {
+                try { await env.DB.prepare("UPDATE xui_links SET external_sub_url = ?, external_sub_state = ?, external_sub_retry_at = 0 WHERE client_email = ?").bind(String(present.value), "added", client.email).run(); } catch (_) {}
+                if (link) { link.external_sub_url = String(present.value); link.external_sub_state = "added"; link.external_sub_retry_at = 0; }
+                await this.logSync(env, "info", "external_sub_added", client.email, username, String(present.value) + " [verified read-back after sent_unverified]");
+                return done(true, { status: "verified", url: String(present.value) });
+            }
+            // Confirmed missing on read-back: fall through to one POST.
+        }
         if (!(opts && opts.forceRev) && existing.some((e) => String(e.value || "") === value && e.enable !== false)) {
             try { await env.DB.prepare("UPDATE xui_links SET external_sub_url = ?, external_sub_state = ?, external_sub_retry_at = 0 WHERE client_email = ?").bind(value, "added", client.email).run(); } catch (_) {}
             if (link) { link.external_sub_url = value; link.external_sub_state = "added"; }
@@ -4441,23 +4497,36 @@ const XuiService = {
         // 'missing' = field exposed but our entry absent/disabled,
         // 'unverified' = panel does not expose externalLinks on read.
         const verifyReadBack = async () => {
-            const got = await this.getClientRaw(env, client.email).catch(() => null);
+            const got = await withExtRetry(() => this.getClientRaw(env, client.email, true, { timeout: extTimeoutMs, exactError: true }));
             if (!got || !Array.isArray(got.raw.externalLinks)) return "unverified";
             return got.raw.externalLinks.some((e) => String(e.value || "") === value && e.enable !== false) ? "verified" : "missing";
         };
         const unsupported = (m) => /404|405|not found|legacy|unknown|unsupported|مسیر|نامعتبر|پشتیبانی نمی/i.test(String(m || ""));
         let primaryError = "";
+        let postSent = false;
         try {
-            await this.request(env, "/clients/" + encodeURIComponent(client.email) + "/externalLinks", { method: "POST", body: { externalLinks: links } });
-            const verdict = await verifyReadBack();
+            await withExtRetry(async () => {
+                postSent = true;
+                return this.request(env, "/clients/" + encodeURIComponent(client.email) + "/externalLinks", { method: "POST", body: { externalLinks: links }, timeout: extTimeoutMs, exactError: true });
+            });
+            let verdict;
+            try { verdict = await verifyReadBack(); }
+            catch (e) {
+                // POST landed, verification timed out: sent, unknown.
+                return markSentUnverified(exactDetail("تأیید خواندن برگشتی", e));
+            }
             if (verdict === "missing") throw new Error(extEndpoint + " -> HTTP 200 but read-back GET /panel/api/clients/get/" + encodeURIComponent(client.email) + " shows externalLinks missing/disabled");
             XUI_CACHE.clients = null;
             await markAdded("", verdict === "verified");
             return done(true, { status: verdict === "verified" ? "verified" : "added_unverified" });
-        } catch (e) { primaryError = String((e && e.message) || e); }
+        } catch (e) {
+            primaryError = String((e && e.message) || e);
+            if (postSent && isTimeoutErr(primaryError)) return markSentUnverified(exactDetail("ارسال اکسترنال ساب", e));
+            primaryError = exactDetail("ارسال اکسترنال ساب", e);
+        }
         // No client-update fallback: updating the full client row could
         // alter totalGB/expiry/traffic, which Blue Worker must never touch.
-        const detail = "externalLinks: " + primaryError;
+        const detail = primaryError;
         if (unsupported(primaryError)) {
             await this.setSetting(env, "xui_external_sub_unsupported_until", Date.now() + 86400000);
             sync.externalUnsupportedUntil = Date.now() + 86400000;
@@ -4744,6 +4813,8 @@ const XuiService = {
                 let provisions = 0;
                 for (let ci = 0; ci < clients.length; ci++) {
                     const client = clients[ci];
+                    if (opts.shouldStop && await opts.shouldStop()) { counts.stopped = true; counts.pending += clients.slice(ci).filter((c) => this.clientIsActive(c)).length; break; }
+                    if (opts.onProgress) { counts.currentClient = client.email; try { await opts.onProgress({ ...counts }); } catch (_) {} }
                     if (Date.now() > deadline) { counts.pending += clients.slice(ci).filter((c) => this.clientIsActive(c)).length; counts.currentClient = client.email; break; }
                     counts.currentClient = client.email;
                     try {
@@ -4812,7 +4883,10 @@ const XuiService = {
                             if (u) { const pxBefore = counts.proxiesAdded; await this.topUpMirrorProxies(env, client, link, u, sync, counts); if (counts.proxiesAdded > pxBefore || counts.pendingRepair) counts.phase = "پروکسی"; }
                         }
                         const user = usersByName.get(link.username);
+                        counts.phase = "آپدیت";
                         if (user) await this.syncUser(env, user, true, clients, linksByUser.get(link.username) || [link]);
+                        counts.phase = "اکسترنال ساب";
+                        if (opts.onProgress) { try { await opts.onProgress({ ...counts }); } catch (_) {} }
                         if (await this.ensureExternalSub(env, client, link.username, host, sync, link, counts)) counts.externalAdded++;
                         const freshClient = (XUI_CACHE.clients || []).find((c) => c.email === client.email) || client;
                         const newEnable = freshClient.enable ? 1 : 0;
@@ -4861,25 +4935,41 @@ const XuiService = {
             ["external", "اکسترنال ساب ثنایی و تأیید آن"],
             ["result", "نتیجه نهایی"]
         ];
-        const steps = [];
+        const steps = Array.isArray(opts.initialSteps) ? opts.initialSteps.map((st) => ({ ...st })) : [];
+        const resumeFrom = Number.isFinite(opts.resumeFrom) ? opts.resumeFrom : 0;
         const startedAt = Date.now();
         const fmtGb = (gb) => {
             const n = Number(gb) || 0;
             return n < 1 ? Math.round(n * 1024) + " MB" : n.toFixed(2) + " GB";
         };
         const fmtBytes = (b) => fmtGb((Number(b) || 0) / 1073741824);
-        const record = (idx, status, detail, durationMs) => {
-            steps[idx] = { id: TITLES[idx][0], title: TITLES[idx][1], status, detail: String(detail || ""), duration_ms: Math.max(0, Math.round(durationMs || 0)) };
+        const record = (idx, status, detail, durationMs, error) => {
+            steps[idx] = { id: TITLES[idx][0], title: TITLES[idx][1], status, detail: String(detail || ""), duration_ms: Math.max(0, Math.round(durationMs || 0)), ...(error ? { error: String(error) } : {}) };
         };
+        const emitStep = async (idx) => { if (opts.onStep) { try { await opts.onStep(idx, { ...steps[idx] }, steps.map((st) => st ? { ...st } : st)); } catch (_) {} } };
         const runStep = async (idx, fn) => {
+            if (idx < resumeFrom && steps[idx] && ["done", "skipped", "warning"].includes(steps[idx].status)) {
+                // Resume: earlier steps keep their recorded result. Setup
+                // steps re-run silently (idempotent) to rebuild context;
+                // the external step is never blindly re-POSTed.
+                if (idx === 6) return { status: steps[idx].status, detail: steps[idx].detail };
+                return fn();
+            }
+            if (opts.shouldStop && await opts.shouldStop()) { const e = new Error("__sync_stopped__"); e.syncStopped = true; throw e; }
             const t0 = Date.now();
+            record(idx, "running", "", 0);
+            await emitStep(idx);
             try {
                 const out = await fn();
                 const status = out && out.status ? out.status : "done";
-                record(idx, status, out && out.detail !== undefined ? out.detail : out, Date.now() - t0);
+                record(idx, status, out && out.detail !== undefined ? out.detail : out, Date.now() - t0, out && out.error);
+                await emitStep(idx);
                 return out;
             } catch (e) {
-                record(idx, "error", this.friendlyError(e), Date.now() - t0);
+                if (e && e.syncStopped) throw e;
+                const exact = String((e && e.message) || e || "");
+                record(idx, "error", exact, Date.now() - t0, exact);
+                await emitStep(idx);
                 throw e;
             }
         };
@@ -4994,18 +5084,25 @@ const XuiService = {
                 const res = await this.ensureExternalSub(env, client, username, host, sync, link, null, { forceRev: Date.now(), status: true });
                 const st = res && res.status;
                 if (st === "verified") return { detail: "ساب لوکال به اکسترنال ساب ثنایی اضافه و با خواندن برگشتی تأیید شد." };
+                if (st === "sent_unverified") return { status: "warning", detail: "ارسال شد، تأیید نامعلوم؛ ثنایی دیر پاسخ داد. دفعه بعد اول خوانده و تأیید می‌شود و دوباره الکی ارسال نمی‌شود.", error: res.error || "" };
                 if (st === "added_unverified" || st === "already") return { detail: "ساب لوکال روی اکسترنال ساب ثنایی هست؛ پنل ثنایی آن را در خواندن برگشتی نشان نمی‌دهد." };
                 if (st === "disabled") return { status: "skipped", detail: "اکسترنال ساب در تنظیمات همگام‌سازی خاموش است." };
                 if (st === "no_host") return { status: "skipped", detail: "دامنه عمومی پنل هنوز مشخص نیست." };
-                throw new Error(st === "legacy" ? "پنل ثنایی اکسترنال ساب را پشتیبانی نمی‌کند؛ ثنایی را به‌روز کنید." : "افزودن اکسترنال ساب ناموفق بود" + (res && res.error ? ": " + this.friendlyError(res.error) : "."));
+                throw new Error(st === "legacy" ? "پنل ثنایی اکسترنال ساب را پشتیبانی نمی‌کند؛ ثنایی را به‌روز کنید." + (res && res.error ? " | " + res.error : "") : (res && res.error ? res.error : "افزودن اکسترنال ساب ناموفق بود."));
             });
             summary = "همگام‌سازی «" + email + "» کامل شد؛ کاربر لوکال «" + username + "» به‌روز است.";
             await runStep(7, async () => ({ detail: summary }));
             await this.logSync(env, "info", "sync_single_done", email, username, summary);
             return { success: true, status: overall, email, username, steps, summary, duration_ms: Date.now() - startedAt };
         } catch (e) {
+            if (e && e.syncStopped) {
+                overall = "stopped";
+                summary = "همگام‌سازی متوقف شد؛ با دکمه ادامه از همان مرحله ادامه پیدا می‌کند.";
+                for (let i = 0; i < TITLES.length; i++) if (!steps[i]) record(i, "pending", "", 0);
+                return { success: false, status: overall, email: email || null, username: username || null, steps, summary, duration_ms: Date.now() - startedAt };
+            }
             overall = "error";
-            summary = this.friendlyError(e);
+            summary = String((e && e.message) || e || "");
             const firstMissing = steps.findIndex((st) => !st);
             skipRest(firstMissing === -1 ? TITLES.length : firstMissing, "به‌خاطر خطای مرحله قبل انجام نشد.");
             for (let i = 0; i < TITLES.length; i++) if (!steps[i]) record(i, "skipped", "به‌خاطر خطای مرحله قبل انجام نشد.", 0);
@@ -5013,7 +5110,203 @@ const XuiService = {
             return { success: false, status: overall, email: email || null, username: username || null, steps, summary, error: summary, duration_ms: Date.now() - startedAt };
         }
     },
-    async handleApi(request, url, env) {
+
+    // ---------- persisted sync jobs (v1.10.0) ----------
+    // Real step-by-step progress: job state lives in D1 (sync_jobs),
+    // the runner updates it before/after EACH step, the popup polls
+    // it (<1s). Refresh/close/reopen finds the active job and shows
+    // the same step. Execution runs via ctx.waitUntil; if the runner
+    // dies (stale heartbeat) resume re-runs remaining steps
+    // idempotently. waitUntil is best-effort on Workers (the platform
+    // may cut very long background work), which is exactly why the
+    // persisted state + resume path exist.
+    syncJobTitles(type) {
+        if (type === "all") return [["cleanup", "پاک‌سازی"], ["provision", "ساخت کاربر لوکال"], ["proxies", "پروکسی"], ["external", "اکسترنال ساب"], ["update", "آپدیت"], ["finish", "پایان"]];
+        return [["read", "خواندن کلاینت از ثنایی"], ["active", "بررسی فعال یا منقضی بودن"], ["local", "ساخت یا پیدا کردن کاربر لوکال"], ["quota", "هماهنگی حجم و انقضا"], ["usage", "تفکیک مصرف لوکال و ثنایی"], ["proxies", "پروکسی‌های VIP و آی‌پی تمیز"], ["external", "اکسترنال ساب ثنایی و تأیید آن"], ["result", "نتیجه نهایی"]];
+    },
+    async ensureSyncJobsTable(env) {
+        try { await env.DB.prepare("CREATE TABLE IF NOT EXISTS sync_jobs (id TEXT PRIMARY KEY, type TEXT NOT NULL, email TEXT DEFAULT '', username TEXT DEFAULT '', host TEXT DEFAULT '', status TEXT DEFAULT 'running', current_step INTEGER DEFAULT 0, steps TEXT DEFAULT '[]', counters TEXT DEFAULT '{}', error TEXT DEFAULT '', summary TEXT DEFAULT '', stop_requested INTEGER DEFAULT 0, started_at INTEGER DEFAULT 0, updated_at INTEGER DEFAULT 0, heartbeat_at INTEGER DEFAULT 0, finished_at INTEGER DEFAULT 0)").run(); } catch (_) {}
+    },
+    publicSyncJob(row) {
+        if (!row) return null;
+        const parse = (v, d) => { try { const x = JSON.parse(v || ""); return x && typeof x === "object" ? x : d; } catch (_) { return d; } };
+        const steps = parse(row.steps, []);
+        const counters = parse(row.counters, {});
+        const finished = steps.filter((st) => st && ["done", "skipped", "error", "warning"].includes(st.status)).length;
+        const percent = row.type === "all" && Number.isFinite(counters.percent) ? counters.percent
+            : steps.length ? Math.round(finished / steps.length * 100) : 0;
+        return {
+            id: row.id, type: row.type, email: row.email || "", username: row.username || "",
+            status: row.status, current_step: Number(row.current_step) || 0,
+            steps, counters, percent,
+            currentClient: counters.currentClient || row.email || "",
+            error: row.error || "", summary: row.summary || "",
+            stop_requested: row.stop_requested ? 1 : 0,
+            started_at: Number(row.started_at) || 0, updated_at: Number(row.updated_at) || 0,
+            heartbeat_at: Number(row.heartbeat_at) || 0, finished_at: Number(row.finished_at) || 0,
+            stale: row.status === "running" && Date.now() - (Number(row.heartbeat_at) || 0) > 20000
+        };
+    },
+    async getSyncJob(env, id) {
+        await this.ensureSyncJobsTable(env);
+        const row = await env.DB.prepare("SELECT * FROM sync_jobs WHERE id = ?").bind(String(id || "")).first();
+        return row || null;
+    },
+    async saveSyncJob(env, job) {
+        const now = Date.now();
+        job.updated_at = now; job.heartbeat_at = now;
+        await env.DB.prepare("UPDATE sync_jobs SET email = ?, username = ?, status = CASE WHEN status = 'stopping' AND ? = 'running' THEN 'stopping' ELSE ? END, current_step = ?, steps = ?, counters = ?, error = ?, summary = ?, stop_requested = MAX(stop_requested, ?), updated_at = ?, heartbeat_at = ?, finished_at = ? WHERE id = ?")
+            .bind(job.email || "", job.username || "", job.status, job.status, Number(job.current_step) || 0,
+                typeof job.steps === "string" ? job.steps : JSON.stringify(job.steps || []),
+                typeof job.counters === "string" ? job.counters : JSON.stringify(job.counters || {}),
+                job.error || "", job.summary || "", job.stop_requested ? 1 : 0,
+                now, now, Number(job.finished_at) || 0, job.id).run();
+    },
+    async createSyncJob(env, type, email, username, host) {
+        await this.ensureSyncJobsTable(env);
+        const now = Date.now();
+        const id = "job_" + now.toString(36) + "_" + Math.random().toString(36).slice(2, 10);
+        const steps = this.syncJobTitles(type).map(([sid, title]) => ({ id: sid, title, status: "pending", detail: "", duration_ms: 0 }));
+        const job = { id, type, email: email || "", username: username || "", host: host || "", status: "running", current_step: 0, steps, counters: { percent: 0, currentClient: email || "" }, error: "", summary: "", stop_requested: 0, started_at: now, updated_at: now, heartbeat_at: now, finished_at: 0 };
+        await env.DB.prepare("INSERT INTO sync_jobs (id, type, email, username, host, status, current_step, steps, counters, error, summary, stop_requested, started_at, updated_at, heartbeat_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(job.id, job.type, job.email, job.username, job.host, job.status, 0, JSON.stringify(steps), JSON.stringify(job.counters), "", "", 0, now, now, now, 0).run();
+        // Prune old finished jobs (keep the latest 100 rows).
+        try { await env.DB.prepare("DELETE FROM sync_jobs WHERE status IN ('done','error','stopped','inactive') AND started_at < ?").bind(now - 7 * 86400000).run(); } catch (_) {}
+        return job;
+    },
+    async activeSyncJob(env) {
+        await this.ensureSyncJobsTable(env);
+        const rows = (await env.DB.prepare("SELECT * FROM sync_jobs WHERE status IN ('running','stopping') ORDER BY started_at DESC LIMIT 1").all()).results || [];
+        return rows[0] || null;
+    },
+    async lastSyncJobsByEmail(env) {
+        const map = new Map();
+        try {
+            await this.ensureSyncJobsTable(env);
+            const rows = (await env.DB.prepare("SELECT * FROM sync_jobs WHERE type = 'single' ORDER BY started_at DESC LIMIT 300").all()).results || [];
+            for (const r of rows) if (r.email && !map.has(r.email)) map.set(r.email, { status: r.status, summary: r.summary || "", finished_at: Number(r.finished_at) || 0, started_at: Number(r.started_at) || 0 });
+        } catch (_) {}
+        return map;
+    },
+    async runSyncJob(env, jobId) {
+        const row = await this.getSyncJob(env, jobId);
+        if (!row) return null;
+        const job = { ...row, steps: JSON.parse(row.steps || "[]"), counters: JSON.parse(row.counters || "{}") };
+        job.status = "running"; job.stop_requested = 0; job.finished_at = 0;
+        await this.saveSyncJob(env, job);
+        const shouldStop = async () => {
+            const r = await this.getSyncJob(env, jobId);
+            return !!(r && r.stop_requested);
+        };
+        try {
+            if (job.type === "all") await this.runAllSyncJob(env, job, shouldStop);
+            else {
+                const resumeFrom = (() => {
+                    const i = job.steps.findIndex((st) => !st || !["done", "skipped", "warning"].includes(st.status));
+                    return i === -1 ? job.steps.length : i;
+                })();
+                const result = await this.syncSingleClient(env, {
+                    email: job.email, username: job.username, host: job.host,
+                    initialSteps: job.steps, resumeFrom,
+                    shouldStop,
+                    onStep: async (idx, step, allSteps) => {
+                        job.steps = allSteps; job.current_step = idx;
+                        if (step && step.error) job.error = step.error;
+                        await this.saveSyncJob(env, job);
+                    }
+                });
+                job.steps = result.steps; job.email = result.email || job.email; job.username = result.username || job.username;
+                job.summary = result.summary || ""; job.error = result.error || (result.success ? "" : result.summary || "");
+                job.status = result.status === "stopped" ? "stopped" : result.success ? (result.status === "inactive" ? "inactive" : "done") : "error";
+                job.current_step = Math.max(0, job.steps.findIndex((st) => st && st.status === "error"));
+                if (job.status === "done" || job.status === "inactive") job.current_step = job.steps.length - 1;
+                job.counters = { ...job.counters, percent: job.status === "done" || job.status === "inactive" ? 100 : job.counters.percent || 0, currentClient: job.email };
+            }
+        } catch (e) {
+            job.status = "error";
+            job.error = String((e && e.message) || e || "");
+            job.summary = job.error;
+        }
+        if (job.status !== "running") job.finished_at = Date.now();
+        await this.saveSyncJob(env, job);
+        return this.publicSyncJob({ ...job, steps: JSON.stringify(job.steps), counters: JSON.stringify(job.counters) });
+    },
+    async runAllSyncJob(env, job, shouldStop) {
+        const phaseIndex = { "پاک‌سازی": 0, "ساخت": 1, "پروکسی": 2, "اکسترنال ساب": 3, "آپدیت": 4 };
+        const agg = { created: 0, linked: 0, deleted: 0, deletedInactive: 0, proxiesAdded: 0, externalAdded: 0, errors: 0, pending: 0, processed: 0, totalWork: 0, percent: 0, currentClient: "" };
+        let maxPhase = 0, lastSave = 0, stopCacheAt = 0, stopCache = false;
+        const cachedShouldStop = async () => {
+            if (Date.now() - stopCacheAt < 1000) return stopCache;
+            stopCacheAt = Date.now(); stopCache = await shouldStop();
+            return stopCache;
+        };
+        const renderPhase = async (phase, force) => {
+            const idx = phaseIndex[phase] !== undefined ? phaseIndex[phase] : 4;
+            maxPhase = Math.max(maxPhase, idx);
+            for (let i = 0; i < job.steps.length; i++) {
+                if (i < maxPhase && job.steps[i].status !== "done") { job.steps[i].status = "done"; job.steps[i].detail = job.steps[i].detail || "انجام شد"; }
+                else if (i === maxPhase) job.steps[i].status = "running";
+            }
+            job.current_step = maxPhase;
+            job.counters = { ...agg };
+            job.steps[maxPhase].detail = "کلاینت فعلی: " + (agg.currentClient || "-") + " · انجام‌شده " + Math.min(agg.processed, agg.totalWork || agg.processed) + "/" + (agg.totalWork || "-")
+                + " · ساخته " + agg.created + " · پاک‌سازی " + (agg.deletedInactive + agg.deleted) + " · پروکسی +" + agg.proxiesAdded + " · اکسترنال " + agg.externalAdded + " · خطا " + agg.errors + " · در صف " + agg.pending;
+            if (force || Date.now() - lastSave >= 700) { lastSave = Date.now(); await this.saveSyncJob(env, job); }
+        };
+        await renderPhase("پاک‌سازی", true);
+        let stopped = false;
+        for (let round = 1; round <= 30; round++) {
+            if (await cachedShouldStop()) { stopped = true; break; }
+            const data = await this.reconcile(env, {
+                force: true, host: job.host, source: "manual", cleanupInactive: true,
+                shouldStop: cachedShouldStop,
+                onProgress: async (counts) => {
+                    agg.currentClient = counts.currentClient || agg.currentClient;
+                    if (counts.totalWork && !agg.totalWork) agg.totalWork = counts.totalWork;
+                    await renderPhase(counts.phase || "آپدیت", false);
+                }
+            });
+            agg.created += data.created || 0; agg.linked += data.linked || 0; agg.deleted += data.deleted || 0;
+            agg.deletedInactive += data.deletedInactive || 0; agg.proxiesAdded += data.proxiesAdded || 0;
+            agg.externalAdded += data.externalAdded || 0; agg.errors += data.errors || 0;
+            agg.pending = data.pending || 0;
+            agg.processed += data.processed || 0;
+            if (data.totalWork && !agg.totalWork) agg.totalWork = data.totalWork;
+            agg.currentClient = data.currentClient || agg.currentClient;
+            agg.percent = agg.pending ? Math.min(99, agg.totalWork ? Math.round(Math.min(agg.processed, agg.totalWork) / agg.totalWork * 100) : 0) : 100;
+            if (data.error) throw new Error(data.error);
+            if (data.configured === false) throw new Error("پنل ثنایی تنظیم نشده است.");
+            if (data.locked) { agg.pending = Math.max(agg.pending, 1); await renderPhase(data.phase || "آپدیت", true); await new Promise((r) => setTimeout(r, 2000)); continue; }
+            await renderPhase(agg.pending ? (data.phase || "آپدیت") : "آپدیت", true);
+            if (data.stopped || await cachedShouldStop()) { stopped = true; break; }
+            const progress = (data.created || 0) + (data.linked || 0) + (data.proxiesAdded || 0) + (data.deleted || 0) + (data.deletedInactive || 0) + (data.externalAdded || 0) + (data.processed || 0);
+            if (!agg.pending || !progress) break;
+        }
+        job.counters = { ...agg };
+        const summary = "ساخته " + agg.created + "، پاک‌سازی غیرفعال " + agg.deletedInactive + "، پروکسی +" + agg.proxiesAdded + "، اکسترنال ساب " + agg.externalAdded + "، خطا " + agg.errors + (agg.pending ? "، در صف " + agg.pending : "");
+        if (stopped) {
+            job.status = "stopped"; job.summary = "همگام‌سازی کلی متوقف شد: " + summary;
+            if (job.steps[maxPhase]) job.steps[maxPhase].status = "pending";
+        } else {
+            for (let i = 0; i < 5; i++) { job.steps[i].status = "done"; if (!job.steps[i].detail) job.steps[i].detail = "انجام شد"; }
+            job.steps[5].status = agg.errors ? "warning" : "done";
+            job.steps[5].detail = summary;
+            job.current_step = 5;
+            job.counters.percent = agg.pending ? Math.min(99, agg.percent) : 100;
+            job.status = "done"; job.summary = "همگام‌سازی کلی کامل شد: " + summary;
+        }
+    },
+    async startSyncJob(env, type, email, username, host, ctx) {
+        const active = await this.activeSyncJob(env);
+        if (active && Date.now() - (Number(active.heartbeat_at) || 0) <= 20000) {
+            return { job: this.publicSyncJob(active), alreadyRunning: true };
+        }
+        const job = await this.createSyncJob(env, type, email, username, host);
+        const runner = this.runSyncJob(env, job.id).catch(() => {});
+        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(runner);
+        return { job: this.publicSyncJob({ ...job, steps: JSON.stringify(job.steps), counters: JSON.stringify(job.counters) }), alreadyRunning: false };
+    },
+    async handleApi(request, url, env, ctx = null) {
         const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
         try {
             if (url.pathname === "/api/xui/settings" && request.method === "GET") {
@@ -5064,7 +5357,8 @@ const XuiService = {
                 if (!this.isConfigured(cfg)) return json({ success: false, configured: false, error: "پنل ثنایی تنظیم نشده است؛ از تنظیمات پنل، آدرس و توکن ثنایی را وارد کنید." }, 400);
                 const clients = await this.listClients(env, url.searchParams.get("force") === "1");
                 const linked = await this.linkedMap(env);
-                return json({ success: true, configured: true, clients: clients.map((c) => this.publicClient(c, linked.get(c.email))) });
+                const lastJobs = await this.lastSyncJobsByEmail(env);
+                return json({ success: true, configured: true, clients: clients.map((c) => this.publicClient(c, { ...(linked.get(c.email) || {}), lastSync: lastJobs.get(c.email) || null })) });
             }
             if (url.pathname === "/api/xui/inbounds" && request.method === "GET") {
                 const inbounds = await this.listInbounds(env);
@@ -5135,6 +5429,42 @@ const XuiService = {
                 const body = await request.json().catch(() => ({}));
                 const result = await this.reconcile(env, { force: true, host: url.hostname, source: "manual", cleanupInactive: !!(body && body.cleanup_inactive) });
                 return json({ success: !result.error, ...result });
+            }
+            if (url.pathname === "/api/xui/sync-jobs" && request.method === "POST") {
+                const body = await request.json().catch(() => ({}));
+                const type = body.type === "all" ? "all" : "single";
+                const started = await this.startSyncJob(env, type, String(body.email || body.client_email || ""), String(body.username || ""), url.hostname, ctx);
+                return json({ success: true, job: started.job, already_running: started.alreadyRunning });
+            }
+            if (url.pathname === "/api/xui/sync-jobs/active" && request.method === "GET") {
+                const active = await this.activeSyncJob(env);
+                return json({ success: true, job: active ? this.publicSyncJob(active) : null });
+            }
+            const jobMatch = url.pathname.match(/^\/api\/xui\/sync-jobs\/([^/]+)(\/(stop|resume))?$/);
+            if (jobMatch && request.method === "GET" && !jobMatch[2]) {
+                const row = await this.getSyncJob(env, decodeURIComponent(jobMatch[1]));
+                if (!row) return json({ success: false, error: "کار همگام‌سازی پیدا نشد" }, 404);
+                return json({ success: true, job: this.publicSyncJob(row) });
+            }
+            if (jobMatch && request.method === "POST" && jobMatch[3] === "stop") {
+                const row = await this.getSyncJob(env, decodeURIComponent(jobMatch[1]));
+                if (!row) return json({ success: false, error: "کار همگام‌سازی پیدا نشد" }, 404);
+                if (row.status === "running") {
+                    await env.DB.prepare("UPDATE sync_jobs SET stop_requested = ?, status = ?, updated_at = ? WHERE id = ?").bind(1, "stopping", Date.now(), row.id).run();
+                    row.stop_requested = 1; row.status = "stopping";
+                }
+                return json({ success: true, job: this.publicSyncJob(row) });
+            }
+            if (jobMatch && request.method === "POST" && jobMatch[3] === "resume") {
+                const row = await this.getSyncJob(env, decodeURIComponent(jobMatch[1]));
+                if (!row) return json({ success: false, error: "کار همگام‌سازی پیدا نشد" }, 404);
+                const stale = row.status === "running" && Date.now() - (Number(row.heartbeat_at) || 0) > 20000;
+                if (row.status === "running" && !stale) return json({ success: true, job: this.publicSyncJob(row), already_running: true });
+                await env.DB.prepare("UPDATE sync_jobs SET stop_requested = ?, status = ?, updated_at = ?, heartbeat_at = ? WHERE id = ?").bind(0, "running", Date.now(), Date.now(), row.id).run();
+                const runner = this.runSyncJob(env, row.id).catch(() => {});
+                if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(runner);
+                const fresh = await this.getSyncJob(env, row.id);
+                return json({ success: true, job: this.publicSyncJob(fresh || row) });
             }
             if (url.pathname === "/api/xui/sync-client" && request.method === "POST") {
                 const body = await request.json().catch(() => ({}));
@@ -9067,21 +9397,6 @@ const HTML_TEMPLATES = {
 			<button type="button" id="tab-btn-local-users" onclick="switchUsersSourceTab('local')" class="flex-1 py-2 px-3 rounded-md text-xs sm:text-sm font-black transition bg-black text-white dark:bg-white dark:text-black cursor-pointer">کاربران لوکال <span id="local-users-count" class="opacity-70 font-bold"></span></button>
 			<button type="button" id="tab-btn-xui-users" onclick="switchUsersSourceTab('xui')" class="flex-1 py-2 px-3 rounded-md text-xs sm:text-sm font-black transition bg-transparent text-gray-600 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 cursor-pointer">کاربران ثنایی <span id="xui-users-count" class="opacity-70 font-bold"></span></button>
 			<button type="button" id="xui-sync-now-btn" onclick="syncXuiLocalNow()" class="py-2 px-3 sm:px-4 rounded-md text-xs sm:text-sm font-black transition bg-green-600 text-white hover:bg-green-700 cursor-pointer whitespace-nowrap shadow-sm">همگام‌سازی ثنایی و لوکال</button>
-			<button type="button" id="xui-sync-stop-btn" onclick="stopXuiSyncNow()" class="hidden py-2 px-3 sm:px-4 rounded-md text-xs sm:text-sm font-black transition bg-red-600 text-white hover:bg-red-700 cursor-pointer whitespace-nowrap shadow-sm">توقف همگام‌سازی</button>
-		</div>
-		<div id="xui-sync-progress" class="hidden mb-4 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md p-3 shadow-sm">
-			<div class="flex items-center justify-between gap-2 mb-2">
-				<span id="xui-sync-phase" class="text-xs font-black text-gray-800 dark:text-zinc-100">پاک‌سازی</span>
-				<span id="xui-sync-percent" class="text-xs font-black text-gray-800 dark:text-zinc-100" dir="ltr">0%</span>
-			</div>
-			<div class="w-full h-2.5 rounded-full bg-gray-200 dark:bg-zinc-800 overflow-hidden">
-				<div id="xui-sync-progress-bar" class="h-full rounded-full bg-green-600" style="width:0%;transition:width .7s ease-out"></div>
-			</div>
-			<p id="xui-sync-counters" class="text-[11px] text-gray-500 dark:text-zinc-400 mt-2"></p>
-			<div class="flex items-center justify-between gap-2 mt-1">
-				<span id="xui-sync-current" class="text-[11px] text-gray-500 dark:text-zinc-400 truncate" dir="ltr"></span>
-				<span id="xui-sync-eta" class="text-[11px] text-gray-500 dark:text-zinc-400 whitespace-nowrap"></span>
-			</div>
 		</div>
 		<div id="loading-state" class="text-center py-12">
 			<span class="text-gray-500 dark:text-gray-400">در حال بارگذاری کاربران...</span>
@@ -9578,7 +9893,7 @@ const HTML_TEMPLATES = {
 				</div>
 				<div class="min-w-0">
 					<h3 id="single-sync-title" class="font-black text-gray-900 dark:text-zinc-100 text-sm sm:text-base tracking-tight">همگام‌سازی کلاینت</h3>
-					<p class="text-[11px] text-gray-500 dark:text-zinc-400 font-medium truncate">کلاینت ثنایی: <span id="ss-email" dir="ltr" class="font-black text-gray-800 dark:text-zinc-200">-</span></p>
+					<p id="ss-subtitle" class="text-[11px] text-gray-500 dark:text-zinc-400 font-medium truncate">کلاینت ثنایی: <span id="ss-email" dir="ltr" class="font-black text-gray-800 dark:text-zinc-200">-</span></p>
 				</div>
 			</div>
 			<button type="button" id="ss-close-x" onclick="closeSingleSync()" class="min-w-[40px] min-h-[40px] p-2 rounded-lg bg-transparent border-2 border-red-500 text-red-600 dark:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all duration-200 shadow-sm flex items-center justify-center flex-shrink-0" title="بستن" aria-label="بستن">
@@ -9591,11 +9906,14 @@ const HTML_TEMPLATES = {
 				<span id="ss-percent" dir="ltr" class="text-[11px] font-black text-gray-900 dark:text-zinc-100">0%</span>
 			</div>
 			<div class="w-full bg-gray-200 dark:bg-zinc-800 rounded-full h-2 overflow-hidden"><div id="ss-progress-bar" class="bg-black dark:bg-white h-2 rounded-full" style="width:0%;transition:width .45s ease-out"></div></div>
+			<p id="ss-counters" class="hidden text-[11px] font-bold text-gray-500 dark:text-zinc-400"></p>
 			<div id="ss-steps" class="space-y-2"></div>
 			<div id="ss-summary" aria-live="polite" class="hidden px-3 py-2.5 rounded-xl border text-[11px] font-black bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-900 dark:text-zinc-200 dark:border-zinc-800"></div>
 		</div>
 		<div class="px-5 py-4 border-t border-gray-150 dark:border-amoled-border flex flex-wrap items-center gap-2 bg-gray-50/70 dark:bg-amoled-bg/60">
 			<button type="button" id="ss-stop-btn" onclick="stopSingleSync()" class="hidden flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 bg-transparent border-2 border-red-500 text-red-600 dark:text-red-500 font-black rounded-xl text-xs cursor-pointer shadow-sm hover:bg-red-50 dark:hover:bg-red-900/20 transition">توقف</button>
+			<button type="button" id="ss-resume-btn" onclick="resumeSingleSync()" class="hidden flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 bg-black text-white dark:bg-white dark:text-black font-black rounded-xl text-xs cursor-pointer shadow-sm hover:opacity-85 transition">ادامه از همان مرحله</button>
+			<button type="button" id="ss-copy-error-btn" onclick="copySyncError(this)" class="hidden flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 bg-transparent border-2 border-red-500 text-red-600 dark:text-red-500 font-black rounded-xl text-xs cursor-pointer shadow-sm hover:bg-red-50 dark:hover:bg-red-900/20 transition">کپی ارور</button>
 			<button type="button" id="ss-retry-btn" onclick="retrySingleSync()" class="hidden flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 bg-black text-white dark:bg-white dark:text-black font-black rounded-xl text-xs cursor-pointer shadow-sm hover:opacity-85 transition">تلاش دوباره</button>
 			<button type="button" id="ss-copy-test-btn" onclick="copySingleSyncTestConfig(this)" class="hidden flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 bg-black text-white dark:bg-white dark:text-black font-black rounded-xl text-xs cursor-pointer shadow-sm hover:opacity-85 transition">کپی کانفیگ تست</button>
 			<button type="button" id="ss-close-footer" onclick="closeSingleSync()" class="flex-1 sm:flex-none sm:min-w-32 min-h-[44px] py-2.5 bg-transparent border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 font-black rounded-xl text-xs cursor-pointer shadow-sm hover:bg-gray-100 dark:hover:bg-zinc-800 transition">بستن</button>
@@ -13264,7 +13582,8 @@ async function executeRocketCreate() {
 						+ qChip('فرگمنت ' + (qFragOn ? 'روشن' : 'خاموش'), qFragOn) + qChip('fp=' + qFp, true) + qChip('ALPN http/1.1', true) + qChip('ECH ' + (user.ech ? 'روشن' : 'خاموش'), !!user.ech) + qChip('مستقیم ' + (user.enable_direct !== 0 ? 'روشن' : 'خاموش'), user.enable_direct !== 0)
 						+ '</div>';
 					const qSyncLink = (user.xui_links && user.xui_links.length) ? user.xui_links[0] : null;
-					const qSyncButton = qSyncLink ? '<button type="button" data-user="' + qEnc + '" data-email="' + encodeURIComponent(qSyncLink.client_email || '') + '" onclick="openSingleSync(this.dataset.email, this.dataset.user)" class="w-full min-h-[40px] md:min-h-[28px] px-3 py-1.5 flex items-center justify-center gap-1.5 bg-transparent border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-xl md:rounded-lg text-[11px] md:text-[10px] font-black shadow-sm transition whitespace-nowrap"><svg class="w-4 h-4 md:w-3.5 md:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>همگام‌سازی</button>' : '';
+					const qLastSync = user.xui_last_sync ? '<p class="text-[10px] font-bold text-gray-500 dark:text-zinc-400 text-center">آخرین همگام‌سازی: ' + ssEsc(new Date(user.xui_last_sync.finished_at || user.xui_last_sync.started_at).toLocaleString('fa-IR')) + ' · ' + ssEsc(user.xui_last_sync.status === 'done' ? 'کامل شد' : user.xui_last_sync.status === 'error' ? 'خطا' : user.xui_last_sync.status === 'stopped' ? 'متوقف شد' : user.xui_last_sync.status) + '</p>' : '';
+					const qSyncButton = qSyncLink ? '<button type="button" data-user="' + qEnc + '" data-email="' + encodeURIComponent(qSyncLink.client_email || '') + '" onclick="openSingleSync(this.dataset.email, this.dataset.user)" class="w-full min-h-[40px] md:min-h-[28px] px-3 py-1.5 flex items-center justify-center gap-1.5 bg-transparent border-2 border-zinc-500 text-zinc-700 dark:text-zinc-200 hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-xl md:rounded-lg text-[11px] md:text-[10px] font-black shadow-sm transition whitespace-nowrap"><svg class="w-4 h-4 md:w-3.5 md:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>همگام‌سازی</button>' + qLastSync : '';
 					const qQuickButton = '<button type="button" data-user="' + qEnc + '" onclick="openQuickSettings(this.dataset.user)" class="w-full min-h-[40px] md:min-h-[28px] px-3 py-1.5 flex items-center justify-center gap-1.5 bg-black text-white dark:bg-white dark:text-black hover:opacity-85 rounded-xl md:rounded-lg text-[11px] md:text-[10px] font-black shadow-sm transition whitespace-nowrap"><svg class="w-4 h-4 md:w-3.5 md:h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>تنظیمات سریع</button>';
 					return '<tr class="group transition-all drop-shadow-sm bg-white dark:bg-amoled-card md:bg-white/40 md:dark:bg-amoled-card/40 block md:table-row mb-4 md:mb-0 border border-gray-200 dark:border-amoled-border md:border-none rounded-xl md:rounded-none overflow-visible md:overflow-hidden relative shadow-sm md:shadow-none" data-username="' + user.username + '">' +
 								'<td class="block md:hidden p-4">' +
@@ -14867,60 +15186,18 @@ window.fillPatternihaValues = function() {
 			} catch (e) { status.innerText = '❌ خطا در ارتباط با سرور'; }
 			finally { btn.disabled = false; }
 		}
-		function stopXuiSyncNow() {
-			window.xuiSyncStopRequested = true;
-			const status = document.getElementById('xui-sync-status');
-			if (status) status.innerText = 'در حال توقف همگام‌سازی...';
-		}
-		const xuiSyncPhaseWeights = { 'پاک‌سازی': 10, 'ساخت': 40, 'پروکسی': 25, 'اکسترنال ساب': 15, 'آپدیت': 10 };
-		function xuiSyncPhaseLabel(data, round) {
-			if (data.phase) return data.phase;
-			if (round === 1 && (data.deletedInactive || 0) > 0) return 'پاک‌سازی';
-			if ((data.pendingProvision || 0) > 0) return 'ساخت';
-			if ((data.pendingRepair || 0) > 0) return 'پروکسی';
-			if ((data.created || 0) > 0) return 'ساخت';
-			if ((data.proxiesAdded || 0) > 0) return 'پروکسی';
-			if ((data.externalAdded || 0) > 0) return 'اکسترنال ساب';
-			return 'آپدیت';
-		}
-		function xuiSyncRenderProgress(agg, percent, phase, currentClient, etaText) {
-			const panel = document.getElementById('xui-sync-progress');
-			if (panel) panel.classList.remove('hidden');
-			const bar = document.getElementById('xui-sync-progress-bar');
-			if (bar) bar.style.width = percent + '%';
-			const pct = document.getElementById('xui-sync-percent');
-			if (pct) pct.innerText = percent + '%';
-			const ph = document.getElementById('xui-sync-phase');
-			if (ph) ph.innerText = phase;
-			const counters = document.getElementById('xui-sync-counters');
-			if (counters) counters.innerText = 'ساخته ' + agg.created + ' · پاک‌سازی غیرفعال ' + agg.deletedInactive + ' · پروکسی +' + agg.proxiesAdded + ' · اکسترنال ساب ' + agg.externalAdded + ' · در صف ' + agg.pending + (agg.totalWork ? ' · انجام‌شده ' + Math.min(agg.processedTotal || 0, agg.totalWork) + '/' + agg.totalWork : '');
-			const cur = document.getElementById('xui-sync-current');
-			if (cur) cur.innerText = currentClient || '';
-			const eta = document.getElementById('xui-sync-eta');
-			if (eta) eta.innerText = etaText || '';
-		}
-		function xuiSyncEtaText(startedAt, processedTotal, totalWork, pending) {
-			if (!pending) return '';
-			const elapsed = Date.now() - startedAt;
-			if (elapsed < 1000 || processedTotal <= 0) return 'در حال برآورد زمان...';
-			const remainingWork = Math.max(pending, (totalWork || 0) - processedTotal);
-			const etaMs = elapsed / processedTotal * remainingWork;
-			const sec = Math.max(1, Math.round(etaMs / 1000));
-			return sec < 60 ? ('حدود ' + sec + ' ثانیه مانده') : ('حدود ' + Math.ceil(sec / 60) + ' دقیقه مانده');
-		}
-
-		// ---- single-client sync popup (v1.9.0) ----
+		// ---- persisted sync job popup (v1.10.0): single + overall ----
+		// The server job (D1) is the only source of truth; this popup
+		// polls it and renders the real current step. Refresh/close
+		// does not lose progress: on load the active job reopens here.
 		const SINGLE_SYNC_TITLES = ['خواندن کلاینت از ثنایی', 'بررسی فعال یا منقضی بودن', 'ساخت یا پیدا کردن کاربر لوکال', 'هماهنگی حجم و انقضا', 'تفکیک مصرف لوکال و ثنایی', 'پروکسی‌های VIP و آی‌پی تمیز', 'اکسترنال ساب ثنایی و تأیید آن', 'نتیجه نهایی'];
 		function ssEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-		function ssDurationText(ms) {
-			const n = Number(ms) || 0;
-			if (n < 1000) return n + 'ms';
-			return (n / 1000).toFixed(1) + 's';
-		}
+		function ssDurationText(ms) { const n = Number(ms) || 0; return n < 1000 ? n + 'ms' : (n / 1000).toFixed(1) + 's'; }
 		function ssStepIcon(status) {
 			if (status === 'running') return '<span class="w-5 h-5 rounded-full border-2 border-zinc-300 dark:border-zinc-700 border-t-black dark:border-t-white animate-spin flex-shrink-0"></span>';
 			if (status === 'done') return '<span class="w-5 h-5 rounded-full bg-green-600 text-white flex items-center justify-center flex-shrink-0"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg></span>';
 			if (status === 'error') return '<span class="w-5 h-5 rounded-full bg-red-600 text-white flex items-center justify-center flex-shrink-0"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12"></path></svg></span>';
+			if (status === 'warning') return '<span class="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center flex-shrink-0 font-black text-[11px]">!</span>';
 			if (status === 'skipped') return '<span class="w-5 h-5 rounded-full bg-zinc-300 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300 flex items-center justify-center flex-shrink-0"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 12h14"></path></svg></span>';
 			return '<span class="w-5 h-5 rounded-full border-2 border-zinc-300 dark:border-zinc-700 flex-shrink-0"></span>';
 		}
@@ -14928,29 +15205,30 @@ window.fillPatternihaValues = function() {
 			if (status === 'running') return 'border-zinc-500 bg-gray-50 dark:bg-amoled-input/40';
 			if (status === 'done') return 'border-green-300 dark:border-green-800 bg-green-50/60 dark:bg-green-900/10';
 			if (status === 'error') return 'border-red-300 dark:border-red-800 bg-red-50/70 dark:bg-red-900/10';
+			if (status === 'warning') return 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-900/10';
 			if (status === 'skipped') return 'border-gray-200 dark:border-amoled-border bg-gray-50/50 dark:bg-amoled-input/20 opacity-75';
 			return 'border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-input/20 opacity-70';
 		}
-		function renderSingleSyncSteps(steps) {
+		function renderSingleSyncSteps(steps, percent) {
 			const box = document.getElementById('ss-steps');
 			if (!box) return;
 			box.innerHTML = steps.map(function(st, i) {
 				const status = st.status || 'pending';
-				const statusText = status === 'running' ? 'در حال انجام…' : status === 'done' ? 'انجام شد' : status === 'error' ? 'خطا' : status === 'skipped' ? 'رد شد' : 'در انتظار';
-				const statusCls = status === 'done' ? 'text-green-700 dark:text-green-400' : status === 'error' ? 'text-red-600 dark:text-red-400' : status === 'running' ? 'text-gray-900 dark:text-zinc-100' : 'text-gray-500 dark:text-zinc-400';
+				const statusText = status === 'running' ? 'در حال انجام…' : status === 'done' ? 'انجام شد' : status === 'error' ? 'خطا' : status === 'warning' ? 'ارسال شد، تأیید نامعلوم' : status === 'skipped' ? 'رد شد' : 'در انتظار';
+				const statusCls = status === 'done' ? 'text-green-700 dark:text-green-400' : status === 'error' ? 'text-red-600 dark:text-red-400' : status === 'warning' ? 'text-amber-600 dark:text-amber-400' : status === 'running' ? 'text-gray-900 dark:text-zinc-100' : 'text-gray-500 dark:text-zinc-400';
 				return '<div class="flex items-start gap-3 p-3 rounded-2xl border transition ' + ssStepClass(status) + '">'
 					+ ssStepIcon(status)
 					+ '<div class="flex-1 min-w-0"><div class="flex items-center justify-between gap-2"><span class="text-xs font-black text-gray-900 dark:text-zinc-100">' + (i + 1) + '. ' + ssEsc(st.title || SINGLE_SYNC_TITLES[i] || '') + '</span>'
 					+ '<span class="text-[10px] font-black whitespace-nowrap ' + statusCls + '">' + statusText + (st.duration_ms ? ' · <span dir="ltr">' + ssDurationText(st.duration_ms) + '</span>' : '') + '</span></div>'
 					+ (st.detail ? '<p class="text-[11px] font-medium text-gray-500 dark:text-zinc-400 mt-1 leading-relaxed">' + ssEsc(st.detail) + '</p>' : '')
+					+ (st.error && st.error !== st.detail ? '<p dir="ltr" class="text-[10px] font-medium text-red-500 mt-1 leading-relaxed break-all text-left">' + ssEsc(st.error) + '</p>' : '')
 					+ '</div></div>';
 			}).join('');
-			const finished = steps.filter(function(st) { return st.status === 'done' || st.status === 'skipped' || st.status === 'error'; }).length;
-			const percent = Math.round(finished / SINGLE_SYNC_TITLES.length * 100);
+			const pctValue = Number.isFinite(percent) ? percent : Math.round(steps.filter(function(st) { return ['done','skipped','error','warning'].includes(st.status); }).length / Math.max(1, steps.length) * 100);
 			const bar = document.getElementById('ss-progress-bar');
-			if (bar) bar.style.width = percent + '%';
+			if (bar) bar.style.width = pctValue + '%';
 			const pct = document.getElementById('ss-percent');
-			if (pct) pct.textContent = percent + '%';
+			if (pct) pct.textContent = pctValue + '%';
 		}
 		function setSingleSyncModalState(show) {
 			const modal = document.getElementById('single-sync-modal');
@@ -14972,74 +15250,79 @@ window.fillPatternihaValues = function() {
 			el.classList.toggle('hidden', !text);
 			el.className = 'px-3 py-2.5 rounded-xl border text-[11px] font-black ' + (isError ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300 dark:border-red-800' : 'bg-green-50 text-green-700 border-green-200 dark:bg-green-900/20 dark:text-green-300 dark:border-green-800');
 		}
-		function ssSetButtons(running, canRetry, canCopy) {
-			const stop = document.getElementById('ss-stop-btn');
-			const retry = document.getElementById('ss-retry-btn');
-			const copy = document.getElementById('ss-copy-test-btn');
-			if (stop) stop.classList.toggle('hidden', !running);
-			if (retry) retry.classList.toggle('hidden', !canRetry);
-			if (copy) copy.classList.toggle('hidden', !canCopy);
+		function ssSetButtons(job) {
+			const running = job && (job.status === 'running' || job.status === 'stopping');
+			const canResume = job && (job.status === 'stopped' || job.status === 'error' || job.stale);
+			const hasError = job && (job.error || (job.steps || []).some(function(st) { return st.status === 'error' || st.status === 'warning'; }));
+			const map = { 'ss-stop-btn': running, 'ss-resume-btn': canResume, 'ss-retry-btn': job && (job.status === 'error' || job.status === 'stopped'), 'ss-copy-test-btn': job && job.type === 'single' && job.username && !running, 'ss-copy-error-btn': hasError };
+			for (const id in map) { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', !map[id]); }
+		}
+		function renderSyncJob(job) {
+			if (!job) return;
+			window.syncJob = job;
+			window.syncJobId = job.id;
+			if (job.type === 'single') window.singleSyncTarget = { email: job.email || '', username: job.username || '' };
+			const title = document.getElementById('single-sync-title');
+			if (title) title.textContent = job.type === 'all' ? 'همگام‌سازی کلی ثنایی و لوکال' : 'همگام‌سازی کلاینت';
+			const em = document.getElementById('ss-email');
+			if (em) em.textContent = job.type === 'all' ? (job.currentClient || 'همه کلاینت‌ها') : (job.email || job.username || '-');
+			renderSingleSyncSteps(job.steps || [], job.percent);
+			const counters = document.getElementById('ss-counters');
+			if (counters) {
+				if (job.type === 'all' && job.counters) {
+					const c = job.counters;
+					counters.textContent = 'کلاینت فعلی: ' + (c.currentClient || job.currentClient || '-') + ' · انجام‌شده ' + Math.min(c.processed || 0, c.totalWork || c.processed || 0) + '/' + (c.totalWork || '-') + ' · ساخته ' + (c.created || 0) + ' · پاک‌سازی ' + ((c.deletedInactive || 0) + (c.deleted || 0)) + ' · پروکسی +' + (c.proxiesAdded || 0) + ' · اکسترنال ' + (c.externalAdded || 0) + ' · خطا ' + (c.errors || 0) + ' · در صف ' + (c.pending || 0);
+					counters.classList.remove('hidden');
+				} else counters.classList.add('hidden');
+			}
+			const runningStep = (job.steps || [])[job.current_step];
+			if (job.status === 'running') ssSetStatus(job.stale ? 'کار قطع شده به نظر می‌رسد؛ ادامه بزنید' : 'مرحله ' + ((job.current_step || 0) + 1) + ' از ' + (job.steps || []).length + (runningStep ? ': ' + runningStep.title : ''));
+			else if (job.status === 'stopping') ssSetStatus('در حال توقف…');
+			else if (job.status === 'done') ssSetStatus('کامل شد ✓');
+			else if (job.status === 'inactive') ssSetStatus('کلاینت غیرفعال/منقضی است');
+			else if (job.status === 'stopped') ssSetStatus('متوقف شد');
+			else if (job.status === 'error') ssSetStatus('با خطا تمام شد');
+			ssShowSummary(job.summary || '', job.status === 'error' || job.status === 'stopped');
+			ssSetButtons(job);
+		}
+		function stopSyncJobPolling() { if (window.syncJobPollTimer) { clearInterval(window.syncJobPollTimer); window.syncJobPollTimer = null; } }
+		async function pollSyncJobOnce() {
+			if (!window.syncJobId) return null;
+			try {
+				const res = await fetch('/api/xui/sync-jobs/' + encodeURIComponent(window.syncJobId));
+				const data = await res.json().catch(function() { return null; });
+				if (!data || !data.job) return null;
+				renderSyncJob(data.job);
+				if (!['running', 'stopping'].includes(data.job.status) || data.job.stale) {
+					stopSyncJobPolling();
+					if (typeof loadUsers === 'function') loadUsers(true);
+					window.xuiTabLoaded = false;
+					if (window.usersSourceTab === 'xui' && typeof loadXuiUsersTab === 'function') loadXuiUsersTab(true);
+				}
+				return data.job;
+			} catch (e) { return null; }
+		}
+		function startSyncJobPolling() {
+			stopSyncJobPolling();
+			window.syncJobPollTimer = setInterval(pollSyncJobOnce, 700);
+			return pollSyncJobOnce();
+		}
+		async function startSyncJobRequest(type, email, username) {
+			setSingleSyncModalState(true);
+			ssSetStatus('در حال شروع همگام‌سازی…');
+			ssShowSummary('', false);
+			const res = await fetch('/api/xui/sync-jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: type, email: email || '', username: username || '' }) });
+			const data = await res.json().catch(function() { return null; });
+			if (!data || !data.job) throw new Error((data && data.error) || 'شروع همگام‌سازی ناموفق بود');
+			if (data.already_running && typeof showToast === 'function') showToast('یک همگام‌سازی در حال انجام است؛ همان را نشان می‌دهم', 'error');
+			renderSyncJob(data.job);
+			startSyncJobPolling();
+			return data.job;
 		}
 		async function runSingleSync() {
 			const target = window.singleSyncTarget || {};
-			window.singleSyncRunning = true;
-			window.singleSyncStopped = false;
-			const steps = SINGLE_SYNC_TITLES.map(function(t) { return { title: t, status: 'pending', detail: '', duration_ms: 0 }; });
-			steps[0].status = 'running';
-			renderSingleSyncSteps(steps);
-			ssSetStatus('در حال همگام‌سازی…');
-			ssShowSummary('', false);
-			ssSetButtons(true, false, false);
-			const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-			window.singleSyncAbort = ctrl;
-			let data = null;
-			try {
-				const res = await fetch('/api/xui/sync-client', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: target.email || '', username: target.username || '' }), signal: ctrl ? ctrl.signal : undefined });
-				data = await res.json().catch(function() { return null; });
-				if (!data || !Array.isArray(data.steps)) throw new Error((data && data.error) || 'پاسخ نامعتبر از سرور');
-			} catch (e) {
-				window.singleSyncRunning = false;
-				if (window.singleSyncStopped || (e && e.name === 'AbortError')) {
-					steps.forEach(function(st) { if (st.status === 'pending' || st.status === 'running') { st.status = 'skipped'; st.detail = 'نمایش همگام‌سازی متوقف شد؛ ممکن است سرور کار را تمام کند.'; } });
-					renderSingleSyncSteps(steps);
-					ssSetStatus('متوقف شد');
-					ssShowSummary('همگام‌سازی متوقف شد.', true);
-					ssSetButtons(false, true, false);
-					return null;
-				}
-				steps[0].status = 'error';
-				steps[0].detail = (e && e.message) || 'خطا در ارتباط با سرور';
-				for (let i = 1; i < steps.length; i++) { steps[i].status = 'skipped'; steps[i].detail = 'به‌خاطر خطای مرحله قبل انجام نشد.'; }
-				renderSingleSyncSteps(steps);
-				ssSetStatus('خطا');
-				ssShowSummary(steps[0].detail, true);
-				ssSetButtons(false, true, false);
-				return null;
-			}
-			// Reveal the server's real per-step results one by one.
-			const shown = SINGLE_SYNC_TITLES.map(function(t) { return { title: t, status: 'pending', detail: '', duration_ms: 0 }; });
-			for (let i = 0; i < data.steps.length && i < shown.length; i++) {
-				if (window.singleSyncStopped) break;
-				shown[i] = Object.assign({}, data.steps[i], { status: 'running', detail: '' });
-				renderSingleSyncSteps(shown);
-				ssSetStatus('مرحله ' + (i + 1) + ' از ' + shown.length + ': ' + (data.steps[i].title || SINGLE_SYNC_TITLES[i]));
-				await new Promise(function(r) { setTimeout(r, 140); });
-				shown[i] = data.steps[i];
-				renderSingleSyncSteps(shown);
-			}
-			window.singleSyncRunning = false;
-			window.singleSyncResult = data;
-			if (data.username) window.singleSyncTarget.username = data.username;
-			if (data.email) { window.singleSyncTarget.email = data.email; const em = document.getElementById('ss-email'); if (em) em.textContent = data.email; }
-			const isError = !data.success;
-			ssSetStatus(isError ? 'با خطا تمام شد' : (data.status === 'inactive' ? 'کلاینت غیرفعال/منقضی است' : 'کامل شد ✓'));
-			ssShowSummary(data.summary || '', isError);
-			ssSetButtons(false, isError, !!data.username);
-			if (typeof showToast === 'function') showToast(data.summary || (isError ? 'همگام‌سازی ناموفق' : 'همگام‌سازی کامل شد'), isError ? 'error' : 'success');
-			if (typeof loadUsers === 'function') loadUsers(true);
-			window.xuiTabLoaded = false;
-			if (window.usersSourceTab === 'xui' && typeof loadXuiUsersTab === 'function') loadXuiUsersTab(true);
-			return data;
+			try { return await startSyncJobRequest('single', target.email || '', target.username || ''); }
+			catch (e) { ssSetStatus('خطا'); ssShowSummary((e && e.message) || 'خطا در ارتباط با سرور', true); return null; }
 		}
 		function openSingleSync(encodedEmail, encodedUsername) {
 			let email = '', username = '';
@@ -15051,15 +15334,58 @@ window.fillPatternihaValues = function() {
 			setSingleSyncModalState(true);
 			return runSingleSync();
 		}
-		function closeSingleSync() { setSingleSyncModalState(false); }
+		function closeSingleSync() { stopSyncJobPolling(); setSingleSyncModalState(false); }
 		function handleSingleSyncOverlayClick(event) { if (event && event.target && event.target.id === 'single-sync-modal') closeSingleSync(); }
-		function stopSingleSync() {
-			window.singleSyncStopped = true;
-			if (window.singleSyncAbort) { try { window.singleSyncAbort.abort(); } catch (e) {} }
+		async function stopSingleSync() {
+			if (!window.syncJobId) return;
+			ssSetStatus('در حال توقف…');
+			try {
+				const res = await fetch('/api/xui/sync-jobs/' + encodeURIComponent(window.syncJobId) + '/stop', { method: 'POST' });
+				const data = await res.json().catch(function() { return null; });
+				if (data && data.job) renderSyncJob(data.job);
+				startSyncJobPolling();
+			} catch (e) {}
 		}
-		function retrySingleSync() { return runSingleSync(); }
+		function stopXuiSyncNow() { return stopSingleSync(); }
+		async function resumeSingleSync() {
+			if (!window.syncJobId) return null;
+			ssSetStatus('در حال ادامه از همان مرحله…');
+			try {
+				const res = await fetch('/api/xui/sync-jobs/' + encodeURIComponent(window.syncJobId) + '/resume', { method: 'POST' });
+				const data = await res.json().catch(function() { return null; });
+				if (data && data.job) { renderSyncJob(data.job); startSyncJobPolling(); return data.job; }
+			} catch (e) {}
+			return null;
+		}
+		function retrySingleSync() {
+			if (window.syncJob && window.syncJob.type === 'all') return syncXuiLocalNow();
+			return runSingleSync();
+		}
+		function syncErrorReportText(job) {
+			if (!job) return '';
+			const lines = ['گزارش خطای همگام‌سازی بلو ورکر', 'نوع: ' + (job.type === 'all' ? 'کلی' : 'تکی'), 'کلاینت ثنایی: ' + (job.email || '-'), 'کاربر لوکال: ' + (job.username || '-'), 'شناسه کار: ' + job.id, 'وضعیت: ' + job.status, 'شروع: ' + new Date(job.started_at).toISOString(), 'آخرین فعالیت: ' + new Date(job.heartbeat_at || job.updated_at).toISOString(), 'خلاصه: ' + (job.summary || '-')];
+			(job.steps || []).forEach(function(st, i) {
+				lines.push((i + 1) + '. ' + st.title + ' [' + st.status + (st.duration_ms ? ' · ' + st.duration_ms + 'ms' : '') + ']');
+				if (st.detail) lines.push('   ' + st.detail);
+				if (st.error && st.error !== st.detail) lines.push('   ارور دقیق: ' + st.error);
+			});
+			if (job.error) lines.push('ارور نهایی: ' + job.error);
+			return lines.join('\\n');
+		}
+		async function copySyncError(el) {
+			const text = syncErrorReportText(window.syncJob);
+			if (!text) return null;
+			const oldText = el ? el.textContent : '';
+			try {
+				await navigator.clipboard.writeText(text);
+				if (el) el.textContent = 'کپی شد ✓';
+				if (typeof showToast === 'function') showToast('گزارش ارور کپی شد ✓', 'success');
+				setTimeout(function() { if (el) el.textContent = oldText || 'کپی ارور'; }, 1800);
+			} catch (e) { if (typeof showToast === 'function') showToast('کپی ناموفق بود', 'error'); }
+			return text;
+		}
 		async function copySingleSyncTestConfig(el) {
-			const username = (window.singleSyncTarget || {}).username || '';
+			const username = (window.syncJob && window.syncJob.username) || (window.singleSyncTarget || {}).username || '';
 			if (!username) { if (typeof showToast === 'function') showToast('کاربر لوکالی برای کپی کانفیگ نیست', 'error'); return null; }
 			const oldText = el ? el.textContent : '';
 			if (el) el.textContent = 'در حال ساخت…';
@@ -15085,69 +15411,22 @@ window.fillPatternihaValues = function() {
 				if (event.key === 'Escape' && modal && !modal.classList.contains('pointer-events-none')) closeSingleSync();
 			});
 		}
-		async function syncXuiLocalNow() {
-			const btns = [document.getElementById('xui-sync-now-btn'), document.getElementById('xui-reconcile-btn')].filter(Boolean);
-			const stopBtn = document.getElementById('xui-sync-stop-btn');
-			const status = document.getElementById('xui-sync-status');
-			window.xuiSyncStopRequested = false;
-			btns.forEach(function(b) { b.disabled = true; });
-			if (stopBtn) stopBtn.classList.remove('hidden');
-			const agg = { created: 0, linked: 0, deleted: 0, deletedInactive: 0, proxiesAdded: 0, externalAdded: 0, pending: 0 };
-			let stopped = false;
-			let processedTotal = 0;
-			let maxPercent = 0;
-			let totalWork = 0;
-			const syncStartedAt = Date.now();
-			xuiSyncRenderProgress(agg, 0, 'پاک‌سازی');
+		async function checkActiveSyncJob() {
 			try {
-				for (let round = 1; round <= 30; round++) {
-					if (window.xuiSyncStopRequested) { stopped = true; break; }
-					if (status) status.innerText = 'در حال همگام‌سازی ثنایی و لوکال... (دور ' + round + ')';
-					const res = await fetch('/api/xui/reconcile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cleanup_inactive: true }) });
-					const data = await res.json();
-					if (!res.ok || !data.success) { showToast(data.error || 'همگام‌سازی ناموفق', 'error'); break; }
-					agg.created += data.created || 0; agg.linked += data.linked || 0; agg.deleted += data.deleted || 0;
-					agg.deletedInactive += data.deletedInactive || 0;
-					agg.proxiesAdded += data.proxiesAdded || 0; agg.externalAdded += data.externalAdded || 0;
-					agg.pending = data.pending || 0;
-					if (!totalWork && (data.totalWork || data.total)) totalWork = data.totalWork || data.total;
-					agg.totalWork = totalWork;
-					processedTotal += (typeof data.processed === 'number') ? data.processed : Math.max(0, (data.clients || 0) - agg.pending);
-					agg.processedTotal = processedTotal;
-					// Percent against the server totalWork estimate; never a fake
-					// 100 while work is still pending (capped at 99).
-					const phase = agg.pending ? xuiSyncPhaseLabel(data, round) : 'کامل شد';
-					const phaseWeight = xuiSyncPhaseWeights[phase] || 10;
-					let percent = totalWork > 0 ? Math.round(Math.min(processedTotal, totalWork) / totalWork * 100) : (agg.pending ? Math.min(99, phaseWeight) : 100);
-					if (agg.pending) percent = Math.min(99, percent);
-					else percent = 100;
-					percent = Math.max(maxPercent, Math.min(100, percent));
-					maxPercent = percent;
-					xuiSyncRenderProgress(agg, percent, phase, data.currentClient || '', xuiSyncEtaText(syncStartedAt, processedTotal, totalWork, agg.pending));
-					const progress = (data.created || 0) + (data.linked || 0) + (data.proxiesAdded || 0) + (data.ipsNormalized || 0) + (data.deleted || 0) + (data.deletedInactive || 0) + (data.externalAdded || 0);
-					if (window.xuiSyncStopRequested) { stopped = true; break; }
-					if (!agg.pending || !progress) break;
+				const res = await fetch('/api/xui/sync-jobs/active');
+				const data = await res.json().catch(function() { return null; });
+				if (data && data.job) {
+					setSingleSyncModalState(true);
+					renderSyncJob(data.job);
+					if (!data.job.stale) startSyncJobPolling();
+					return data.job;
 				}
-				const summary = 'ساخته ' + agg.created + '، پاک‌سازی غیرفعال ' + agg.deletedInactive + '، پروکسی +' + agg.proxiesAdded + '، اکسترنال ساب ' + agg.externalAdded + (agg.pending ? '، در صف ' + agg.pending : '');
-				if (stopped) {
-					xuiSyncRenderProgress(agg, maxPercent, 'متوقف شد');
-					if (status) status.innerText = 'همگام‌سازی متوقف شد: ' + summary;
-					showToast('همگام‌سازی متوقف شد: ' + summary, 'success');
-				} else {
-					if (!agg.pending) xuiSyncRenderProgress(agg, 100, 'کامل شد');
-					if (status) status.innerText = 'همگام‌سازی: ' + summary;
-					showToast('همگام‌سازی: ' + summary, 'success');
-				}
-			} catch (e) { showToast('خطا در همگام‌سازی', 'error'); }
-			finally {
-				window.xuiSyncStopRequested = false;
-				btns.forEach(function(b) { b.disabled = false; });
-				if (stopBtn) stopBtn.classList.add('hidden');
-				if (typeof loadUsers === 'function') loadUsers(true);
-				window.xuiTabLoaded = false;
-				if (window.usersSourceTab === 'xui' && typeof loadXuiUsersTab === 'function') loadXuiUsersTab(true);
-				if (typeof loadXuiSettings === 'function') loadXuiSettings();
-			}
+			} catch (e) {}
+			return null;
+		}
+		async function syncXuiLocalNow() {
+			try { return await startSyncJobRequest('all', '', ''); }
+			catch (e) { ssSetStatus('خطا'); ssShowSummary((e && e.message) || 'خطا در همگام‌سازی', true); if (typeof showToast === 'function') showToast('خطا در همگام‌سازی', 'error'); return null; }
 		}
 		async function reconcileXuiNow() { return syncXuiLocalNow(); }
 		async function loadXuiUserLinks(username) {
@@ -15343,6 +15622,7 @@ window.fillPatternihaValues = function() {
 					+ '<div class="flex items-center justify-between text-[11px] font-bold text-gray-600 dark:text-zinc-300 mb-1"><span>مصرف: ' + xuiFmtBytes(used) + (c.total > 0 ? ' از ' + xuiFmtBytes(c.total) : ' (نامحدود)') + '</span><span dir="ltr">↑ ' + xuiFmtBytes(c.up) + ' ↓ ' + xuiFmtBytes(c.down) + '</span></div>'
 					+ (c.total > 0 ? '<div class="w-full bg-gray-200 dark:bg-zinc-800 rounded-full h-1.5 mb-2"><div class="bg-black dark:bg-white h-1.5 rounded-full" style="width:' + pct + '%"></div></div>' : '')
 					+ '<div class="flex items-center justify-between gap-2"><span class="text-[11px] text-gray-500 dark:text-zinc-400">انقضا: ' + xuiEsc(xuiExpiryText(c)) + '</span>' + linked + '</div>'
+					+ (c.lastSync ? '<p class="text-[10px] font-bold text-gray-500 dark:text-zinc-400 mt-2">آخرین همگام‌سازی: ' + ssEsc(new Date(c.lastSync.finished_at || c.lastSync.started_at).toLocaleString('fa-IR')) + ' · ' + ssEsc(c.lastSync.status === 'done' ? 'کامل شد' : c.lastSync.status === 'error' ? 'خطا' : c.lastSync.status === 'stopped' ? 'متوقف شد' : c.lastSync.status) + '</p>' : '')
 					+ '<button type="button" data-email="' + encodeURIComponent(c.email) + '" data-user="' + encodeURIComponent(c.linkedUsername || '') + '" onclick="event.stopPropagation(); openSingleSync(this.dataset.email, this.dataset.user)" class="w-full min-h-[40px] mt-3 px-3 py-2 flex items-center justify-center gap-1.5 bg-black text-white dark:bg-white dark:text-black hover:opacity-85 rounded-xl text-[11px] font-black shadow-sm transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>همگام‌سازی</button>'
 					+ '</div>';
 			}).join('');
@@ -15763,8 +16043,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.9.1';
+		const CURRENT_VERSION = '1.10.0';
 		const CHANGELOG = {
+			'1.10.0': 'همگام‌سازی واقعی مرحله‌به‌مرحله با کار ماندگار سمت سرور: پاپ‌آپ تکی و کلی یکسان، ادامه بعد از رفرش، توقف و ادامه از همان مرحله، ارور دقیق قابل کپی و هندل کندی ثنایی در اکسترنال ساب',
 			'1.9.1': 'پکیج ۱ فیکس‌های حیاتی: کلیک کارت ثنایی، ویرایش امن با داده کامل، بکاپ و بازیابی اتمیک با چک‌سام، هم‌زمانی امن سینک و حفاظت از لینک‌های اکسترنال مشتری',
 			'1.9.0': 'همگام‌سازی تکی هر کلاینت با پاپ‌آپ مراحل گرافیکی: دکمه روی کارت ثنایی و لوکال، وضعیت و زمان هر مرحله و نتیجه واقعی',
 			'1.8.3': 'بازخورد فوری تنظیمات سریع: تغییر همان لحظه روی دکمه و کارت دیده می‌شود، وضعیت ذخیره/خطا واضح است و هنگام خطا برمی‌گردد',
@@ -16343,6 +16624,7 @@ if (selectedItems.length === 0) { alert('موردی در مخزن انتخاب �
 			initVipCache();
 			updatePlacementCapsuleUI();
 						loadUsers();
+			if (typeof checkActiveSyncJob === 'function') checkActiveSyncJob();
 			window.usersRefreshIntervalId = null;
 			window.startRefreshInterval = function(intervalMs) {
 				if (window.usersRefreshIntervalId) { clearInterval(window.usersRefreshIntervalId); }

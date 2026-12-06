@@ -306,3 +306,21 @@ delta update on previous last_up/last_down (no double-count across
 isolates); externalLinks unknown current set stops the POST,
 full entries preserved, per-client lock, propagation no longer
 assumes an empty list. Sanaei read-only rules unchanged.
+
+
+1.10.0 persisted sync jobs: per-client and overall sync run as
+server-side jobs in D1 (sync_jobs) via ctx.waitUntil, updating
+before/after each real step; the same popup polls the job (<1s),
+reopens on refresh at the same step, supports stop and resume
+from the current step (stale heartbeat = resumable), and shows
+the last result on client cards. Overall sync uses the same
+popup (cleanup/provision/proxies/external/update/finish, live
+current client, done/total, counters, real percent); the old
+progress bar is removed. External-sub stage uses a longer
+timeout with backoff retries; POST-sent-but-verify-timeout is
+'sent, verification unknown' (sent_unverified), next run
+read-verifies first without blind re-POST, other links and prior
+state are preserved, and the popup shows the exact error with a
+copy-error report button. Note: Workers waitUntil is
+best-effort for very long background work; persisted state +
+resume covers a cut runner. Sanaei read-only rules unchanged.
