@@ -346,6 +346,29 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.34.0 bulk change (تغییر کاربر کلی) for Sanaei-linked local users.
+Toolbar + Sanaei settings shortcut opens a flat black/white modal:
+scope mirror/manual + status (all or active/pending), tri-state
+fields (direct, fragment off/on-preserving-custom/operator preset,
+ECH preserving custom, fingerprint, iPhone mode, clean IP
+custom/settings/clear, port, protocols, block ads/porn, optional
+proxy refresh default off), live preview with scope counts and
+current distribution, direct-off no-proxy warning, confirm summary.
+Apply runs as a persisted bulk_change job in the shared progress
+popup: counters, per-user error, retry failed (all or one row),
+stop between 25-user chunks, undo restoring stored previous values,
+idempotency key, one active job (409 otherwise). Config writes are
+batched per chunk and only changed rows are written; a failed batch
+falls back per user to isolate errors. Proxy refresh is a separate
+phase and its failure never rolls back config. Propagation uses
+only the existing externalLinks queue (max 3 drained, rest cron,
+429 cooldown respected). Schema v9 adds last_frag_len/last_frag_int/
+last_ech so custom fragment/ECH survive off/on in quick settings,
+full edit and bulk change; backup/restore carries them. Audit log
+records fields/scope/counters without clean-IP values or secrets;
+public job payload strips previous values. Sanaei read-only rules
+unchanged; creation-tools redesign step 9 remains paused.
+
 1.33.0 redesign step 8: header + stats strip.
 Flat black/white header with no blur/shadow/amber; only the main
 header row is sticky on desktop/tablet, the stats strip below it
