@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.24.0";
+const BLUE_WORKER_VERSION = "1.25.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -11149,6 +11149,23 @@ const HTML_TEMPLATES = {
 		.bw-brand-sub,.bw-version{font-size:max(10px,.68rem)}
 		/* mobile inputs stay 16px so focus never auto-zooms */
 		@media (max-width:768px){input,select,textarea{font-size:16px!important}}
+		/* v1.25.0 unified modal system: one black/white look and
+		   animation for every dashboard modal; mobile bottom-sheet
+		   like quick settings. Open state is .bw-modal-open, driven
+		   by the shared modal manager in the dashboard script. */
+		div[id$="-modal"]{background:rgba(0,0,0,.75)!important;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:opacity .2s ease-out}
+		div[id$="-modal"]>div{border-radius:20px;max-height:92dvh;transition:opacity .2s ease-out,transform .2s ease-out;transform:translateY(14px) scale(.98);opacity:0}
+		div[id$="-modal"].bw-modal-open>div{transform:translateY(0) scale(1);opacity:1}
+		div[id$="-modal"]>div:focus{outline:none}
+		div[id$="-modal"] :focus-visible{outline:2px solid #000;outline-offset:2px}
+		html.dark div[id$="-modal"] :focus-visible{outline-color:#fff}
+		body.bw-modal-scroll-lock{overflow:hidden}
+		@media (max-width:639px){
+			div[id$="-modal"]{align-items:flex-end!important;padding:0!important}
+			div[id$="-modal"]>div{width:100%;max-width:100%;border-radius:24px 24px 0 0;max-height:94dvh;transform:translateY(24px)}
+			div[id$="-modal"].bw-modal-open>div{transform:translateY(0)}
+		}
+		@media (prefers-reduced-motion:reduce){div[id$="-modal"],div[id$="-modal"]>div{transition:none!important}}
 	</style>
 </head>
 <body class="bg-gray-100 dark:bg-amoled-bg text-gray-900 dark:text-zinc-100 min-h-screen transition-colors duration-200">
@@ -13350,20 +13367,18 @@ ${COMMON_TOAST_HTML}
 				const btnOk = document.getElementById('custom-confirm-ok');
 				const btnCancel = document.getElementById('custom-confirm-cancel');
 				msgEl.innerText = message;
-				modal.classList.remove('opacity-0', 'pointer-events-none');
-				modal.classList.add('opacity-100', 'pointer-events-auto');
-				card.classList.remove('scale-95');
-				card.classList.add('scale-100');
 				const cleanup = () => {
-					modal.classList.remove('opacity-100', 'pointer-events-auto');
-					modal.classList.add('opacity-0', 'pointer-events-none');
-					card.classList.remove('scale-100');
-					card.classList.add('scale-95');
+					if (window.__bwConfirmCancel === onCancel) window.__bwConfirmCancel = null;
+					if (typeof bwSetModalState === 'function') bwSetModalState('custom-confirm-modal', false);
+					else { modal.classList.remove('opacity-100', 'pointer-events-auto', 'bw-modal-open'); modal.classList.add('opacity-0', 'pointer-events-none'); card.classList.remove('scale-100'); card.classList.add('scale-95'); }
 					btnOk.removeEventListener('click', onOk);
 					btnCancel.removeEventListener('click', onCancel);
 				};
 				const onOk = () => { cleanup(); resolve(true); };
 				const onCancel = () => { cleanup(); resolve(false); };
+				window.__bwConfirmCancel = onCancel;
+				if (typeof bwSetModalState === 'function') bwSetModalState('custom-confirm-modal', true);
+				else { modal.classList.remove('opacity-0', 'pointer-events-none'); modal.classList.add('opacity-100', 'pointer-events-auto', 'bw-modal-open'); card.classList.remove('scale-95'); card.classList.add('scale-100'); }
 				btnOk.addEventListener('click', onOk);
 				btnCancel.addEventListener('click', onCancel);
 			});
@@ -14949,12 +14964,7 @@ async function executeRocketCreate() {
 				if (res.ok && data.success) {
 					clearPanelRepoCaches();
 					if (isUpdate) {
-						const successModal = document.getElementById('update-success-modal');
-						const successCard = successModal.querySelector('div');
-						successModal.classList.remove('opacity-0', 'pointer-events-none');
-						successModal.classList.add('opacity-100', 'pointer-events-auto');
-						successCard.classList.remove('opacity-0', 'scale-95');
-						successCard.classList.add('opacity-100', 'scale-100');
+						setModalState('update-success-modal', true);
 						setTimeout(() => {
 							sessionStorage.setItem('blue_worker_last_update', Date.now());
 							window.location.href = window.location.pathname + '?t=' + Date.now();
@@ -15919,14 +15929,15 @@ async function executeRocketCreate() {
 			refreshQuickSavingMarks();
 		}
 		function setQuickSettingsModalState(show) {
+			if (typeof bwSetModalState === 'function') { bwSetModalState('quick-settings-modal', show); return; }
 			const modal = document.getElementById('quick-settings-modal');
 			const card = document.getElementById('quick-settings-card');
 			if (!modal || !card) return;
 			if (show) {
-				modal.classList.remove('opacity-0', 'pointer-events-none'); modal.classList.add('opacity-100', 'pointer-events-auto');
+				modal.classList.remove('opacity-0', 'pointer-events-none'); modal.classList.add('opacity-100', 'pointer-events-auto', 'bw-modal-open');
 				card.classList.remove('opacity-0', 'translate-y-4', 'sm:scale-95'); card.classList.add('opacity-100', 'translate-y-0', 'sm:scale-100');
 			} else {
-				modal.classList.remove('opacity-100', 'pointer-events-auto'); modal.classList.add('opacity-0', 'pointer-events-none');
+				modal.classList.remove('opacity-100', 'pointer-events-auto', 'bw-modal-open'); modal.classList.add('opacity-0', 'pointer-events-none');
 				card.classList.remove('opacity-100', 'translate-y-0', 'sm:scale-100'); card.classList.add('opacity-0', 'translate-y-4', 'sm:scale-95');
 			}
 		}
@@ -15960,13 +15971,7 @@ async function executeRocketCreate() {
 		}
 		function closeQuickSettings() { setQuickSettingsModalState(false); }
 		function handleQuickModalOverlayClick(event) { if (event && event.target && event.target.id === 'quick-settings-modal') closeQuickSettings(); }
-		if (!window.quickModalEscapeBound) {
-			window.quickModalEscapeBound = true;
-			document.addEventListener('keydown', function(event) {
-				const modal = document.getElementById('quick-settings-modal');
-				if (event.key === 'Escape' && modal && !modal.classList.contains('pointer-events-none')) closeQuickSettings();
-			});
-		}
+		// Escape/backdrop/focus for quick settings: shared modal manager (v1.25.0).
 		function rebuildQuickOptimistic(state) {
 			state = state || quickCurrentState();
 			if (!state) return null;
@@ -16660,22 +16665,151 @@ window.removeProxyFieldUI = function(idx) {
 			if (typeof window.renderProxyFieldsUI === 'function') window.renderProxyFieldsUI();
 			if (triggerGlobalTest) testUserSocksProxy();
 		};
-function setModalState(modalId, show) {
+		// ---- v1.25.0 shared modal manager ----
+		// One open/close path for every dashboard modal: stack,
+		// Escape + backdrop (top modal only), scroll lock, initial
+		// focus, Tab trap, focus return, role/aria. Save/sync/quota/
+		// Sanaei logic is untouched; close dispatch calls the same
+		// toggle/close functions the buttons already used.
+		// Blocking notices (loop warning, update success, global
+		// message hold-to-acknowledge) stay non-dismissible.
+		const BW_NON_DISMISSIBLE_MODALS = { 'loop-warning-modal': 1, 'update-success-modal': 1, 'global-message-modal': 1 };
+		let bwModalStack = [];
+		let bwModalManagerReady = false;
+		function bwModalCard(modal) { return modal ? modal.querySelector('div') : null; }
+		function bwModalIsOpen(modal) { return !!modal && modal.classList.contains('bw-modal-open'); }
+		function bwModalFocusable(modal) {
+			if (!modal || !modal.querySelectorAll) return [];
+			return Array.prototype.filter.call(
+				modal.querySelectorAll('a[href], button, input, select, textarea, [tabindex]'),
+				function(el) {
+					if (el.disabled || el.type === 'hidden') return false;
+					if (el.getAttribute && el.getAttribute('tabindex') === '-1') return false;
+					if (el.classList && el.classList.contains('hidden')) return false;
+					if (el.getClientRects && el.getClientRects().length === 0) return false;
+					return true;
+				});
+		}
+		function bwApplyModalA11y(modal) {
+			if (!modal) return;
+			modal.setAttribute('role', 'dialog');
+			modal.setAttribute('aria-modal', 'true');
+			const card = bwModalCard(modal);
+			if (card) card.setAttribute('tabindex', '-1');
+			if (!modal.getAttribute('aria-labelledby') && !modal.getAttribute('aria-label')) {
+				const heading = modal.querySelector ? modal.querySelector('h1, h2, h3') : null;
+				if (heading) {
+					if (!heading.id) heading.id = modal.id + '-title';
+					modal.setAttribute('aria-labelledby', heading.id);
+				} else modal.setAttribute('aria-label', 'پنجره');
+			}
+			const open = bwModalIsOpen(modal);
+			modal.setAttribute('aria-hidden', open ? 'false' : 'true');
+			try { modal.inert = !open; } catch (e) {}
+		}
+		function bwSyncModalScrollLock() {
+			if (document.body && document.body.classList) document.body.classList.toggle('bw-modal-scroll-lock', bwModalStack.length > 0);
+		}
+		function bwFocusModal(modal) {
+			const card = bwModalCard(modal);
+			const target = card || modal;
+			if (target && target.focus) { try { target.focus({ preventScroll: true }); } catch (e) { target.focus(); } }
+		}
+		function bwSetModalState(modalId, show) {
+			bwInitModals();
 			const modal = document.getElementById(modalId);
 			if (!modal) return;
-			const card = modal.querySelector('div');
+			const card = bwModalCard(modal);
+			const wasOpen = bwModalIsOpen(modal);
 			if (show) {
+				if (!wasOpen) {
+					const opener = document.activeElement;
+					bwModalStack.push({ id: modalId, returnFocus: (opener && opener !== document.body && !modal.contains(opener)) ? opener : null });
+					if (modalId === 'user-modal') delete modal.dataset.bwDirty;
+				}
 				modal.classList.remove('opacity-0', 'pointer-events-none');
-				modal.classList.add('opacity-100', 'pointer-events-auto');
-				card.classList.remove('opacity-0', 'scale-95');
-				card.classList.add('opacity-100', 'scale-100');
+				modal.classList.add('opacity-100', 'pointer-events-auto', 'bw-modal-open');
+				if (card) { card.classList.remove('opacity-0', 'scale-95', 'translate-y-4', 'sm:scale-95'); card.classList.add('opacity-100', 'scale-100', 'translate-y-0', 'sm:scale-100'); }
+				bwApplyModalA11y(modal);
+				bwSyncModalScrollLock();
+				if (!wasOpen) bwFocusModal(modal);
 			} else {
-				modal.classList.remove('opacity-100', 'pointer-events-auto');
+				let entry = null;
+				bwModalStack = bwModalStack.filter(function(item) { if (item.id === modalId) { entry = item; return false; } return true; });
+				modal.classList.remove('opacity-100', 'pointer-events-auto', 'bw-modal-open');
 				modal.classList.add('opacity-0', 'pointer-events-none');
-				card.classList.remove('opacity-100', 'scale-100');
-				card.classList.add('opacity-0', 'scale-95');
+				if (card) { card.classList.remove('opacity-100', 'scale-100', 'translate-y-0', 'sm:scale-100'); card.classList.add('opacity-0', 'scale-95', 'translate-y-4', 'sm:scale-95'); }
+				bwSyncModalScrollLock();
+				if (wasOpen) {
+					const top = bwModalStack[bwModalStack.length - 1];
+					if (top) bwFocusModal(document.getElementById(top.id));
+					else if (entry && entry.returnFocus && entry.returnFocus.focus && (!document.contains || document.contains(entry.returnFocus))) {
+						try { entry.returnFocus.focus({ preventScroll: true }); } catch (e) { entry.returnFocus.focus(); }
+					}
+				}
+				bwApplyModalA11y(modal);
 			}
 		}
+		async function bwRequestCloseModal(modalId) {
+			if (BW_NON_DISMISSIBLE_MODALS[modalId]) return false;
+			if (modalId === 'custom-confirm-modal') { if (typeof window.__bwConfirmCancel === 'function') window.__bwConfirmCancel(); return true; }
+			if (modalId === 'settings-modal') return toggleSettingsModal(false);
+			if (modalId === 'user-modal') {
+				const modal = document.getElementById('user-modal');
+				if (modal && modal.dataset.bwDirty && typeof customConfirm === 'function') {
+					if (!(await customConfirm('تغییرات ذخیره‌نشده کاربر از بین می‌رود. بستن؟'))) return false;
+				}
+				toggleModal(false); return true;
+			}
+			if (modalId === 'quick-settings-modal') { closeQuickSettings(); return true; }
+			if (modalId === 'single-sync-modal') { closeSingleSync(); return true; }
+			if (modalId === 'xui-client-modal') { closeXuiClientModal(); return true; }
+			if (modalId === 'pattng-info-modal') { togglePattNgModal(false); return true; }
+			if (modalId === 'qr-modal') { toggleQrModal(false); return true; }
+			if (modalId === 'token-modal') { toggleTokenModal(false); return true; }
+			if (modalId === 'tg-proxy-modal') { toggleTgProxyModal(false); return true; }
+			if (modalId === 'rocket-modal') { toggleRocketModal(false); return true; }
+			if (modalId === 'placement-modal') { togglePlacementModal(false); return true; }
+			if (modalId === 'pwa-install-modal') { togglePwaModal(false); return true; }
+			if (modalId === 'update-modal') { toggleUpdateModal(false); return true; }
+			if (modalId === 'donate-modal') { toggleDonateModal(false); return true; }
+			if (modalId === 'ip-selector-modal') { toggleIpSelectorModal(false); return true; }
+			if (modalId === 'ip-scanner-modal') { toggleIpScannerModal(false); return true; }
+			if (modalId === 'proxy-selector-modal') { toggleProxySelectorModal(false); return true; }
+			setModalState(modalId, false);
+			return true;
+		}
+		function bwInitModals() {
+			if (bwModalManagerReady) return;
+			bwModalManagerReady = true;
+			document.querySelectorAll('div[id$="-modal"]').forEach(function(modal) {
+				bwApplyModalA11y(modal);
+				modal.addEventListener('click', function(event) {
+					if (event && event.target === modal) bwRequestCloseModal(modal.id);
+				});
+				if (modal.id === 'user-modal') {
+					const markDirty = function() { modal.dataset.bwDirty = '1'; };
+					modal.addEventListener('input', markDirty);
+					modal.addEventListener('change', markDirty);
+				}
+			});
+			document.addEventListener('keydown', function(event) {
+				const top = bwModalStack[bwModalStack.length - 1];
+				if (!top) return;
+				if (event.key === 'Escape') { event.preventDefault(); bwRequestCloseModal(top.id); return; }
+				if (event.key !== 'Tab') return;
+				const modal = document.getElementById(top.id);
+				const focusable = bwModalFocusable(modal);
+				if (!focusable.length) { event.preventDefault(); bwFocusModal(modal); return; }
+				const first = focusable[0];
+				const last = focusable[focusable.length - 1];
+				const active = document.activeElement;
+				if (event.shiftKey && (active === first || !modal.contains(active))) { event.preventDefault(); last.focus(); }
+				else if (!event.shiftKey && (active === last || !modal.contains(active))) { event.preventDefault(); first.focus(); }
+			});
+		}
+function setModalState(modalId, show) { bwSetModalState(modalId, show); }
+		bwInitModals();
 
 function downloadBlueWorkerSource() {
 	const targetUrl = "https://raw.githubusercontent.com/paliparsa/Z-E-U-S/main/Source.js";
@@ -16743,21 +16877,8 @@ function downloadBlueWorkerSource() {
 			} catch (e) { }
 		}
 		function togglePattNgModal(show) {
-			const modal = document.getElementById('pattng-info-modal');
-			if (!modal) return;
-			const card = modal.querySelector('div');
-			if (show) {
-				loadPattNgReleases();
-				modal.classList.remove('opacity-0', 'pointer-events-none');
-				modal.classList.add('opacity-100', 'pointer-events-auto');
-				card.classList.remove('opacity-0', 'scale-95');
-				card.classList.add('opacity-100', 'scale-100');
-			} else {
-				modal.classList.remove('opacity-100', 'pointer-events-auto');
-				modal.classList.add('opacity-0', 'pointer-events-none');
-				card.classList.remove('opacity-100', 'scale-100');
-				card.classList.add('opacity-0', 'scale-95');
-			}
+			if (show) loadPattNgReleases();
+			setModalState('pattng-info-modal', show);
 		}
 		function attachHoldButtonAction(btn, prog, durationMs, onTrigger) {
 			if (!btn) return;
@@ -17378,14 +17499,15 @@ window.fillPatternihaValues = function() {
 			if (pct) pct.textContent = pctValue + '%';
 		}
 		function setSingleSyncModalState(show) {
+			if (typeof bwSetModalState === 'function') { bwSetModalState('single-sync-modal', show); return; }
 			const modal = document.getElementById('single-sync-modal');
 			const card = document.getElementById('single-sync-card');
 			if (!modal || !card) return;
 			if (show) {
-				modal.classList.remove('opacity-0', 'pointer-events-none'); modal.classList.add('opacity-100', 'pointer-events-auto');
+				modal.classList.remove('opacity-0', 'pointer-events-none'); modal.classList.add('opacity-100', 'pointer-events-auto', 'bw-modal-open');
 				card.classList.remove('opacity-0', 'translate-y-4', 'sm:scale-95'); card.classList.add('opacity-100', 'translate-y-0', 'sm:scale-100');
 			} else {
-				modal.classList.remove('opacity-100', 'pointer-events-auto'); modal.classList.add('opacity-0', 'pointer-events-none');
+				modal.classList.remove('opacity-100', 'pointer-events-auto', 'bw-modal-open'); modal.classList.add('opacity-0', 'pointer-events-none');
 				card.classList.remove('opacity-100', 'translate-y-0', 'sm:scale-100'); card.classList.add('opacity-0', 'translate-y-4', 'sm:scale-95');
 			}
 		}
@@ -17604,13 +17726,7 @@ window.fillPatternihaValues = function() {
 				return null;
 			}
 		}
-		if (!window.singleSyncEscapeBound) {
-			window.singleSyncEscapeBound = true;
-			document.addEventListener('keydown', function(event) {
-				const modal = document.getElementById('single-sync-modal');
-				if (event.key === 'Escape' && modal && !modal.classList.contains('pointer-events-none')) closeSingleSync();
-			});
-		}
+		// Escape/backdrop/focus for sync popup: shared modal manager (v1.25.0).
 		async function checkActiveSyncJob() {
 			try {
 				const res = await fetch('/api/xui/sync-jobs/active');
@@ -18351,9 +18467,10 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.24.0';
+		const CURRENT_VERSION = '1.25.0';
 		const CHANGELOG = {
 			'1.16.0': 'کش دائمی کلاینت‌های ثنایی سمت سرور: با رفرش پنل لیست از اسنپ‌شات ذخیره‌شده فوری می‌آید و فقط مصرف و تغییرات رفرش می‌شوند؛ زمان آخرین بروزرسانی و برچسب قدیمی هنگام کندی یا قطعی ثنایی',
+			'1.25.0': 'یکدست‌سازی همه مودال‌های پنل: سیستم مشترک باز و بسته شدن، Escape و کلیک پس‌زمینه با هشدار تغییرات ذخیره‌نشده، قفل اسکرول پشت مودال، فوکوس و گردش Tab داخل مودال و برگشت فوکوس، دسترس‌پذیری و ظاهر سیاه‌وسفید و bottom-sheet موبایل هماهنگ، بدون تغییر منطق ذخیره و سینک و حجم و ثنایی',
 			'1.24.0': 'کوچک‌تر شدن کل پنل: حذف زوم ۱٫۲۵ و مقیاس یکدست فونت و فاصله در دسکتاپ، تبلت، موبایل، مودال‌ها و پاپ‌آپ‌ها، با حفظ دکمه‌های لمسی ۴۴ پیکسلی و ابعاد یکدست کارت‌های لوکال',
 			'1.23.0': 'اصلاح کامل لینک‌های اکسترنال ساب: لینک مطلوب واحد با توکن و مقایسه دقیق، تشخیص خودکار لینک‌های قدیمی و صف ماندگار، پردازش ترتیبی آروم با کول‌داون ریت‌لیمیت، دکمه جدا همگام‌سازی لینک‌های ساب و پاپ‌آپ جزئیات دانه‌دانه هر کلاینت',
 			'1.22.0': 'پکیج ۶ عملکرد: کرون مصرف هر ۱ دقیقه فقط کاربران تغییرکرده را پردازش می‌کند و اسنپ‌شات دسته‌ای نوشته می‌شود، ثنایی خوابیده بک‌آف کوتاه و برچسب داده قدیمی می‌گیرد، لیست لوکال اول رندر می‌شود و لودهای ثانویه به idle می‌روند، ساب و وضعیت از دیتابیس می‌خوانند و منتظر ثنایی نمی‌مانند، فیچ‌های خارجی تایم‌اوت و کش و fallback قدیمی دارند، صف اکسترنال بک‌آف نمایی با jitter دارد، خطای کرون ثبت و در وضعیت سینک دیده می‌شود و رندر تکراری لیست بدون تغییر حذف شد',
@@ -18921,12 +19038,7 @@ if (selectedItems.length === 0) { alert('موردی در مخزن انتخاب �
 					window.hasShownLoopWarning = true;
 					const showLoopModal = () => {
 						const modal = document.getElementById('loop-warning-modal');
-						const card = document.getElementById('loop-warning-card');
-						if (modal && card && !modal.classList.contains('opacity-100')) {
-							modal.classList.replace('opacity-0', 'opacity-100');
-							modal.classList.replace('pointer-events-none', 'pointer-events-auto');
-							card.classList.replace('scale-95', 'scale-100');
-						}
+						if (modal && !modal.classList.contains('opacity-100')) setModalState('loop-warning-modal', true);
 					};
 					showLoopModal();
 					if (window.loopWarningIntervalId) clearInterval(window.loopWarningIntervalId);

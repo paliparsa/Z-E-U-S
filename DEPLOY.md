@@ -346,6 +346,15 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.25.0 unified modals: every dashboard modal shares one
+open/close manager (stack, Escape and backdrop close for the top
+modal only, unsaved-changes warning for settings/user forms,
+scroll lock, initial focus, Tab trap, focus return, role/aria),
+one black/white look and animation, and a mobile bottom-sheet.
+Blocking notices (loop warning, update success, global message
+hold-to-acknowledge) stay non-dismissible. Save, sync, quota and
+Sanaei logic are unchanged.
+
 1.24.0 compact panel scale: the global header/main zoom
 (1.25 desktop/tablet, 0.90 mobile) is removed and the dashboard
 uses one root-font scale instead (15.5px desktop, 15px tablet,
