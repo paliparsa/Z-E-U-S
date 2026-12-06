@@ -346,6 +346,23 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.19.0 audit package 3 (quota + mirrors): per-link accounting
+(schema v6 counted_bytes + missing_since; local_baseline_gb is now an
+independent per-link snapshot of local_used_gb, converted on migrate).
+Sanaei counter reset lowers counted usage and restores local quota
+(re-enabling quota-disabled users); local volume reset zeroes counted
+so pre-reset Sanaei counters never re-disable the user. Traffic flush
+subtracts the in-memory cache only after a successful DB write (no
+silent loss) and cron awaits flush + auto-reset. Auto-reset never
+revives manually disabled or date-expired users. Mirror deletion has
+a 24h grace period: a client missing from one (partial) Sanaei list
+is stamped missing_since and only deleted/unlinked if still missing
+after the grace; reappearance clears the stamp. Provision/attach/
+rename are transactional D1 batches. Deleting a local user queues
+removal of only Blue Worker's externalLinks entry via the dedicated
+endpoint, preserving all other entries. Sanaei read-only rules
+unchanged (traffic/quota/expiry never modified, clients never deleted).
+
 1.18.0 audit package 2 (critical security): fail-closed auth (no
 password / DB error is never admin; atomic setup), PBKDF2 salted
 password hash with legacy SHA-256 login migration, random revocable
