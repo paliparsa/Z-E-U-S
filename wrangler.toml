@@ -1,0 +1,36 @@
+# Blue Worker panel — production config for the zeus-panel Worker.
+# This file is the single source of truth for deploy settings:
+# Workers Builds (or `npx wrangler deploy`) applies everything below,
+# so no manual dashboard configuration is needed per deploy.
+# Secrets are NOT stored here; set them once with `npx wrangler secret put`.
+# keep_vars preserves dashboard vars/secrets across deploys.
+
+name = "zeus-panel"
+main = "Source.js"
+compatibility_date = "2025-07-18"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+keep_vars = true
+
+[vars]
+WORKER_NAME = "zeus-panel"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "blue-worker-db"
+database_id = "61b506ec-efc5-4609-945b-402b4381c0af"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+persist = true
+head_sampling_rate = 1

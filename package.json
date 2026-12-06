@@ -1,0 +1,15 @@
+{
+  "name": "blue-worker",
+  "private": true,
+  "version": "2.4.4",
+  "description": "Blue Worker panel (Cloudflare Worker)",
+  "scripts": {
+    "check": "node --check Source.js && node --check installer-bot.js",
+    "deploy": "wrangler deploy",
+    "deploy:installer": "wrangler deploy -c wrangler.installer.toml",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
