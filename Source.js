@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.42.0";
+const BLUE_WORKER_VERSION = "1.43.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -832,12 +832,26 @@ function getRandomIps(cachedIpsData, operator, count) {
 	for (let i = 0; i < active.length; i++) { if (demands[i] > 0) availableIps.push(...pickRandom(active[i], demands[i])); }
 	return availableIps;
 }
-async function resolveUserIps(user, host, preloadedIpsData = null) {
-	if (user.auto_rotate_ip === 1) {
-		const cachedIpsData = preloadedIpsData || await getCachedIps();
-		const randomIps = getRandomIps(cachedIpsData, user.ip_operator || "all", user.ip_count || 20);
-		if (randomIps.length > 0) return [host, ...randomIps.filter((ip) => ip !== host)];
+function bwParseGlobalCleanIps(input) {
+	const list = [], seen = new Set();
+	for (const raw of String(input || "").split(/[\n,;]+/)) {
+		const v = String(raw || "").trim();
+		if (!v || !/^[a-zA-Z0-9.\-\[\]:]+$/.test(v) || v.length < 3 || v.includes("..") || /^[.\-]/.test(v) || /[.\-]$/.test(v)) continue;
+		const key = v.toLowerCase();
+		if (!seen.has(key)) { seen.add(key); list.push(v); }
 	}
+	return list.slice(0, 50);
+}
+async function bwGlobalCleanIps(env) {
+	try {
+		const rows = ((await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('xui_clean_ips','xui_clean_ip')").all()).results) || [];
+		const map = {}; for (const r of rows) map[r.key] = r.value;
+		const list = bwParseGlobalCleanIps(map.xui_clean_ips || "");
+		return list.length ? list : bwParseGlobalCleanIps(map.xui_clean_ip || "");
+	} catch (_) { return []; }
+}
+async function resolveUserIps(user, host, preloadedIpsData = null) {
+	// v1.43.0: one global clean-IP list; no per-user auto-rotate pool.
 	if (user.ips) {
 		const parsedIps = user.ips.split("\n").map((ip) => ip.trim()).filter((ip) => ip.length > 0);
 		if (parsedIps.length > 0) return parsedIps;
@@ -2419,9 +2433,6 @@ const Router = {
 			const subBase64 = await subResponse.text();
 			let plainLinks = "";
 			try { plainLinks = decodeURIComponent(escape(atob(subBase64))); } catch (e) { plainLinks = atob(subBase64); }
-			if (user.auto_rotate_ip === 1) {
-				user.ips = (await resolveUserIps(user, url.hostname)).join("\n");
-			}
 			const userIpsMap = GLOBAL_ACTIVE_IPS.get(user.username);
 			const liveIpCount = userIpsMap ? userIpsMap.size : 0;
 			const userJson = JSON.stringify({
@@ -2726,6 +2737,8 @@ const Router = {
 				const USER_COLS = ["username","uuid","limit_gb","expiry_days","ips","connection_type","tls","port","used_gb","is_active","last_active","created_at","advanced_frag","cipher_suites","tls_mask","ech","fingerprint","max_connections","limit_req","used_req","ip_limit","active_ips","block_porn","block_ads","frag_len","frag_int","lifetime_used_gb","user_proxy_ip","user_proxy_iata","user_socks5","auto_reset_vol_days","auto_reset_req_days","last_reset_vol_time","last_reset_req_time","auto_rotate_ip","rotate_time","ip_operator","ip_count","last_rotate_time","auto_rotate_user_proxy","start_on_first_connect","first_connection_time","trojan_hash","enable_direct","xui_quota_disabled","local_used_gb","xui_used_gb","sub_token","sub_token_strict","sort_order","last_frag_len","last_frag_int","last_ech"];
 				const LINK_COLS = ["username","client_email","sub_id","inbound_ids","last_up","last_down","last_sync_at","local_baseline_gb","client_total_bytes","client_used_bytes","managed","client_enable","external_sub_url","proxy_topup_at","proxy_countries_sig","external_sub_state","external_sub_retry_at","external_sub_format","counted_bytes","missing_since"];
 				const secretKeys = new Set(["panel_password", "cf_token", "xui_api_token", "xui_password", "tg_proxy_secret", "internal_usage_secret", "socks5", "xui_reconcile_lock", "xui_external_queue_lock", "schema_version"]);
+				const restoreCleanRaw = restoreSettings && inSettings.xui_clean_ips !== undefined ? inSettings.xui_clean_ips : restoreSettings && inSettings.xui_clean_ip !== undefined ? inSettings.xui_clean_ip : null;
+				const restoreCleanList = restoreCleanRaw !== null ? bwParseGlobalCleanIps(restoreCleanRaw) : await bwGlobalCleanIps(env);
 				const existingUserRows = ((await env.DB.prepare("SELECT username, sort_order FROM users").all()).results || []);
 				const existingUsers = new Set(existingUserRows.map((r) => String(r.username).toLowerCase()));
 				const existingSortOrder = new Map(existingUserRows.map((r) => [String(r.username).toLowerCase(), r.sort_order]));
@@ -2740,7 +2753,7 @@ const Router = {
 					if (seenUsers.has(name.toLowerCase())) { report.users_skipped++; continue; }
 					seenUsers.add(name.toLowerCase());
 					if (!overwrite && existingUsers.has(name.toLowerCase())) { report.users_skipped++; continue; }
-					const vals = USER_COLS.map((c) => { if (c === "sub_token") return /^[a-f0-9]{32,}$/i.test(String(u[c] || "")) ? u[c] : bwRandomToken(24); if (c === "sub_token_strict") return Number(u[c]) === 1 ? 1 : 0; if (c === "sort_order") { const so = Number(u[c]); if (u[c] !== undefined && u[c] !== null && u[c] !== "" && Number.isFinite(so) && so >= 0) { restoreSortCursor = Math.max(restoreSortCursor, so); return so; } const kept = existingSortOrder.get(name.toLowerCase()); if (kept !== undefined && kept !== null && Number.isFinite(Number(kept))) return Number(kept); restoreSortCursor += 1000; return restoreSortCursor; } const v = c === "username" ? name : u[c]; return v === undefined ? null : v; });
+					const vals = USER_COLS.map((c) => { if (c === "ips") return restoreCleanList.length ? restoreCleanList.join("\n") : null; if (c === "auto_rotate_ip") return 0; if (c === "ip_count") return restoreCleanList.length; if (c === "sub_token") return /^[a-f0-9]{32,}$/i.test(String(u[c] || "")) ? u[c] : bwRandomToken(24); if (c === "sub_token_strict") return Number(u[c]) === 1 ? 1 : 0; if (c === "sort_order") { const so = Number(u[c]); if (u[c] !== undefined && u[c] !== null && u[c] !== "" && Number.isFinite(so) && so >= 0) { restoreSortCursor = Math.max(restoreSortCursor, so); return so; } const kept = existingSortOrder.get(name.toLowerCase()); if (kept !== undefined && kept !== null && Number.isFinite(Number(kept))) return Number(kept); restoreSortCursor += 1000; return restoreSortCursor; } const v = c === "username" ? name : u[c]; return v === undefined ? null : v; });
 					const updates = USER_COLS.filter((c) => c !== "username").map((c) => c + " = excluded." + c).join(", ");
 					stmts.push(env.DB.prepare("INSERT INTO users (" + USER_COLS.join(", ") + ") VALUES (" + USER_COLS.map(() => "?").join(", ") + ") ON CONFLICT(username) DO UPDATE SET " + updates).bind(...vals));
 					report.users_restored++;
@@ -2764,9 +2777,12 @@ const Router = {
 						if ((k === "xui_panel_url" || k === "xui_sub_url") && String(v || "")) { try { const uu = new URL(String(v)); if (uu.protocol !== "https:" || uu.username || uu.password || bwIsPrivateHost(uu.hostname)) { report.settings_skipped++; continue; } } catch (_) { report.settings_skipped++; continue; } }
 						if (k === "panel_theme" && !["light", "dark"].includes(String(v))) { report.settings_skipped++; continue; }
 						if (k === "gfx_enabled" && !["0", "1"].includes(String(v))) { report.settings_skipped++; continue; }
+						if (k === "xui_clean_ips" || k === "xui_clean_ip") continue;
 						stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(k, String(v)));
 						report.settings_restored++;
 					}
+					stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_clean_ips', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(restoreCleanList.join("\n")));
+					stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_clean_ip', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(restoreCleanList[0] || ""));
 				} else report.settings_skipped = Object.keys(inSettings).length;
 				if (stmts.length) await env.DB.batch(stmts);
 				const success = report.users_failed === 0 && report.links_failed === 0;
@@ -3681,13 +3697,7 @@ const Router = {
 						else { const ev = String(body.ech || "").trim(); if (ev.length > 300 || /\s/.test(ev)) return bad("مقدار ECH نامعتبر است"); if (!ev && qUser.ech) setField("last_ech", qUser.ech); setField("ech", ev || null); }
 					}
 					if (body.enable_direct !== undefined) setField("enable_direct", body.enable_direct ? 1 : 0);
-					if (body.clean_ip !== undefined) {
-						// v1.21.0: multi clean-IP list survives quick settings
-						// (comma/newline separated, stored one per line).
-						const cips = String(body.clean_ip || "").split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
-						if (cips.some((cip) => !/^[a-zA-Z0-9.\-\[\]:]+$/.test(cip))) return bad("آی‌پی تمیز نامعتبر است");
-						setField("ips", cips.length ? cips.join("\n") : null);
-					}
+					if (body.clean_ip !== undefined) return bad("لیست آی‌پی تمیز واحد است و فقط از تغییر کاربر کلی ویرایش می‌شود");
 					if (body.port !== undefined) {
 						const ports = String(body.port).split(",").map((x) => x.trim()).filter(Boolean);
 						if (!ports.length || ports.some((x) => !/^\d+$/.test(x) || Number(x) < 1 || Number(x) > 65535)) return bad("پورت نامعتبر است");
@@ -3812,8 +3822,9 @@ const Router = {
 					const effLastFragLen = (!frag_len && existingUser && existingUser.frag_len && existingUser.frag_int) ? existingUser.frag_len : (existingUser ? (existingUser.last_frag_len || null) : null);
 					const effLastFragInt = (!frag_int && existingUser && existingUser.frag_len && existingUser.frag_int) ? existingUser.frag_int : (existingUser ? (existingUser.last_frag_int || null) : null);
 					const effLastEch = (!ech && existingUser && existingUser.ech) ? existingUser.ech : (existingUser ? (existingUser.last_ech || null) : null);
-						const _putUserStmt = env.DB.prepare("UPDATE users SET username = ?, limit_gb = ?, expiry_days = ?, limit_req = ?, ips = ?, tls = ?, port = ?, fingerprint = ?, max_connections = ?, ip_limit = ?, block_porn = ?, block_ads = ?, frag_len = ?, frag_int = ?, advanced_frag = ?, cipher_suites = ?, tls_mask = ?, ech = ?, user_proxy_iata = ?, user_socks5 = ?, user_proxy_ip = ?, auto_reset_vol_days = ?, auto_reset_req_days = ?, auto_rotate_ip = ?, rotate_time = ?, ip_operator = ?, ip_count = ?, auto_rotate_user_proxy = ?, start_on_first_connect = ?, enable_direct = ?, connection_type = CASE WHEN ? IS NOT NULL THEN ? ELSE connection_type END, trojan_hash = COALESCE(trojan_hash, ?), last_frag_len = ?, last_frag_int = ?, last_ech = ? WHERE username = ?")
-							.bind(effNewUsername || username, effLimitGb, effExpiryDays, limit_req ? parseInt(limit_req) : null, ips || null, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, block_porn ? 1 : 0, block_ads ? 1 : 0, frag_len !== undefined ? frag_len : "200-3000", frag_int !== undefined ? frag_int : "1-2", advanced_frag || null, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, effUserProxyIp || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, auto_rotate_ip || 0, effRotateTime || 0, ip_operator || "all", ip_count || 20, auto_rotate_user_proxy ? 1 : 0, effStartFirst, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, finalConnType !== undefined ? finalConnType : null, finalConnType !== undefined ? finalConnType : null, trojanHash, effLastFragLen, effLastFragInt, effLastEch, username);
+						const _globalCleanIps = await bwGlobalCleanIps(env);
+					const _putUserStmt = env.DB.prepare("UPDATE users SET username = ?, limit_gb = ?, expiry_days = ?, limit_req = ?, ips = ?, tls = ?, port = ?, fingerprint = ?, max_connections = ?, ip_limit = ?, block_porn = ?, block_ads = ?, frag_len = ?, frag_int = ?, advanced_frag = ?, cipher_suites = ?, tls_mask = ?, ech = ?, user_proxy_iata = ?, user_socks5 = ?, user_proxy_ip = ?, auto_reset_vol_days = ?, auto_reset_req_days = ?, auto_rotate_ip = ?, rotate_time = ?, ip_operator = ?, ip_count = ?, auto_rotate_user_proxy = ?, start_on_first_connect = ?, enable_direct = ?, connection_type = CASE WHEN ? IS NOT NULL THEN ? ELSE connection_type END, trojan_hash = COALESCE(trojan_hash, ?), last_frag_len = ?, last_frag_int = ?, last_ech = ? WHERE username = ?")
+							.bind(effNewUsername || username, effLimitGb, effExpiryDays, limit_req ? parseInt(limit_req) : null, _globalCleanIps.length ? _globalCleanIps.join("\n") : null, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, block_porn ? 1 : 0, block_ads ? 1 : 0, frag_len !== undefined ? frag_len : "200-3000", frag_int !== undefined ? frag_int : "1-2", advanced_frag || null, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, effUserProxyIp || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, 0, effRotateTime || 0, ip_operator || "all", _globalCleanIps.length, auto_rotate_user_proxy ? 1 : 0, effStartFirst, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, finalConnType !== undefined ? finalConnType : null, finalConnType !== undefined ? finalConnType : null, trojanHash, effLastFragLen, effLastFragInt, effLastEch, username);
 						// Transactional rename: user + links land together.
 						await XuiService.dbBatch(env, [_putUserStmt,
 							(effNewUsername && effNewUsername !== username) ? env.DB.prepare("UPDATE xui_links SET username = ? WHERE username = ?").bind(effNewUsername, username) : null]);
@@ -3952,12 +3963,14 @@ const Router = {
 						let deletedGb = null;
 						let tgProxyOnline = null;
 						let dashboardEvents = null;
+					let globalCleanIps = [];
 						if (statsIncluded) {
 							try {
 								const liveCf = await Promise.race([getCfUsage(env), new Promise((res) => setTimeout(() => res(CF_USAGE_CACHE || { today: 0, total: 0, d1Reads: 0, d1Writes: 0 }), 2500))]);
 								const todayStr = new Date().toISOString().split("T")[0];
-								const sRows = (await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('req_last_date','req_total','req_today','deleted_users_gb','tg_proxy_last_seen')").all()).results || [];
+								const sRows = (await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('req_last_date','req_total','req_today','deleted_users_gb','tg_proxy_last_seen','xui_clean_ips','xui_clean_ip')").all()).results || [];
 								const sm = {}; for (const r of sRows) sm[r.key] = r.value;
+							globalCleanIps = bwParseGlobalCleanIps(sm.xui_clean_ips || ""); if (!globalCleanIps.length) globalCleanIps = bwParseGlobalCleanIps(sm.xui_clean_ip || "");
 								const dbTotal = parseInt(sm.req_total) || 0;
 								const dbToday = sm.req_last_date === todayStr ? (parseInt(sm.req_today) || 0) : 0;
 								// Read-only GET: display max(live, stored), never write
@@ -3995,6 +4008,8 @@ const Router = {
 								d1Writes: cfReqs.d1Writes,
 								deletedGb: deletedGb,
 								tgProxyOnline: tgProxyOnline === null ? null : (tgProxyOnline ? 1 : 0),
+								clean_ips: statsIncluded ? globalCleanIps.join("\n") : null,
+								clean_ip_count: statsIncluded ? globalCleanIps.length : null,
 								dashboard: statsIncluded && aggRow ? { activeUsers: Number(aggRow.activeUsersCount) || 0, expiredUsers: Number(aggRow.expiredUsersCount) || 0, inactiveUsers: Number(aggRow.inactiveUsersCount) || 0, localUsageGb: Number(aggRow.localUsageGb) || 0, xuiUsageGb: Number(aggRow.xuiUsageGb) || 0, linkedLocalUsers: Number(aggRow.linkedLocalUsers) || 0, xuiLinkedClients: Number(aggRow.xuiLinkedClients) || 0, xuiClients: Number(aggRow.xuiClientsCount) || 0, events: dashboardEvents || [] } : null,
 							}),
 							{ headers: { "Content-Type": "application/json", "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0" } },
@@ -4045,7 +4060,7 @@ const Router = {
 						const maxSortRow = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS max_sort_order FROM users").first();
 						const newSortOrder = (Number(maxSortRow && maxSortRow.max_sort_order) || 0) + 1000;
 						await env.DB.prepare("INSERT INTO users (username, uuid, limit_gb, expiry_days, limit_req, ips, connection_type, tls, port, fingerprint, max_connections, ip_limit, used_gb, local_used_gb, xui_used_gb, used_req, created_at, is_active, block_porn, block_ads, frag_len, frag_int, advanced_frag, cipher_suites, tls_mask, ech, user_proxy_iata, user_socks5, user_proxy_ip, auto_reset_vol_days, auto_reset_req_days, last_reset_vol_time, last_reset_req_time, auto_rotate_ip, rotate_time, ip_operator, ip_count, last_rotate_time, auto_rotate_user_proxy, start_on_first_connect, first_connection_time, trojan_hash, enable_direct, sub_token, sub_token_strict, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-							.bind(username, finalUuid, limit_gb ? parseFloat(limit_gb) : null, expiry_days ? parseInt(expiry_days) : null, limit_req ? parseInt(limit_req) : null, ips || null, finalConnType, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, finalUsedGb, finalLocalUsedGb, finalXuiUsedGb, finalUsedReq, finalCreatedAt, finalIsActive, block_porn ? 1 : 0, block_ads ? 1 : 0, frag_len !== undefined ? frag_len : "200-3000", frag_int !== undefined ? frag_int : "1-2", advanced_frag || null, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, user_proxy_ip || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, todayUtc, todayUtc, auto_rotate_ip || 0, rotate_time || 0, ip_operator || "all", ip_count || 20, nowTime, auto_rotate_user_proxy ? 1 : 0, start_on_first_connect ? 1 : 0, null, trojanHash, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, bwRandomToken(24), 0, newSortOrder)
+							.bind(username, finalUuid, limit_gb ? parseFloat(limit_gb) : null, expiry_days ? parseInt(expiry_days) : null, limit_req ? parseInt(limit_req) : null, (await bwGlobalCleanIps(env)).join("\n") || null, finalConnType, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, finalUsedGb, finalLocalUsedGb, finalXuiUsedGb, finalUsedReq, finalCreatedAt, finalIsActive, block_porn ? 1 : 0, block_ads ? 1 : 0, frag_len !== undefined ? frag_len : "200-3000", frag_int !== undefined ? frag_int : "1-2", advanced_frag || null, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, user_proxy_ip || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, todayUtc, todayUtc, 0, rotate_time || 0, ip_operator || "all", (await bwGlobalCleanIps(env)).length, nowTime, auto_rotate_user_proxy ? 1 : 0, start_on_first_connect ? 1 : 0, null, trojanHash, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, bwRandomToken(24), 0, newSortOrder)
 							.run();
 						return new Response(JSON.stringify({ success: true }), { headers: { "Content-Type": "application/json" } });
 					} catch (err) {
@@ -5164,6 +5179,7 @@ const XuiService = {
             }
             // v1.11.0: migrate the single clean IP into the editable list.
             if (!out.cleanIps.length && this.isValidCleanIp(out.cleanIp)) out.cleanIps = [out.cleanIp];
+            if (!out.cleanIps.length) out.cleanIp = "";
             if (out.cleanIps.length) out.cleanIp = out.cleanIps[0];
             if (rawCountries !== null) {
                 const parsed = parseInt(rawCountries);
@@ -5516,78 +5532,22 @@ const XuiService = {
         return { list: list.slice(0, 50), invalid };
     },
     async resolveCleanIp(env, sync, host) {
-        // The admin's clean-IP list (v1.11.0) for every mirror/linked
-        // user, newline-joined exactly like users.ips. Empty list =
-        // auto-pick the first known clean IP and store it as the list.
+        // v1.43.0: the single global list from settings (migration
+        // source). Empty stays empty; nothing auto-picks or stores a
+        // replacement outside bulk change.
         const list = (sync && Array.isArray(sync.cleanIps) && sync.cleanIps.length) ? sync.cleanIps
             : (sync && this.isValidCleanIp(sync.cleanIp) ? [String(sync.cleanIp).trim()] : []);
-        if (list.length) { if (sync) { sync.cleanIps = list; sync.cleanIp = list[0]; } return list.join("\n"); }
-        try {
-            const data = await getCachedIps();
-            const options = [...(data.ips || []), ...(data.domains || []), ...(data.ipv6 || [])];
-            const first = options.find((o) => this.isValidCleanIp(o)) || "";
-            if (first) {
-                if (sync) { sync.cleanIp = first; sync.cleanIps = [first]; }
-                if (env) { await this.setSetting(env, "xui_clean_ip", first); await this.setSetting(env, "xui_clean_ips", first); }
-                return first;
-            }
-        } catch (_) {}
-        return host || "";
+        if (sync) { sync.cleanIps = list; sync.cleanIp = list[0] || ""; }
+        return list.join("\n");
     },
-    async applyCleanIpsToLinked(env, host, input) {
-        // force-fresh sync settings below
-        // v1.11.0: apply ONLY the clean-IP list to local users linked
-        // to Sanaei + sub rev propagation. No full sync; proxies and
-        // every other setting stay untouched.
-        const sync = await this.getSyncSettings(env, true);
-        let list = sync.cleanIps;
-        if (input !== undefined && input !== null) {
-            const parsed = this.parseCleanIpList(input);
-            if (parsed.invalid.length) return { success: false, error: "آی‌پی/دامنه نامعتبر در لیست: " + parsed.invalid.map((x) => "خط " + x.line + " («" + x.value + "»)" ).join("، "), invalid_lines: parsed.invalid };
-            list = parsed.list;
-            await this.setSetting(env, "xui_clean_ips", list.join("\n"));
-            await this.setSetting(env, "xui_clean_ip", list[0] || "");
-        }
-        if (!list.length) return { success: false, error: "لیست آی‌پی تمیز خالی است؛ اول آی‌پی‌ها را وارد و ذخیره کنید." };
-        const joined = list.join("\n");
-        const linkRows = (await env.DB.prepare("SELECT DISTINCT username FROM xui_links").all()).results || [];
-        const usernames = [...new Set(linkRows.map((l) => l.username).filter(Boolean))];
-        let updated = 0;
-        for (const username of usernames) {
-            const user = await env.DB.prepare("SELECT username FROM users WHERE username = ?").bind(username).first();
-            if (!user) continue;
-            await env.DB.prepare("UPDATE users SET ips = ?, auto_rotate_ip = 0, ip_count = ? WHERE username = ?").bind(joined, list.length, username).run();
-            updated++;
-        }
-        const propagation = { ok: 0, failed: 0, skipped: 0, queued: 0 };
-        const useHost = host || sync.publicHost || "";
-        if (useHost && sync.externalSub) {
-            const linkRows2 = (await env.DB.prepare("SELECT * FROM xui_links").all()).results || [];
-            const tokens2 = await this.subTokenMap(env, usernames);
-            const items = [];
-            for (const l of linkRows2) {
-                if (!usernames.includes(l.username)) continue;
-                const value = this.desiredExternalSubUrl(useHost, l.username, tokens2.get(l.username) || "");
-                if (this.externalSubNeedsWork(l, value)) items.push({ email: l.client_email, username: l.username, host: useHost, reason: "clean_ips_apply", desiredUrl: value, oldUrl: String(l.external_sub_url || ""), nextAttemptAt: Number(l.external_sub_retry_at) || 0 });
-                else propagation.skipped++;
-            }
-            propagation.queued = await this.enqueueExternalSub(env, items);
-            const drained = await this.drainExternalQueue(env, { sync, maxClients: 3, priorityEmails: items.map((x) => x.email) });
-            propagation.ok = drained.added;
-            propagation.failed = drained.failed;
-            propagation.queued = drained.remaining;
-        } else propagation.skipped = usernames.length;
-        await this.logSync(env, "info", "clean_ips_applied", "", "", "لیست آی‌پی تمیز (" + list.length + ") روی " + updated + " کاربر متصل به ثنایی اعمال شد");
-        return { success: true, updated, total_linked: usernames.length, clean_ips: list, propagation };
-    },
-    async cleanIpOptions() {
-        try {
-            const data = await getCachedIps();
-            return [...new Set([...(data.ips || []), ...(data.domains || []), ...(data.ipv6 || [])])].slice(0, 100);
-        } catch (_) { return []; }
+    async setGlobalCleanIps(env, list) {
+        const clean = this.parseCleanIpList((list || []).join("\n")).list;
+        await this.setSetting(env, "xui_clean_ips", clean.join("\n"));
+        await this.setSetting(env, "xui_clean_ip", clean[0] || "");
+        return clean;
     },
     async mirrorIps(host, sync = null) {
-        return (sync && sync.cleanIpResolved) || await this.resolveCleanIp(null, sync, host);
+        return (sync && sync.cleanIpResolved !== undefined) ? sync.cleanIpResolved : await this.resolveCleanIp(null, sync, host);
     },
     // v1.23.0: ONE central desired external-sub link. Every enqueue,
     // compare, POST and popup row derives from this exact URL
@@ -6327,7 +6287,7 @@ const XuiService = {
         const newSortOrder = (Number(maxSortRow && maxSortRow.max_sort_order) || 0) + 1000;
         await this.dbBatch(env, [
             env.DB.prepare("INSERT INTO users (username, uuid, limit_gb, expiry_days, ips, connection_type, tls, port, fingerprint, used_gb, local_used_gb, xui_used_gb, lifetime_used_gb, created_at, is_active, user_socks5, ip_operator, ip_count, auto_rotate_ip, rotate_time, auto_rotate_user_proxy, start_on_first_connect, trojan_hash, enable_direct, last_reset_vol_time, last_reset_req_time, sub_token, sub_token_strict, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-                .bind(email, uuid, client.total > 0 ? client.total / 1073741824 : null, exp.expiry_days, ips || null, "vless", "on", "443", "chrome", usedGb, 0, usedGb, usedGb, exp.created_at, client.enable ? 1 : 0, proxies.length ? JSON.stringify(proxies) : null, "all|mixed", ips ? ips.split("\n").filter(Boolean).length : 1, 0, 0, 1, exp.start_on_first_connect, sha224Pure(uuid), 0, todayUtc, todayUtc, bwRandomToken(24), 0, newSortOrder),
+                .bind(email, uuid, client.total > 0 ? client.total / 1073741824 : null, exp.expiry_days, ips || null, "vless", "on", "443", "chrome", usedGb, 0, usedGb, usedGb, exp.created_at, client.enable ? 1 : 0, proxies.length ? JSON.stringify(proxies) : null, "all|mixed", ips ? ips.split("\n").filter(Boolean).length : 0, 0, 0, 1, exp.start_on_first_connect, sha224Pure(uuid), 0, todayUtc, todayUtc, bwRandomToken(24), 0, newSortOrder),
             env.DB.prepare("INSERT INTO xui_links (username, client_email, sub_id, inbound_ids, last_up, last_down, local_baseline_gb, client_total_bytes, client_used_bytes, counted_bytes, missing_since, managed, client_enable, proxy_topup_at, proxy_countries_sig, last_sync_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
                 .bind(email, email, client.subId || "", JSON.stringify(client.inboundIds || []), client.up, client.down, 0, xuiNum(client.total), rawUsed, rawUsed, 1, client.enable ? 1 : 0, proxyComplete ? Date.now() : Date.now() - 3000000, proxySet.signature),
         ]);
@@ -6726,16 +6686,6 @@ const XuiService = {
                             }
                         }
                         if (link.managed) {
-                            // نرمال‌سازی آی‌پی: فقط یک آی‌پی تمیز انتخابی (جلوگیری از ~۱۳۰ کانفیگ)
-                            const mu = usersByName.get(link.username);
-                            if (mu && sync.cleanIpResolved && ((mu.ips || "") !== sync.cleanIpResolved || mu.auto_rotate_ip !== 0 || mu.ip_count !== sync.cleanIpResolved.split("\n").length)) {
-                                if ((counts.ipNormalizeAttempts || 0) < 50) {
-                                    counts.ipNormalizeAttempts = (counts.ipNormalizeAttempts || 0) + 1;
-                                    await env.DB.prepare("UPDATE users SET ips = ?, auto_rotate_ip = 0, ip_count = ? WHERE username = ?").bind(sync.cleanIpResolved, sync.cleanIpResolved.split("\n").length, link.username).run();
-                                    mu.ips = sync.cleanIpResolved; mu.auto_rotate_ip = 0; mu.ip_count = sync.cleanIpResolved.split("\n").length;
-                                    counts.ipsNormalized = (counts.ipsNormalized || 0) + 1;
-                                } else counts.pending++;
-                            }
                             await this.propagateMaster(env, client, link, usersByName.get(link.username) || null);
                         }
                         {
@@ -6973,10 +6923,6 @@ const XuiService = {
             });
             await runStep(5, async () => {
                 const counts = { proxiesAdded: 0, topups: 0, topupAttempts: 0, pending: 0, pendingRepair: 0 };
-                if (link.managed && sync.cleanIpResolved && ((user.ips || "") !== sync.cleanIpResolved || user.auto_rotate_ip !== 0 || user.ip_count !== sync.cleanIpResolved.split("\n").length)) {
-                    await env.DB.prepare("UPDATE users SET ips = ?, auto_rotate_ip = 0, ip_count = ? WHERE username = ?").bind(sync.cleanIpResolved, sync.cleanIpResolved.split("\n").length, username).run();
-                    user.ips = sync.cleanIpResolved; user.auto_rotate_ip = 0; user.ip_count = sync.cleanIpResolved.split("\n").length;
-                }
                 await this.topUpMirrorProxies(env, client, link, user, sync, counts, opts.signal);
                 const proxies = this.parseMirrorProxies(user).filter((e) => e && typeof e === "object" && e.country && e.proxy);
                 const countries = [...new Set(proxies.map((e) => String(e.country).toUpperCase()))];
@@ -7066,7 +7012,8 @@ const XuiService = {
                 if (parsed.invalid.length) return fail("آی‌پی/دامنه نامعتبر در لیست: " + parsed.invalid.map((x) => "خط " + x.line + " («" + x.value + "»)").join("، "), { invalid_lines: parsed.invalid });
                 if (!parsed.list.length) return fail("لیست آی‌پی تمیز خالی است");
                 changes.cleanIp = { mode: "custom", list: parsed.list };
-            } else if (mode === "settings" || mode === "clear") changes.cleanIp = { mode };
+            } else if (mode === "clear") changes.cleanIp = { mode, list: [] };
+            else if (mode === "settings") return fail("لیست واحد در تغییر کاربر کلی پیش‌پر می‌شود؛ حالت تنظیمات جدا حذف شده است");
             else return fail("حالت آی‌پی تمیز نامعتبر است");
         }
         if (ch.port !== undefined && ch.port !== "" && ch.port !== "unchanged") {
@@ -7086,7 +7033,8 @@ const XuiService = {
         if (!Object.keys(changes).length && !refreshProxies) return fail("حداقل یک تغییر انتخاب کنید");
         const idempotencyKey = body.idempotency_key === undefined ? "" : String(body.idempotency_key);
         if (idempotencyKey.length > 128 || !/^[A-Za-z0-9_-]*$/.test(idempotencyKey)) return fail("کلید تکرار نامعتبر است");
-        return { scope: { link, status }, changes, refreshProxies, idempotencyKey };
+        // v1.43.0: clean-IP list applies to ALL local users.
+        return { scope: changes.cleanIp ? { link: "all", status: "all" } : { link, status }, changes, refreshProxies, idempotencyKey };
     },
     bulkUserExpired(u, now) {
         if (u.limit_gb > 0 && (u.used_gb || 0) >= u.limit_gb) return true;
@@ -7099,7 +7047,7 @@ const XuiService = {
         }
         return false;
     },
-    async bulkScopeData(env, scope) {
+    async bulkScopeData(env, scope, includeUnlinked = false) {
         const links = ((await env.DB.prepare("SELECT username, client_email, managed, missing_since, external_sub_url, external_sub_state, external_sub_retry_at, external_sub_format FROM xui_links").all()).results) || [];
         const users = ((await env.DB.prepare("SELECT username, is_active, limit_gb, used_gb, limit_req, used_req, expiry_days, created_at, start_on_first_connect, first_connection_time, enable_direct, frag_len, frag_int, last_frag_len, last_frag_int, ech, last_ech, fingerprint, ips, port, tls, connection_type, block_ads, block_porn, user_socks5, user_proxy_ip, auto_rotate_ip, ip_count, sub_token FROM users").all()).results) || [];
         const byName = new Map(users.map((u) => [u.username, u]));
@@ -7114,7 +7062,7 @@ const XuiService = {
         let unlinked = 0;
         for (const u of users) {
             const ul = liveByUser.get(u.username) || [];
-            if (!ul.length) { unlinked++; continue; }
+            if (!ul.length) { unlinked++; if (!includeUnlinked) continue; }
             const mirror = ul.some((l) => Number(l.managed) === 1);
             const expired = this.bulkUserExpired(u, now);
             const waiting = u.start_on_first_connect === 1 && !u.first_connection_time && !expired;
@@ -7152,9 +7100,9 @@ const XuiService = {
         }
         if (changes.fingerprint) target.fingerprint = changes.fingerprint;
         if (changes.cleanIp) {
-            if (changes.cleanIp.mode === "clear") { target.ips = null; target.ip_count = 0; }
+            if (changes.cleanIp.mode === "clear") { target.ips = null; target.auto_rotate_ip = 0; target.ip_count = 0; }
             else {
-                const list = changes.cleanIp.mode === "settings" ? (resolvedCleanList || []) : (changes.cleanIp.list || []);
+                const list = changes.cleanIp.list || resolvedCleanList || [];
                 target.ips = list.join("\n"); target.auto_rotate_ip = 0; target.ip_count = list.length;
             }
         }
@@ -7179,15 +7127,13 @@ const XuiService = {
         return { target, changedCols };
     },
     async bulkResolveClean(env, changes) {
-        if (!changes.cleanIp || changes.cleanIp.mode !== "settings") return { list: (changes.cleanIp && changes.cleanIp.list) || [] };
         const sync = await this.getSyncSettings(env, true);
-        if (!sync.cleanIps || !sync.cleanIps.length) return { error: "لیست آی‌پی تمیز تنظیمات ثنایی خالی است؛ اول آن را در تنظیمات ذخیره کنید" };
-        return { list: sync.cleanIps.slice() };
+        return { list: changes.cleanIp ? (changes.cleanIp.list || []) : [], current: (sync.cleanIps || []).slice() };
     },
     async bulkChangePreview(env, spec) {
         const resolved = await this.bulkResolveClean(env, spec.changes);
         if (resolved.error) return { error: resolved.error };
-        const data = await this.bulkScopeData(env, spec.scope);
+        const data = await this.bulkScopeData(env, spec.scope, !!spec.changes.cleanIp);
         const entries = data.entries;
         const dist = {
             direct: { on: 0, off: 0 }, fragment: { on: 0, off: 0, custom: 0 }, ech: { on: 0, off: 0 },
@@ -7196,7 +7142,7 @@ const XuiService = {
         };
         const statusCounts = { active: 0, waiting: 0, inactive: 0, expired: 0 };
         let mirror = 0, linkCount = 0;
-        const fieldCols = { direct: ["enable_direct"], fragment: ["frag_len", "frag_int"], ech: ["ech"], fingerprint: ["fingerprint"], iphone: ["frag_len", "frag_int", "fingerprint"], cleanIp: ["ips"], port: ["port"], protocols: ["connection_type"], blockAds: ["block_ads"], blockPorn: ["block_porn"] };
+        const fieldCols = { direct: ["enable_direct"], fragment: ["frag_len", "frag_int"], ech: ["ech"], fingerprint: ["fingerprint"], iphone: ["frag_len", "frag_int", "fingerprint"], cleanIp: ["ips", "auto_rotate_ip", "ip_count"], port: ["port"], protocols: ["connection_type"], blockAds: ["block_ads"], blockPorn: ["block_porn"] };
         const fieldLabels = { direct: "مستقیم", fragment: "فرگمنت", ech: "ECH", fingerprint: "فینگرپرینت", iphone: "حالت آیفون", cleanIp: "آی‌پی تمیز", port: "پورت", protocols: "پروتکل‌ها", blockAds: "مسدودسازی تبلیغات", blockPorn: "مسدودسازی سایت غیراخلاقی" };
         const willByField = {};
         let willChangeUsers = 0;
@@ -7229,7 +7175,7 @@ const XuiService = {
                 if (spec.changes[f] === undefined) continue;
                 if (fieldCols[f].some((c) => t.changedCols.includes(c))) willByField[f] = (willByField[f] || 0) + 1;
             }
-            if (spec.changes.cleanIp && spec.changes.cleanIp.mode !== "clear" && u.ips && u.ips !== resolved.list.join("\n")) warnings.cleanIpOverwrite++;
+            if (spec.changes.cleanIp && ((u.ips || "") !== resolved.list.join("\n") || Number(u.auto_rotate_ip || 0) !== 0 || Number(u.ip_count || 0) !== resolved.list.length)) warnings.cleanIpOverwrite++;
         }
         const changeSummary = Object.keys(fieldCols).filter((f) => spec.changes[f] !== undefined)
             .map((f) => ({ field: f, label: fieldLabels[f], willChange: willByField[f] || 0, already: entries.length - (willByField[f] || 0) }));
@@ -7238,7 +7184,8 @@ const XuiService = {
             mirror, manual: entries.length - mirror, linkedTotal: data.linkedTotal, unlinked: data.unlinked,
             statusCounts, distribution: dist, warnings, changeSummary,
             willChangeUsers, alreadyUsers: entries.length - willChangeUsers,
-            refreshProxies: !!spec.refreshProxies
+            refreshProxies: !!spec.refreshProxies,
+            cleanIpGlobal: spec.changes.cleanIp ? { allUsers: true, currentCount: (resolved.current || []).length, newCount: resolved.list.length, differentUsers: warnings.cleanIpOverwrite } : null
         };
     },
     bulkRecount(job) {
@@ -7282,9 +7229,9 @@ const XuiService = {
         if (spec.error) return spec;
         const resolved = await this.bulkResolveClean(env, spec.changes);
         if (resolved.error) return { error: resolved.error };
-        if (spec.changes.cleanIp && spec.changes.cleanIp.mode === "settings") spec.changes.cleanIp = { mode: "settings", list: resolved.list };
-        const data = await this.bulkScopeData(env, spec.scope);
-        if (!data.entries.length) return { error: "کاربر لوکال متصل به ثنایی در این دامنه نیست" };
+        if (spec.changes.cleanIp) spec.changes.cleanIp = { ...spec.changes.cleanIp, list: resolved.list, prevList: resolved.current || [] };
+        const data = await this.bulkScopeData(env, spec.scope, !!spec.changes.cleanIp);
+        if (!data.entries.length) return { error: spec.changes.cleanIp ? "کاربر لوکالی نیست" : "کاربر لوکال متصل به ثنایی در این دامنه نیست" };
         const steps = data.entries.map((e) => ({
             id: e.user.username, username: e.user.username, email: "", title: e.user.username,
             status: "pending", detail: "در صف", error: "", prev: null, changed: false, proxyChanged: false,
@@ -7307,7 +7254,9 @@ const XuiService = {
             status: "pending", detail: "در صف برگرداندن", error: "", prev: st.prev, changed: false, proxyChanged: false,
             configStatus: "pending", proxyStatus: "skipped", duration_ms: 0
         }));
-        const counters = { percent: 0, total: steps.length, done: 0, already: 0, failed: 0, warning: 0, queued: steps.length, currentClient: "", idempotencyKey: key, spec: { scope: { link: "all", status: "all" }, changes: {}, refreshProxies: false, mode: "undo", undoOf: origId }, propagation: { status: "pending", queued: 0, ok: 0, failed: 0, skipped: 0, cooldownUntil: 0 } };
+        let origCounters = {}; try { origCounters = JSON.parse(orig.counters || "{}"); } catch (_) {}
+        const origClean = origCounters.spec && origCounters.spec.changes && origCounters.spec.changes.cleanIp;
+        const counters = { percent: 0, total: steps.length, done: 0, already: 0, failed: 0, warning: 0, queued: steps.length, currentClient: "", idempotencyKey: key, spec: { scope: { link: "all", status: "all" }, changes: {}, refreshProxies: false, mode: "undo", undoOf: origId, prevCleanList: origClean ? (origClean.prevList || []) : null }, propagation: { status: "pending", queued: 0, ok: 0, failed: 0, skipped: 0, cooldownUntil: 0 } };
         return this.createBulkJob(env, host, ctx, steps, counters, key);
     },
     async runBulkChangeJob(env, job, shouldStop, signal = null) {
@@ -7315,6 +7264,8 @@ const XuiService = {
         const mode = spec.mode || "apply";
         const changes = spec.changes || {};
         const resolvedClean = (changes.cleanIp && changes.cleanIp.list) || [];
+        if (mode === "apply" && changes.cleanIp) await this.setGlobalCleanIps(env, resolvedClean);
+        if (mode === "undo" && Array.isArray(spec.prevCleanList)) await this.setGlobalCleanIps(env, spec.prevCleanList);
         const loadMaps = async () => {
             const links = ((await env.DB.prepare("SELECT username, client_email, managed, missing_since, external_sub_url, external_sub_state, external_sub_retry_at, external_sub_format FROM xui_links").all()).results) || [];
             const users = ((await env.DB.prepare("SELECT username, is_active, limit_gb, used_gb, limit_req, used_req, expiry_days, created_at, start_on_first_connect, first_connection_time, enable_direct, frag_len, frag_int, last_frag_len, last_frag_int, ech, last_ech, fingerprint, ips, port, tls, connection_type, block_ads, block_porn, user_socks5, user_proxy_ip, auto_rotate_ip, ip_count, sub_token FROM users").all()).results) || [];
@@ -7345,8 +7296,8 @@ const XuiService = {
             const writes = [];
             for (const st of chunk) {
                 const entry = maps.get(st.username);
-                if (!entry || !entry.links.length) {
-                    st.configStatus = "already"; st.proxyStatus = "skipped"; st.detail = "دیگر به ثنایی متصل نیست؛ رد شد"; finalizeStep(st); continue;
+                if (!entry || (!entry.links.length && !changes.cleanIp && mode !== "undo")) {
+                    st.configStatus = "already"; st.proxyStatus = "skipped"; st.detail = entry ? "دیگر به ثنایی متصل نیست؛ رد شد" : "کاربر پیدا نشد؛ رد شد"; finalizeStep(st); continue;
                 }
                 const user = entry.user;
                 let target, changedCols;
@@ -7552,7 +7503,7 @@ const XuiService = {
             // credentials) or the entered clean-IP list to the client.
             counters.canUndo = (!counters.spec || counters.spec.mode !== "undo") && steps.some((st) => st && st.prev && Object.keys(st.prev).length && (st.changed || st.proxyChanged)) ? 1 : 0;
             if (counters.spec && counters.spec.changes && counters.spec.changes.cleanIp && counters.spec.changes.cleanIp.list) {
-                counters.spec = { ...counters.spec, changes: { ...counters.spec.changes, cleanIp: { mode: counters.spec.changes.cleanIp.mode, listCount: counters.spec.changes.cleanIp.list.length } } };
+                counters.spec = { ...counters.spec, prevCleanList: undefined, changes: { ...counters.spec.changes, cleanIp: { mode: counters.spec.changes.cleanIp.mode, listCount: counters.spec.changes.cleanIp.list.length } } };
             }
         }
         const publicSteps = row.type === "bulk_change" ? steps.map((st) => { const { prev, ...rest } = st || {}; return { ...rest, prevCols: prev ? Object.keys(prev) : [] }; }) : steps;
@@ -8033,13 +7984,12 @@ const XuiService = {
         try {
             if (url.pathname === "/api/xui/settings" && request.method === "GET") {
                 const cfg = await this.getConfig(env, true);
-                const sync = await this.getSyncSettings(env);
-                sync.cleanIpResolved = await this.resolveCleanIp(env, sync, url.hostname);
+                const sync = await this.getSyncSettings(env, true);
                 const mirrorRow = await env.DB.prepare("SELECT COALESCE(SUM(managed), 0) AS mirror_count FROM xui_links").first().catch(() => null);
                 const usageSecretRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'internal_usage_secret'").first().catch(() => null);
                 const usageSecret = usageSecretRow && usageSecretRow.value ? String(usageSecretRow.value) : "";
                 const pendingMatch = String(sync.lastSyncStatus || "").match(/pending=(\d+)/);
-                return json({ success: true, configured: this.isConfigured(cfg), mirror_count: mirrorRow ? Number(mirrorRow.mirror_count) || 0 : 0, pending_count: Math.max(pendingMatch ? parseInt(pendingMatch[1]) || 0 : 0, await this.externalQueueCount(env)), panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ips: (sync.cleanIps || []).join("\n"), clean_ip_options: await this.cleanIpOptions(), last_check_at: sync.lastCheckAt, last_usage_check_at: sync.lastUsageCheckAt, last_new_client: sync.lastNewClient, last_new_at: sync.lastNewAt, last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, cron_fail_count: sync.cronFailCount || 0, cron_next_try_at: sync.cronNextTryAt || 0, cron_last_error: sync.cronLastError || "", cron_last_error_at: sync.cronLastErrorAt || 0, cron_stale: (sync.cronFailCount || 0) >= 3, has_internal_usage_secret: !!usageSecret, internal_usage_secret_masked: usageSecret ? '••••••••' + usageSecret.slice(-4) : '', sync_log: await this.getSyncLog(env, 20) });
+                return json({ success: true, configured: this.isConfigured(cfg), mirror_count: mirrorRow ? Number(mirrorRow.mirror_count) || 0 : 0, pending_count: Math.max(pendingMatch ? parseInt(pendingMatch[1]) || 0 : 0, await this.externalQueueCount(env)), panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ips: (sync.cleanIps || []).join("\n"), clean_ip_count: (sync.cleanIps || []).length, last_check_at: sync.lastCheckAt, last_usage_check_at: sync.lastUsageCheckAt, last_new_client: sync.lastNewClient, last_new_at: sync.lastNewAt, last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, cron_fail_count: sync.cronFailCount || 0, cron_next_try_at: sync.cronNextTryAt || 0, cron_last_error: sync.cronLastError || "", cron_last_error_at: sync.cronLastErrorAt || 0, cron_stale: (sync.cronFailCount || 0) >= 3, has_internal_usage_secret: !!usageSecret, internal_usage_secret_masked: usageSecret ? '••••••••' + usageSecret.slice(-4) : '', sync_log: await this.getSyncLog(env, 20) });
             }
             if (url.pathname === "/api/xui/settings" && request.method === "POST") {
                 const body = await request.json().catch(() => ({}));
@@ -8062,17 +8012,7 @@ const XuiService = {
                     stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_countries_count', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(normalizedCountries)));
                     stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_countries_all_migrated', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value"));
                 }
-                if (body.clean_ips !== undefined) {
-                    const parsed = this.parseCleanIpList(body.clean_ips);
-                    if (parsed.invalid.length) return json({ success: false, error: "آی‌پی/دامنه نامعتبر در لیست: " + parsed.invalid.map((x) => "خط " + x.line + " («" + x.value + "»)" ).join("، "), invalid_lines: parsed.invalid }, 400);
-                    stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_clean_ips', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(parsed.list.join("\n")));
-                    stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_clean_ip', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(parsed.list[0] || ""));
-                } else if (body.clean_ip !== undefined) {
-                    const cip = String(body.clean_ip || "").trim();
-                    if (cip && !this.isValidCleanIp(cip)) return json({ success: false, error: "آی‌پی/دامنه تمیز معتبر نیست" }, 400);
-                    stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_clean_ip', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(cip));
-                    stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_clean_ips', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(cip));
-                }
+                if (body.clean_ips !== undefined || body.clean_ip !== undefined) return json({ success: false, error: "لیست آی‌پی تمیز واحد است و فقط از تغییر کاربر کلی ویرایش می‌شود" }, 400);
                 if (body.public_host) stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_public_host', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(body.public_host).trim()));
                 await env.DB.batch(stmts);
                 invalidateXuiSettingsCache();
@@ -8098,9 +8038,7 @@ const XuiService = {
                 return json({ success: true, secret, masked: '••••••••' + secret.slice(-4) });
             }
             if (url.pathname === "/api/xui/clean-ips/apply" && request.method === "POST") {
-                const body = await request.json().catch(() => ({}));
-                const result = await this.applyCleanIpsToLinked(env, url.hostname, body.clean_ips);
-                return json(result, result.success ? 200 : 400);
+                return json({ success: false, error: "لیست آی‌پی تمیز واحد است و فقط از تغییر کاربر کلی اعمال می‌شود" }, 410);
             }
             if (url.pathname === "/api/xui/test" && request.method === "POST") {
                 // v1.21.0: test the UNSAVED form values when sent; a blank
@@ -13990,7 +13928,7 @@ const HTML_TEMPLATES = {
 				<div class="bw-qm-field"><label for="qm-fingerprint">فینگرپرینت</label><select id="qm-fingerprint" onchange="quickModalSetting({fingerprint:this.value},this)" dir="ltr"><option value="chrome">Chrome</option><option value="safari">Safari</option><option value="firefox">Firefox</option><option value="edge">Edge</option><option value="android">Android</option><option value="ios">iOS</option></select></div>
 			</div>
 			<div class="bw-qm-row bw-qm-network">
-				<div class="bw-qm-field"><label for="qm-clean-ip">آی‌پی تمیز <span id="qm-clean-ip-dirty" class="bw-qm-dirty-dot" title="ذخیره‌نشده"></span></label><input id="qm-clean-ip" dir="ltr" placeholder="1.2.3.4, 5.6.7.8" oninput="quickModalFieldDirty('clean_ip',this)" onkeydown="quickModalFieldKey(event,'clean_ip',this)" onblur="quickModalApplyField('clean_ip',this)"><span id="qm-clean-ip-error" class="bw-qm-error" role="alert"></span></div>
+				<div class="bw-qm-field"><label>لیست واحد آی‌پی تمیز</label><button type="button" id="qm-clean-ip-shortcut" class="bw-qm-action" onclick="bwGoBulkClean()"><span class="bw-global-clean-count">تعداد نامشخص</span> · تغییر کلی</button></div>
 				<div class="bw-qm-field"><label for="qm-port">پورت <span id="qm-port-dirty" class="bw-qm-dirty-dot" title="ذخیره‌نشده"></span></label><input id="qm-port" dir="ltr" inputmode="numeric" placeholder="443" oninput="quickModalFieldDirty('port',this)" onkeydown="quickModalFieldKey(event,'port',this)" onblur="quickModalApplyField('port',this)"><span id="qm-port-error" class="bw-qm-error" role="alert"></span></div>
 			</div>
 			<div id="qm-protocol" class="bw-qm-protos" dir="ltr" role="group" aria-label="پروتکل">
@@ -14066,12 +14004,12 @@ const HTML_TEMPLATES = {
 		</div>
 	</div>
 </div>
-<div id="bulk-change-modal" class="fixed inset-0 z-[96] flex items-end sm:items-center justify-center p-0 sm:p-4 opacity-0 pointer-events-none" role="dialog" aria-modal="true" aria-labelledby="bulk-change-title">
+<div id="bulk-change-modal" class="fixed inset-0 z-[160] flex items-end sm:items-center justify-center p-0 sm:p-4 opacity-0 pointer-events-none" role="dialog" aria-modal="true" aria-labelledby="bulk-change-title">
 	<div id="bulk-change-card" class="w-full overflow-hidden flex flex-col transition-[opacity,transform] duration-200 opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95 ease-out">
 		<div class="bw-bulk-head">
 			<div class="bw-bulk-head-main">
 				<h3 id="bulk-change-title" class="bw-bulk-title">تغییر کاربر کلی</h3>
-				<p class="bw-bulk-subtitle">فقط کاربران لوکال متصل به ثنایی؛ خود ثنایی دست نمی‌خورد. هر فیلد «بدون تغییر» یعنی همان مقدار قبلی هر کاربر می‌ماند.</p>
+				<p class="bw-bulk-subtitle">تغییرهای معمول روی کاربران لوکال متصل به ثنایی است؛ لیست واحد آی‌پی تمیز روی همه کاربران لوکال اعمال می‌شود. خود ثنایی دست نمی‌خورد.</p>
 			</div>
 			<button type="button" id="bulk-close-x" onclick="closeBulkChangeModal()" class="bw-bulk-close" title="بستن" aria-label="بستن"><svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
 		</div>
@@ -14085,9 +14023,9 @@ const HTML_TEMPLATES = {
 				<div class="bw-bulk-field"><label for="bulk-fingerprint">فینگرپرینت</label><select id="bulk-fingerprint" onchange="bulkChangeChanged()" dir="ltr"><option value="unchanged">بدون تغییر</option><option value="chrome">Chrome</option><option value="safari">Safari</option><option value="firefox">Firefox</option><option value="edge">Edge</option><option value="android">Android</option><option value="ios">iOS</option></select></div>
 				<label class="bw-bulk-check" for="bulk-iphone"><input type="checkbox" id="bulk-iphone" onchange="bulkChangeChanged()">حالت آیفون (فرگمنت خاموش + Safari)</label>
 				<label class="bw-bulk-check" for="bulk-refresh-proxies"><input type="checkbox" id="bulk-refresh-proxies" onchange="bulkChangeChanged()">رفرش پروکسی کشورها هم انجام شود</label>
-				<div class="bw-bulk-field"><label for="bulk-clean-mode">آی‌پی تمیز</label><select id="bulk-clean-mode" onchange="bulkChangeChanged()"><option value="unchanged">بدون تغییر</option><option value="custom">لیست دلخواه زیر</option><option value="settings">لیست تنظیمات ثنایی</option><option value="clear">پاک‌کردن</option></select></div>
+				<div class="bw-bulk-field"><label for="bulk-clean-mode">آی‌پی تمیز</label><select id="bulk-clean-mode" onchange="bulkChangeChanged()"><option value="unchanged">بدون تغییر</option><option value="custom">ویرایش لیست واحد زیر و اعمال روی همه</option><option value="clear">پاک‌کردن لیست واحد از همه</option></select></div>
 				<div class="bw-bulk-field"><label for="bulk-port">پورت (خالی یعنی بدون تغییر)</label><input id="bulk-port" dir="ltr" inputmode="numeric" placeholder="443" oninput="bulkChangeChanged()"></div>
-				<div class="bw-bulk-field"><label for="bulk-clean-ips">لیست آی‌پی تمیز دلخواه (هر خط یکی)</label><textarea id="bulk-clean-ips" dir="ltr" rows="3" placeholder="1.0.0.168" oninput="bulkChangeChanged()"></textarea></div>
+				<div class="bw-bulk-field"><label for="bulk-clean-ips">لیست واحد آی‌پی تمیز (هر خط یکی؛ روی همه کاربران لوکال)</label><textarea id="bulk-clean-ips" dir="ltr" rows="3" placeholder="1.0.0.168" oninput="bulkChangeChanged()"></textarea></div>
 				<div class="bw-bulk-field"><label for="bulk-protocols-mode">پروتکل‌ها</label><select id="bulk-protocols-mode" onchange="bulkChangeChanged()"><option value="unchanged">بدون تغییر</option><option value="custom">ترکیب انتخابی زیر</option></select>
 					<div class="bw-bulk-protos">
 						<label class="bw-bulk-proto"><input type="checkbox" id="bulk-proto-vless" checked onchange="bulkChangeChanged()">VLESS</label>
@@ -14131,8 +14069,6 @@ const HTML_TEMPLATES = {
 			<form id="create-user-form" class="flex flex-col flex-1 min-h-0 overflow-hidden" onsubmit="handleFormSubmit(event)">
 				<input type="hidden" id="hidden-auto-rotate" value="0">
 				<input type="hidden" id="hidden-rotate-time" value="">
-				<input type="hidden" id="hidden-ip-operator" value="all">
-				<input type="hidden" id="hidden-ip-count" value="20">
 				<div class="flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden">
 					<div class="bw-edit-nav w-full md:w-64 bg-gray-50/90 dark:bg-amoled-bg/80 border-b md:border-b-0 md:border-l border-gray-200 dark:border-amoled-border p-3 md:p-4 flex flex-row md:flex-col gap-2 flex-shrink-0 overflow-x-auto md:overflow-x-visible md:justify-between">
 						<div class="flex flex-row md:flex-col gap-2 w-full" role="tablist" aria-label="بخش‌های فرم کاربر">
@@ -14452,26 +14388,9 @@ const HTML_TEMPLATES = {
 											<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
 											<span>اسکنر آی‌پی</span>
 										</button>
-										<button type="button" onclick="openIpSelectorModal()" class="px-2.5 py-1 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-900/20 rounded-md text-[11px] font-bold transition flex items-center gap-1 shadow-sm">
-											<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
-										<span>مخزن آی‌پی</span>
-										</button>
 									</div>
 								</div>
-								<textarea id="input-ips" placeholder="104.16.0.1&#10;104.17.0.1&#10;162.159.192.1" class="w-full h-24 px-3 py-2.5 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-mono text-gray-800 dark:text-zinc-100 placeholder-gray-400 transition resize-none shadow-sm"></textarea>
-								<div class="flex items-center justify-between p-3 mt-2 bg-green-50/50 dark:bg-green-900/10 border border-green-200/60 dark:border-green-800/40 rounded-lg shadow-sm">
-									<div class="flex items-center gap-2">
-										<svg class="w-4 h-4 text-green-600 dark:text-green-500 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-										<div>
-											<span class="text-xs font-black text-gray-800 dark:text-zinc-200">تعویض خودکار آی‌پی (توصیه می‌شود)</span>
-											<span class="text-[10px] text-gray-500 dark:text-zinc-400 block font-normal mt-0.5">جابجایی آی‌پی‌ها با هر بار رفرش کلاینت</span>
-										</div>
-									</div>
-									<label class="relative inline-flex items-center cursor-pointer select-none">
-										<input type="checkbox" id="input-auto-rotate-ip-toggle" class="sr-only peer" checked>
-										<div class="w-9 h-5 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-black peer-checked:bg-green-600 transition-colors after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-transform peer-checked:after:-translate-x-[16px]"></div>
-									</label>
-								</div>
+								<div class="flex items-center justify-between gap-2 p-3 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg"><span class="text-xs font-bold">لیست واحد برای همه کاربران: <span class="bw-global-clean-count">تعداد نامشخص</span></span><button type="button" id="edit-clean-ip-shortcut" class="px-2.5 py-1 border-2 border-zinc-500 rounded-md text-[11px] font-bold" onclick="bwGoBulkClean()">تغییر کلی</button></div>
 							</div>
 							<div class="bg-gradient-to-b from-zinc-50/50 to-zinc-50/20 dark:from-amoled-input/50 dark:to-amoled-bg/50 border border-zinc-200/70 dark:border-amoled-border rounded-2xl overflow-hidden shadow-sm">
 								<div class="flex items-center justify-between p-4 cursor-pointer" onclick="document.getElementById('input-frag-toggle').click()">
@@ -14846,69 +14765,6 @@ const HTML_TEMPLATES = {
 			</form>
 		</div>
 	</div>
-<div id="ip-selector-modal" class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 opacity-0 pointer-events-none transition-all duration-300 ease-out">
-	<div class="w-full max-w-sm bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-2xl shadow-2xl overflow-hidden transition-all transform duration-300 opacity-0 scale-95 ease-out flex flex-col">
-		<div class="px-5 py-4 border-b border-gray-150 dark:border-amoled-border flex justify-between items-center bg-gray-50/70 dark:bg-amoled-bg/60">
-			<div class="flex items-center gap-3">
-				<div class="w-8 h-8 rounded-lg bg-black/10 border border-zinc-500/20 text-zinc-600 dark:text-zinc-400 flex items-center justify-center font-bold shadow-sm">
-					<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
-				</div>
-				<div>
-					<h3 class="font-black text-gray-900 dark:text-zinc-100 text-sm tracking-tight">مخزن آی‌پی تمیز</h3>
-				</div>
-			</div>
-			<button type="button" onclick="toggleIpSelectorModal(false)" class="p-2 rounded-lg bg-transparent border-2 border-red-500 text-red-600 dark:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all duration-200 shadow-sm" title="بستن">
-				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-			</button>
-		</div>
-		<div class="p-5 sm:p-6 space-y-4">
-			<div id="ip-loading-state" class="text-center text-sm text-gray-500 dark:text-zinc-400 hidden">
-				Loading IPs...
-			</div>
-			<div id="ip-selection-form" class="space-y-4">
-				<div class="p-4 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-xl space-y-3">
-					<div>
-						<label class="block text-xs font-black text-gray-700 dark:text-zinc-200 mb-1.5 flex items-center gap-1.5">
-							<span class="w-2 h-2 rounded-full bg-green-500"></span> نوع آدرس
-						</label>
-						<div class="grid grid-cols-3 gap-2 w-full">
-							<label class="flex items-center justify-center gap-1 p-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg cursor-pointer hover:border-zinc-500 transition select-none">
-								<input type="checkbox" name="ip-repo-type" value="ipv4" checked onchange="selectSingleRepoType(this)" class="w-3.5 h-3.5 rounded text-green-600 focus:ring-0 cursor-pointer" style="accent-color: #16a34a;">
-								<span class="text-[11px] font-bold text-gray-700 dark:text-zinc-300">آی‌پی4</span>
-							</label>
-							<label class="flex items-center justify-center gap-1 p-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg cursor-pointer hover:border-zinc-500 transition select-none">
-								<input type="checkbox" name="ip-repo-type" value="ipv6" onchange="selectSingleRepoType(this)" class="w-3.5 h-3.5 rounded text-green-600 focus:ring-0 cursor-pointer" style="accent-color: #16a34a;">
-								<span class="text-[11px] font-bold text-gray-700 dark:text-zinc-300">آی‌پی6</span>
-							</label>
-							<label class="flex items-center justify-center gap-1 p-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg cursor-pointer hover:border-zinc-500 transition select-none">
-								<input type="checkbox" name="ip-repo-type" value="domain" onchange="selectSingleRepoType(this)" class="w-3.5 h-3.5 rounded text-green-600 focus:ring-0 cursor-pointer" style="accent-color: #16a34a;">
-								<span class="text-[11px] font-bold text-gray-700 dark:text-zinc-300">دامنه</span>
-							</label>
-						</div>
-					</div>
-					<div>
-						<label class="block text-xs font-black text-gray-700 dark:text-zinc-200 mb-1.5 flex items-center gap-1.5">
-							<span class="w-2 h-2 rounded-full bg-black"></span> اوپراتور
-						</label>
-						<select id="ip-operator-select" class="w-full px-3 py-2.5 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-gray-800 dark:text-zinc-100 cursor-pointer shadow-sm transition">
-							<option value="all">همه (توصیه شده)</option>
-						</select>
-					</div>
-					<div>
-						<label class="block text-xs font-black text-gray-700 dark:text-zinc-200 mb-1.5 flex items-center gap-1.5">
-							<span class="w-2 h-2 rounded-full bg-black"></span> تعداد
-						</label>
-						<input type="number" id="ip-count-input" min="1" max="500" value="20" dir="ltr" class="w-full px-3 py-2.5 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-500/50 text-xs font-mono text-center font-semibold text-gray-800 dark:text-zinc-100 shadow-sm transition">
-					</div>
-				</div>
-				<div class="pt-2 flex gap-3">
-					<button type="button" onclick="toggleIpSelectorModal(false)" class="flex-1 py-2.5 bg-transparent border-2 border-red-600 text-red-600 dark:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 font-bold rounded-xl text-xs sm:text-sm transition shadow-sm">لغو</button>
-					<button type="button" onclick="applySelectedIps()" class="flex-1 py-2.5 bg-transparent border-2 border-green-600 text-green-600 dark:text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20 font-black rounded-xl text-xs sm:text-sm transition shadow-lg">دریافت</button>
-				</div>
-			</div>
-		</div>
-	</div>
-</div>
 <div id="ip-scanner-modal" class="fixed inset-0 z-[145] flex items-center justify-center p-4 bg-black/60 opacity-0 pointer-events-none transition-all duration-300 ease-out">
 	<div class="w-full max-w-lg bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl overflow-hidden transition-all transform duration-300 opacity-0 scale-95 ease-out flex flex-col max-h-[90vh]">
 		<div class="px-6 py-4 border-b border-gray-150 dark:border-amoled-border flex justify-between items-center bg-gray-50 dark:bg-zinc-900/50 flex-shrink-0">
@@ -14937,7 +14793,7 @@ const HTML_TEMPLATES = {
 				<div class="bwcr-actions" style="margin-bottom:.7rem"><button type="button" class="bwcr-ghost" onclick="bwCopyScannerLink(this)">کپی لینک اسکنر مشتری</button></div>
 				<div class="bwcr-actions"><button type="button" id="bw-scan-start" class="bwcr-primary" onclick="bwScanStart()">شروع اسکن</button><button type="button" id="bw-scan-stop" class="bwcr-ghost" onclick="bwScanStop()" disabled>توقف</button></div>
 				<div id="bw-scan-results" class="bw-scan-results"></div>
-				<div class="bwcr-actions" style="margin-top:.7rem"><button type="button" id="bw-scan-apply" class="bwcr-primary" onclick="bwScanApply()" disabled>اعمال انتخاب‌شده‌ها روی لیست کلین‌آی‌پی</button><button type="button" id="bw-scan-copy" class="bwcr-ghost" onclick="bwScanCopy()" disabled>کپی</button></div>
+				<div class="bwcr-actions" style="margin-top:.7rem"><button type="button" id="bw-scan-apply" class="bwcr-primary" onclick="bwScanApply()" disabled>ارسال انتخاب‌شده‌ها به تغییر کلی</button><button type="button" id="bw-scan-copy" class="bwcr-ghost" onclick="bwScanCopy()" disabled>کپی</button></div>
 			</div>
 			<div id="bw-scan-legacy" class="hidden space-y-4">
 			<div class="border border-green-200 dark:border-green-900/50 bg-green-50/50 dark:bg-green-900/10 rounded-md p-4 shadow-sm">
@@ -15186,11 +15042,8 @@ const HTML_TEMPLATES = {
 							<p class="bw-settings-note">همگام‌سازی خودکار فقط وقتی کلاینت جدیدی به ثنایی اضافه شود انجام می‌شود؛ چک مصرف هر ۱ دقیقه جداست.</p>
 							<div class="bw-settings-field"><label for="settings-countries-mode">کشورهای پروکسی آینه‌ها</label><select id="settings-countries-mode" onchange="bwSettingsCountriesMode(this.value)"><option value="curated">۱۲ کشور منتخب (TR, AZ, DE, NL, GB, FR, FI, SE, RO, SG, JP, CA)</option><option value="custom">تعداد دلخواه</option><option value="all">همه کشورها</option></select></div>
 							<div class="bw-settings-field" id="settings-countries-custom-wrap" hidden><label for="xui-countries-count">تعداد دلخواه کشورها</label><input type="number" id="xui-countries-count" min="1" max="200" value="0" aria-describedby="xui-countries-count-error"><span id="xui-countries-count-error" class="bw-settings-error" role="alert"></span></div>
-							<div class="bw-settings-field"><label for="xui-clean-ips">لیست آی‌پی تمیز خودت (هر خط یک آی‌پی یا دامنه)</label><textarea id="xui-clean-ips" dir="ltr" rows="4" placeholder="1.0.0.168&#10;cdn.example.net" aria-describedby="settings-clean-ips-count xui-clean-ips-error"></textarea><span id="settings-clean-ips-count" class="bw-settings-row-meta">۰ خط</span><span id="xui-clean-ips-error" class="bw-settings-error" role="alert"></span></div>
-							<div><div class="bw-settings-row-label">گزینه‌های پیشنهادی آی‌پی تمیز</div><div id="settings-clean-ip-options" class="bw-settings-chips" style="margin-top:.45rem"><span class="bw-settings-note">بعد از دریافت وضعیت ثنایی نمایش داده می‌شوند.</span></div></div>
-							<p class="bw-settings-note">دکمه اعمال، فقط همین لیست آی‌پی تمیز را ذخیره و روی کاربران لوکال متصل به ثنایی اعمال می‌کند و بقیه تغییرات ذخیره‌نشده فرم را شامل نمی‌شود.</p>
-							<div class="bw-settings-actions"><button type="button" class="bw-settings-btn" onclick="openIpScannerModal()">اسکنر آی‌پی تمیز (مرورگر)</button><button type="button" class="bw-settings-btn" onclick="bwCopyScannerLink(this)">کپی لینک اسکنر مشتری</button><button type="button" id="xui-clean-ips-apply-btn" class="bw-settings-btn bw-settings-btn-primary" onclick="applyCleanIpsToLinked()">اعمال فقط لیست آی‌پی تمیز روی کلاینت‌های متصل</button></div>
-							<p id="xui-clean-ips-status" class="bw-settings-status" role="status" aria-live="polite"></p>
+							<div class="bw-settings-row"><div class="bw-settings-row-main"><div class="bw-settings-row-label">لیست واحد آی‌پی تمیز</div><div class="bw-settings-row-meta"><span class="bw-global-clean-count">تعداد نامشخص</span>؛ ویرایش و اعمال فقط در تغییر کاربر کلی و روی همه کاربران لوکال است.</div></div><button type="button" id="settings-clean-ip-shortcut" class="bw-settings-btn bw-settings-btn-primary" onclick="bwGoBulkClean()">تغییر کلی</button></div>
+							<div class="bw-settings-actions"><button type="button" class="bw-settings-btn" onclick="openIpScannerModal()">اسکنر آی‌پی تمیز (مرورگر)</button><button type="button" class="bw-settings-btn" onclick="bwCopyScannerLink(this)">کپی لینک اسکنر مشتری</button></div>
 						</div>
 						<div class="bw-settings-section" id="xui-log-details">
 							<h4 class="bw-settings-section-title">لاگ همگام‌سازی</h4>
@@ -15638,7 +15491,7 @@ ${COMMON_TOAST_HTML}
     <label class="bwcr-field">پورت<input id="bwcr-port" dir="ltr"></label>
     <label class="bwcr-field">فینگرپرینت<select id="bwcr-fingerprint"><option>chrome</option><option>safari</option><option>firefox</option><option>edge</option><option>android</option><option>ios</option></select></label>
     <label class="bwcr-field">پریست فرگمنت<select id="bwcr-frag-preset"><option value="">خاموش</option><option value="mci">همراه اول</option><option value="irancell">ایرانسل</option><option value="rightel">رایتل</option><option value="tci">مخابرات</option><option value="gaming">پینگ پایین</option></select></label>
-    <label class="bwcr-field">کلین‌آی‌پی سفارشی<textarea id="bwcr-clean-ips" rows="2" dir="ltr" placeholder="هر خط یک IP؛ خالی=خودکار"></textarea></label>
+    <div class="bwcr-field"><span>لیست واحد آی‌پی تمیز</span><button type="button" id="bwcr-clean-ip-shortcut" class="bwcr-ghost" onclick="bwGoBulkClean()"><span class="bw-global-clean-count">تعداد نامشخص</span> · تغییر کلی</button></div>
   </div>
   <div class="bwcr-group"><h4>شبکه و ویژگی‌ها</h4><div class="bwcr-switches"><label class="bwcr-switch-row"><span>مستقیم<small>کانفیگ مستقیم در ساب</small></span><span class="bw-switch"><input id="bwcr-direct" type="checkbox" role="switch" aria-label="مستقیم"><span class="bw-switch-track" aria-hidden="true"></span></span></label><label class="bwcr-switch-row"><span>ECH<small>Encrypted Client Hello</small></span><span class="bw-switch"><input id="bwcr-ech" type="checkbox" role="switch" aria-label="ECH"><span class="bw-switch-track" aria-hidden="true"></span></span></label><label class="bwcr-switch-row"><span>حالت آیفون<small>فینگرپرینت سافاری</small></span><span class="bw-switch"><input id="bwcr-iphone" type="checkbox" role="switch" aria-label="حالت آیفون"><span class="bw-switch-track" aria-hidden="true"></span></span></label></div></div>
   <div class="bwcr-group"><h4>مسدودسازی</h4><div class="bwcr-switches"><label class="bwcr-switch-row"><span>مسدودسازی تبلیغات<small></small></span><span class="bw-switch"><input id="bwcr-block-ads" type="checkbox" role="switch" aria-label="مسدودسازی تبلیغات"><span class="bw-switch-track" aria-hidden="true"></span></span></label><label class="bwcr-switch-row"><span>مسدودسازی پورن<small></small></span><span class="bw-switch"><input id="bwcr-block-porn" type="checkbox" role="switch" aria-label="مسدودسازی پورن"><span class="bw-switch-track" aria-hidden="true"></span></span></label></div></div>
@@ -16075,6 +15928,9 @@ ${COMMON_TOAST_HTML}
 		}
 
 		// ---- v1.30.0 settings popup state/helpers ----
+		window.bwGlobalCleanIps = window.bwGlobalCleanIps || '';
+		function bwSetGlobalCleanIps(value) { window.bwGlobalCleanIps = String(value || ''); const n = window.bwGlobalCleanIps.split(/[\\n,;]+/).map(function(x){return x.trim();}).filter(Boolean).length; window.bwGlobalCleanIpCount = n; document.querySelectorAll('.bw-global-clean-count').forEach(function(el){ el.textContent = n + ' آی‌پی'; }); return n; }
+		function bwGoBulkClean(list) { if (typeof toggleIpScannerModal === 'function') toggleIpScannerModal(false); openBulkChangeModal(list); }
 		window.bwSettingsState = window.bwSettingsState || { tab: 'general', xuiSeq: 0, systemSeq: 0, savedPanelUrl: '', hasToken: false, hasPassword: false, pendingClearToken: false, pendingClearPassword: false, cleanOptions: [], syncLog: [], logFilter: 'all', restoreBackup: null, restoreFileName: '', saving: false };
 		function bwSettingsEl(id) { return document.getElementById(id); }
 		function bwSettingsEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
@@ -16192,40 +16048,9 @@ ${COMMON_TOAST_HTML}
 			const name = value === -1 ? 'all' : value > 0 ? 'custom' : 'curated';
 			if (mode) mode.value = name; if (wrap) wrap.hidden = name !== 'custom';
 		}
-		function bwSettingsParseCleanIps(value) {
-			const lines = String(value || '').split('\\n'); const list = []; const invalid = []; const seen = {};
-			lines.forEach(function(raw, i) {
-				const v = String(raw || '').trim(); if (!v) return;
-				const ok = /^[a-zA-Z0-9.\\-\\[\\]:]+$/.test(v) && v.length >= 3 && v.indexOf('..') === -1 && !/^[.\\-]/.test(v) && !/[.\\-]$/.test(v);
-				if (!ok) { invalid.push({ line: i + 1, value: v }); return; }
-				const key = v.toLowerCase(); if (!seen[key]) { seen[key] = 1; list.push(v); }
-			});
-			return { list: list, invalid: invalid, lines: lines.filter(function(l) { return String(l).trim(); }).length };
-		}
-		function bwSettingsValidateCleanIps(showError) {
-			const input = bwSettingsEl('xui-clean-ips'); const parsed = bwSettingsParseCleanIps(input ? input.value : '');
-			const count = bwSettingsEl('settings-clean-ips-count'); if (count) count.innerText = parsed.lines + ' خط، ' + parsed.list.length + ' مقدار معتبر یکتا';
-			const message = parsed.invalid.length ? 'مقدار نامعتبر در ' + parsed.invalid.map(function(x) { return 'خط ' + x.line + ' («' + x.value + '»)'; }).join('، ') : '';
-			if (showError !== false) bwSettingsFieldError('xui-clean-ips', message);
-			return { parsed: parsed, message: message };
-		}
-		function bwSettingsRenderCleanOptions(options) {
-			window.bwSettingsState.cleanOptions = Array.isArray(options) ? options.slice(0, 100) : [];
-			const box = bwSettingsEl('settings-clean-ip-options'); if (!box) return;
-			if (!window.bwSettingsState.cleanOptions.length) { box.innerHTML = '<span class="bw-settings-note">گزینه پیشنهادی در دسترس نیست.</span>'; return; }
-			box.innerHTML = window.bwSettingsState.cleanOptions.map(function(option, i) { return '<button type="button" class="bw-settings-chip" dir="ltr" title="افزودن به لیست" onclick="bwSettingsAddCleanIp(' + i + ')">' + bwSettingsEsc(option) + '</button>'; }).join('');
-		}
-		function bwSettingsAddCleanIp(index) {
-			const option = window.bwSettingsState.cleanOptions[index]; const input = bwSettingsEl('xui-clean-ips'); if (!option || !input) return;
-			const current = bwSettingsParseCleanIps(input.value).list;
-			if (current.some(function(v) { return v.toLowerCase() === String(option).toLowerCase(); })) { bwSettingsSetText('xui-clean-ips-status', 'این گزینه از قبل در لیست هست.'); return; }
-			input.value = (input.value.trim() ? input.value.replace(/\\s+$/, '') + '\\n' : '') + option;
-			bwSettingsValidateCleanIps(true); bwSettingsUpdateDirty();
-			bwSettingsSetText('xui-clean-ips-status', 'گزینه به لیست اضافه شد؛ برای ذخیره فرم یا اعمال فقط لیست، دکمه مربوط را بزنید.', 'ok');
-		}
 		function bwSettingsValidateXui(onlyConnection) {
 			const errors = [];
-			['xui-panel-url','xui-sub-url','xui-api-token','xui-password','xui-countries-count','xui-clean-ips'].forEach(function(id) { bwSettingsFieldError(id, ''); });
+			['xui-panel-url','xui-sub-url','xui-api-token','xui-password','xui-countries-count'].forEach(function(id) { bwSettingsFieldError(id, ''); });
 			[['xui-panel-url','آدرس پنل ثنایی'],['xui-sub-url','آدرس اشتراک ثنایی']].forEach(function(pair) {
 				const value = (bwSettingsEl(pair[0]) || {}).value || '';
 				if (String(value).trim()) { try { const u = new window.URL(String(value).trim()); if (u.protocol !== 'https:') throw new Error('https'); } catch (e) { errors.push({ id: pair[0], message: pair[1] + ' باید آدرس https معتبر باشد.' }); } }
@@ -16236,8 +16061,6 @@ ${COMMON_TOAST_HTML}
 			const mode = (bwSettingsEl('settings-countries-mode') || {}).value || 'curated';
 			const count = parseInt((bwSettingsEl('xui-countries-count') || {}).value, 10);
 			if (mode === 'custom' && !(count >= 1 && count <= 200)) errors.push({ id: 'xui-countries-count', message: 'تعداد دلخواه کشورها باید بین ۱ تا ۲۰۰ باشد.' });
-			const clean = bwSettingsValidateCleanIps(true);
-			if (clean.message) errors.push({ id: 'xui-clean-ips', message: clean.message });
 			errors.forEach(function(e) { bwSettingsFieldError(e.id, e.message); });
 			bwSettingsErrorSummary(errors);
 			if (errors.length) { bwSettingsTab('xui'); const first = bwSettingsEl(errors[0].id); if (first && first.focus) first.focus(); if (first && first.scrollIntoView) first.scrollIntoView({ block: 'center' }); }
@@ -16321,21 +16144,20 @@ ${COMMON_TOAST_HTML}
 		}
 		function bwSettingsResetFormToClean() {
 			const clean = window.xuiSettingsCleanSnapshot; if (!clean) return;
-			['xui-panel-url','xui-sub-url','xui-username','xui-countries-count','xui-clean-ips'].forEach(function(id) { const el = bwSettingsEl(id); if (el) el.value = clean[id] == null ? '' : clean[id]; });
+			['xui-panel-url','xui-sub-url','xui-username','xui-countries-count'].forEach(function(id) { const el = bwSettingsEl(id); if (el) el.value = clean[id] == null ? '' : clean[id]; });
 			['xui-auto-provision','xui-external-sub'].forEach(function(id) { const el = bwSettingsEl(id); if (el) el.checked = !!clean[id]; });
 			['xui-api-token','xui-password'].forEach(function(id) { const el = bwSettingsEl(id); if (el) el.value = ''; });
 			window.bwSettingsState.pendingClearToken = false; window.bwSettingsState.pendingClearPassword = false;
-			bwSettingsSyncCountriesMode(); bwSettingsValidateCleanIps(false); bwSettingsSyncSecretState(); bwSettingsUpdateDirty();
+			bwSettingsSyncCountriesMode(); bwSettingsSyncSecretState(); bwSettingsUpdateDirty();
 		}
 		function bwSettingsInit() {
 			const modal = bwSettingsEl('settings-modal'); if (!modal || modal.dataset.bwSettingsBound) return;
 			modal.dataset.bwSettingsBound = '1';
-			['xui-panel-url','xui-sub-url','xui-api-token','xui-username','xui-password','xui-auto-provision','xui-external-sub','xui-countries-count','xui-clean-ips','change-pwd-current','change-pwd-new','change-pwd-repeat'].forEach(function(id) {
+			['xui-panel-url','xui-sub-url','xui-api-token','xui-username','xui-password','xui-auto-provision','xui-external-sub','xui-countries-count','change-pwd-current','change-pwd-new','change-pwd-repeat'].forEach(function(id) {
 				const el = bwSettingsEl(id); if (!el || !el.addEventListener) return;
 				const handler = function() {
 					if (id === 'xui-api-token' && el.value && window.bwSettingsState.pendingClearToken) bwSettingsPendingClear('token', false);
 					if (id === 'xui-password' && el.value && window.bwSettingsState.pendingClearPassword) bwSettingsPendingClear('password', false);
-					if (id === 'xui-clean-ips') bwSettingsValidateCleanIps(true);
 					if (id === 'xui-panel-url') bwSettingsSetText('settings-open-xui-warning', '');
 					bwSettingsFieldError(id, ''); bwSettingsUpdateDirty();
 				};
@@ -16361,7 +16183,7 @@ ${COMMON_TOAST_HTML}
 			setModalState('settings-modal', show);
 			if (show) {
 				bwSettingsTab(window.bwSettingsState.tab || 'general');
-				bwSettingsSyncGeneral(); bwSettingsSyncUsage(); bwSettingsSyncSecretState(); bwSettingsValidateCleanIps(false); bwSettingsUpdateDirty();
+				bwSettingsSyncGeneral(); bwSettingsSyncUsage(); bwSettingsSyncSecretState(); bwSettingsUpdateDirty();
 				if (typeof loadXuiSettings === 'function') loadXuiSettings();
 				bwSettingsLoadSystem();
 			} else bwSettingsUpdateDirty();
@@ -16859,9 +16681,7 @@ ${COMMON_TOAST_HTML}
 				if (typeof window.toggleAdvancedSettingsInputs === 'function') window.toggleAdvancedSettingsInputs(false);
 				document.getElementById('hidden-auto-rotate').value = '0';
 				document.getElementById('hidden-rotate-time').value = '';
-				document.getElementById('hidden-ip-operator').value = 'all';
-				document.getElementById('hidden-ip-count').value = '15';
-				const autoResetToggle = document.getElementById('input-auto-reset-toggle');
+						const autoResetToggle = document.getElementById('input-auto-reset-toggle');
 				if (autoResetToggle) autoResetToggle.checked = false;
 				document.getElementById('input-auto-reset-vol').value = '';
 				document.getElementById('input-auto-reset-req').value = '';
@@ -16886,7 +16706,7 @@ ${COMMON_TOAST_HTML}
 			const d=bwCreateDefaults(type);
 			document.getElementById('bwcr-title').textContent=d.title;
 			document.getElementById('bwcr-subtitle').textContent=d.sub;
-			['bwcr-limit-gb','bwcr-expiry','bwcr-limit-req','bwcr-ip-limit','bwcr-clean-ips','bwcr-country-search'].forEach(id=>{const e=document.getElementById(id); if(e)e.value='';});
+			['bwcr-limit-gb','bwcr-expiry','bwcr-limit-req','bwcr-ip-limit','bwcr-country-search'].forEach(id=>{const e=document.getElementById(id); if(e)e.value='';});
 			document.getElementById('bwcr-protocol').value='vless'; document.getElementById('bwcr-port').value=d.port;
 			document.getElementById('bwcr-fingerprint').value='chrome'; document.getElementById('bwcr-frag-preset').value='';
 			document.getElementById('bwcr-direct').checked=d.direct; document.getElementById('bwcr-block-ads').checked=d.ads;
@@ -16909,27 +16729,18 @@ ${COMMON_TOAST_HTML}
 		function bwToggleCreateCountry(c){ if(window.bwCreateType==='single'){window.bwCreateCountries=new Set([c]);}else if(window.bwCreateCountries.has(c)){window.bwCreateCountries.delete(c);}else{window.bwCreateCountries.add(c);} bwRenderCreateCountries(); bwUpdateCreatePreview(); }
 		function bwCreateValues(){
 			const v=id=>document.getElementById(id).value.trim(); const num=id=>v(id)===''?null:Number(v(id));
-			return {username:v('bwcr-username'),limit_gb:num('bwcr-limit-gb'),expiry_days:num('bwcr-expiry'),limit_req:num('bwcr-limit-req'),ip_limit:num('bwcr-ip-limit'),protocol:v('bwcr-protocol'),port:v('bwcr-port')||'443',fingerprint:v('bwcr-fingerprint'),fragPreset:v('bwcr-frag-preset'),cleanIps:v('bwcr-clean-ips'),direct:document.getElementById('bwcr-direct').checked,ech:document.getElementById('bwcr-ech').checked,iphone:document.getElementById('bwcr-iphone').checked,ads:document.getElementById('bwcr-block-ads').checked,porn:document.getElementById('bwcr-block-porn').checked,perCountry:Math.max(1,Math.min(5,Number(v('bwcr-per-country'))||1)),countries:[...window.bwCreateCountries]};
+			return {username:v('bwcr-username'),limit_gb:num('bwcr-limit-gb'),expiry_days:num('bwcr-expiry'),limit_req:num('bwcr-limit-req'),ip_limit:num('bwcr-ip-limit'),protocol:v('bwcr-protocol'),port:v('bwcr-port')||'443',fingerprint:v('bwcr-fingerprint'),fragPreset:v('bwcr-frag-preset'),direct:document.getElementById('bwcr-direct').checked,ech:document.getElementById('bwcr-ech').checked,iphone:document.getElementById('bwcr-iphone').checked,ads:document.getElementById('bwcr-block-ads').checked,porn:document.getElementById('bwcr-block-porn').checked,perCountry:Math.max(1,Math.min(5,Number(v('bwcr-per-country'))||1)),countries:[...window.bwCreateCountries]};
 		}
 		function bwUpdateCreatePreview(){
 			const el=document.getElementById('bwcr-preview'); if(!el||!document.getElementById('bwcr-username')) return;
 			const x=bwCreateValues(); const type=window.bwCreateType;
 			const countries=type==='direct'?'بدون پروکسی':(x.countries.length?x.countries.join('، '):(type==='single'?'کشور انتخاب نشده':'خودکار تا ۵ کشور'));
-			const rows=[['نام',x.username||'—'],['نوع',{direct:'مستقیم',single:'تک‌مکانه',multi:'چندمکانه'}[type]],['کشورها',countries],['مستقیم',x.direct?'روشن':'خاموش'],['حجم',x.limit_gb==null?'نامحدود':x.limit_gb+' GB'],['زمان',x.expiry_days==null?'نامحدود':x.expiry_days+' روز'],['درخواست',x.limit_req==null?'نامحدود':x.limit_req],['IP',x.ip_limit==null?'نامحدود':x.ip_limit],['پروتکل و پورت',x.protocol.toUpperCase()+' · '+x.port],['فرگمنت',x.fragPreset||'خاموش'],['ECH',x.ech?'روشن':'خاموش'],['فینگرپرینت',x.iphone?'آیفون':x.fingerprint],['کلین‌آی‌پی',x.cleanIps?x.cleanIps.split(String.fromCharCode(10)).filter(Boolean).length+' سفارشی':'خودکار'],['مسدودسازی',(x.ads?'تبلیغات ':'')+(x.porn?'پورن':'')||'ندارد']];
+			const rows=[['نام',x.username||'—'],['نوع',{direct:'مستقیم',single:'تک‌مکانه',multi:'چندمکانه'}[type]],['کشورها',countries],['مستقیم',x.direct?'روشن':'خاموش'],['حجم',x.limit_gb==null?'نامحدود':x.limit_gb+' GB'],['زمان',x.expiry_days==null?'نامحدود':x.expiry_days+' روز'],['درخواست',x.limit_req==null?'نامحدود':x.limit_req],['IP',x.ip_limit==null?'نامحدود':x.ip_limit],['پروتکل و پورت',x.protocol.toUpperCase()+' · '+x.port],['فرگمنت',x.fragPreset||'خاموش'],['ECH',x.ech?'روشن':'خاموش'],['فینگرپرینت',x.iphone?'آیفون':x.fingerprint],['کلین‌آی‌پی',(window.bwGlobalCleanIpCount||0)+' لیست واحد'],['مسدودسازی',(x.ads?'تبلیغات ':'')+(x.porn?'پورن':'')||'ندارد']];
 			el.innerHTML=rows.map(r=>'<span>'+r[0]+': <b>'+String(r[1]).replace(/[<>&"]/g,'')+'</b></span>').join('');
 			const submit=document.getElementById('bwcr-submit'); if(submit) submit.disabled=(type==='single'&&!x.countries.length)||!x.username;
 		}
 		document.addEventListener('input',e=>{if(e.target&&e.target.closest&&e.target.closest('#bw-create-modal'))bwUpdateCreatePreview();});
 		document.addEventListener('change',e=>{if(e.target&&e.target.closest&&e.target.closest('#bw-create-modal'))bwUpdateCreatePreview();});
-		async function bwCreateCleanIps(x,count){
-			if(x.cleanIps) return x.cleanIps;
-			await ensureIpsCache(); await ensureDomainsCache();
-			let ips=[]; Object.values(cachedIpsData||{}).forEach(a=>ips=ips.concat(a)); ips=[...new Set(ips)];
-			let doms=[...new Set(cachedDomainsData||[])];
-			let picked=pickRandom([...ips,...doms],Math.min(count,ips.length+doms.length));
-			if(window.location.hostname&&!picked.includes(window.location.hostname)) picked.unshift(window.location.hostname);
-			return picked.join('\\n');
-		}
 		async function bwScanCreateProxies(x){
 			let countries=x.countries;
 			if(window.bwCreateType==='multi'&&!countries.length){ countries=[...(cachedVipList||[])].sort(()=>Math.random()-.5).slice(0,12); }
@@ -16953,7 +16764,7 @@ ${COMMON_TOAST_HTML}
 				if(window.bwCreateType!=='direct'){ proxies=await bwScanCreateProxies(x); if(!proxies.length) throw new Error('هیچ پروکسی سالمی پیدا نشد؛ دوباره تلاش کنید'); }
 				status.textContent='در حال ساخت کاربر…';
 				const frag=(typeof QUICK_FRAG_PRESETS!=='undefined'&&QUICK_FRAG_PRESETS[x.fragPreset])?QUICK_FRAG_PRESETS[x.fragPreset]:['',''];
-				const payload={username:x.username,limit_gb:x.limit_gb,expiry_days:x.expiry_days,limit_req:x.limit_req,ip_limit:x.ip_limit,auto_reset_vol_days:0,auto_reset_req_days:0,frag_len:x.iphone?'':frag[0],frag_int:x.iphone?'':frag[1],fingerprint:x.iphone?'safari':x.fingerprint,block_ads:x.ads?1:0,block_porn:x.porn?1:0,port:x.port,tls:'on',ips:await bwCreateCleanIps(x,window.bwCreateType==='multi'?5:30),ip_operator:'all|mixed',ip_count:window.bwCreateType==='multi'?10:30,auto_rotate_ip:1,rotate_time:5,user_socks5:proxies.length?JSON.stringify(proxies.map(p=>({proxy:p.proxy,country:p.country}))):null,user_proxy_iata:null,auto_rotate_user_proxy:proxies.length?1:0,connection_type:x.protocol,enable_direct:x.direct,ech:x.ech?'cloudflare-ech.com+udp://1.1.1.1':''};
+				const payload={username:x.username,limit_gb:x.limit_gb,expiry_days:x.expiry_days,limit_req:x.limit_req,ip_limit:x.ip_limit,auto_reset_vol_days:0,auto_reset_req_days:0,frag_len:x.iphone?'':frag[0],frag_int:x.iphone?'':frag[1],fingerprint:x.iphone?'safari':x.fingerprint,block_ads:x.ads?1:0,block_porn:x.porn?1:0,port:x.port,tls:'on',ips:'',ip_operator:'all',ip_count:window.bwGlobalCleanIpCount||0,auto_rotate_ip:0,rotate_time:5,user_socks5:proxies.length?JSON.stringify(proxies.map(p=>({proxy:p.proxy,country:p.country}))):null,user_proxy_iata:null,auto_rotate_user_proxy:proxies.length?1:0,connection_type:x.protocol,enable_direct:x.direct,ech:x.ech?'cloudflare-ech.com+udp://1.1.1.1':''};
 				const r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
 				const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||'ساخت کاربر ناموفق بود');
 				status.textContent='کاربر '+x.username+' ساخته شد'; status.className='bwcr-status bwcr-ok';
@@ -17007,27 +16818,6 @@ ${COMMON_TOAST_HTML}
 						}
 					}
 				} catch(e) {}
-				await ensureIpsCache();
-				await ensureDomainsCache();
-				let ipsList = [];
-				Object.values(cachedIpsData).forEach(ips => { ipsList = ipsList.concat(ips); });
-				ipsList = [...new Set(ipsList)];
-				let domList = [...new Set(cachedDomainsData)];
-				let count = 30;
-				let half = Math.ceil(count / 2);
-				let otherHalf = count - half;
-				let actualDomCount = Math.min(otherHalf, domList.length);
-				let actualIpCount = Math.min(count - actualDomCount, ipsList.length);
-				actualDomCount = Math.min(count - actualIpCount, domList.length);
-				let sIps = pickRandom(ipsList, actualIpCount);
-				let sDoms = pickRandom(domList, actualDomCount);
-				let mixed = [...sIps, ...sDoms];
-				let selectedIps = pickRandom(mixed, mixed.length);
-				const panelHost = window.location.hostname;
-				if (panelHost && !selectedIps.includes(panelHost)) {
-					selectedIps.unshift(panelHost);
-				}
-				const ipsStr = selectedIps.join('\\n');
 				const tlsPick = tlsPorts[Math.floor(Math.random() * tlsPorts.length)];
 				const nonTlsPick = nonTlsPorts[Math.floor(Math.random() * nonTlsPorts.length)];
 				const response = await fetch('/api/users', {
@@ -17037,7 +16827,7 @@ ${COMMON_TOAST_HTML}
 						username: username, limit_gb: null, expiry_days: null, limit_req: null, ip_limit: null,
 						auto_reset_vol_days: 0, auto_reset_req_days: 0, frag_len: "", frag_int: "",
 						fingerprint: "chrome", block_ads: 0, block_porn: 0, port: tlsPick + "," + nonTlsPick, tls: "on",
-						ips: ipsStr, ip_operator: "all|mixed", ip_count: 30, auto_rotate_ip: 1, rotate_time: 5,
+						ips: '', ip_operator: 'all', ip_count: window.bwGlobalCleanIpCount||0, auto_rotate_ip: 0, rotate_time: 5,
 						user_socks5: null, user_proxy_iata: panelIso || null, auto_rotate_user_proxy: 0, connection_type: "vless", enable_direct: true
 					})
 				});
@@ -17149,27 +16939,6 @@ ${COMMON_TOAST_HTML}
 				successProxies.sort((a, b) => a.ping - b.ping);
 				const fastestProxies = successProxies.slice(0, 5).map(p => ({ proxy: p.proxy, country: p.country }));
 				const userSocks5 = JSON.stringify(fastestProxies);
-				await ensureIpsCache();
-				await ensureDomainsCache();
-				let ipsList = [];
-				Object.values(cachedIpsData).forEach(ips => { ipsList = ipsList.concat(ips); });
-				ipsList = [...new Set(ipsList)];
-				let domList = [...new Set(cachedDomainsData)];
-				let count = 5;
-				let half = Math.ceil(count / 2);
-				let otherHalf = count - half;
-				let actualDomCount = Math.min(otherHalf, domList.length);
-				let actualIpCount = Math.min(count - actualDomCount, ipsList.length);
-				actualDomCount = Math.min(count - actualIpCount, domList.length);
-				let sIps = pickRandom(ipsList, actualIpCount);
-				let sDoms = pickRandom(domList, actualDomCount);
-				let mixed = [...sIps, ...sDoms];
-				let selectedIps = pickRandom(mixed, mixed.length);
-				const panelHost = window.location.hostname;
-				if (panelHost && !selectedIps.includes(panelHost)) {
-					selectedIps.unshift(panelHost);
-				}
-				const ipsStr = selectedIps.join('\\n');
 				const response = await fetch('/api/users', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
@@ -17177,7 +16946,7 @@ ${COMMON_TOAST_HTML}
 						username: username, limit_gb: null, expiry_days: null, limit_req: null, ip_limit: null,
 						auto_reset_vol_days: 0, auto_reset_req_days: 0, frag_len: "", frag_int: "",
 						fingerprint: "chrome", block_ads: 0, block_porn: 0, port: "443", tls: "on",
-						ips: ipsStr, ip_operator: "all|mixed", ip_count: 10, auto_rotate_ip: 1, rotate_time: 5,
+						ips: '', ip_operator: 'all', ip_count: window.bwGlobalCleanIpCount||0, auto_rotate_ip: 0, rotate_time: 5,
 						user_socks5: userSocks5, auto_rotate_user_proxy: 1, connection_type: "vless", enable_direct: true
 					})
 				});
@@ -17895,27 +17664,6 @@ async function executeRocketCreate() {
 		if (successProxies.length === 0) { alert('خطا: هیچ پروکسی سالمی با پینگ موفق در این کشور یافت نشد.'); return; }
 		successProxies.sort((a, b) => a.ping - b.ping);
 		const bestProxy = successProxies[0].proxy;
-		await ensureIpsCache();
-		await ensureDomainsCache();
-		let ipsList = [];
-		Object.values(cachedIpsData).forEach(ips => { ipsList = ipsList.concat(ips); });
-		ipsList = [...new Set(ipsList)];
-		let domList = [...new Set(cachedDomainsData)];
-		let count = 30;
-		let half = Math.ceil(count / 2);
-		let otherHalf = count - half;
-		let actualDomCount = Math.min(otherHalf, domList.length);
-		let actualIpCount = Math.min(count - actualDomCount, ipsList.length);
-		actualDomCount = Math.min(count - actualIpCount, domList.length);
-		let sIps = pickRandom(ipsList, actualIpCount);
-		let sDoms = pickRandom(domList, actualDomCount);
-		let mixed = [...sIps, ...sDoms];
-		let selectedIps = pickRandom(mixed, mixed.length);
-		const panelHost = window.location.hostname;
-		if (panelHost && !selectedIps.includes(panelHost)) {
-			selectedIps.unshift(panelHost);
-		}
-		const ipsStr = selectedIps.join('\\n');
 		const finalSocks5 = JSON.stringify([{ proxy: bestProxy, country: country }]);
 		const response = await fetch('/api/users', {
 			method: 'POST',
@@ -17924,7 +17672,7 @@ async function executeRocketCreate() {
 				username: username, limit_gb: null, expiry_days: null, limit_req: null, ip_limit: null,
 				auto_reset_vol_days: 0, auto_reset_req_days: 0, frag_len: "", frag_int: "",
 				fingerprint: "chrome", block_ads: 1, block_porn: 0, port: "443", tls: "on",
-				ips: ipsStr, ip_operator: "all|mixed", ip_count: 30, auto_rotate_ip: 1, rotate_time: 5,
+				ips: '', ip_operator: 'all', ip_count: window.bwGlobalCleanIpCount||0, auto_rotate_ip: 0, rotate_time: 5,
 				user_socks5: finalSocks5, auto_rotate_user_proxy: 1, connection_type: "vless", enable_direct: false
 			})
 		});
@@ -17997,8 +17745,6 @@ async function executeRocketCreate() {
 			const autoRotateIpToggle = document.getElementById('input-auto-rotate-ip-toggle');
 			if (autoRotateIpToggle) autoRotateIpToggle.checked = false;
 			document.getElementById('hidden-rotate-time').value = '';
-			document.getElementById('hidden-ip-operator').value = 'all';
-			document.getElementById('hidden-ip-count').value = '15';
 			const savedDoms = localStorage.getItem('blue_worker_ech_doms') || '';
 			const savedDns = localStorage.getItem('blue_worker_ech_dns') || '';
 			const domArea = document.getElementById('input-ech-doms');
@@ -18333,6 +18079,7 @@ async function executeRocketCreate() {
 					document.getElementById('empty-state').classList.add('hidden');
 					return;
 				}
+					if (data.clean_ips !== null && data.clean_ips !== undefined) bwSetGlobalCleanIps(data.clean_ips);
 				const users = (Array.isArray(data.users) ? data.users : []).filter(u => u && typeof u === 'object');
 				window.smoothCache = window.smoothCache || {};
 				const nowMs = Date.now();
@@ -18979,7 +18726,6 @@ async function executeRocketCreate() {
 			if (payload.iphone_mode || payload.fragment !== undefined || payload.frag_preset || payload.fingerprint) return 'fragment-fingerprint';
 			if (payload.ech !== undefined) return 'ech';
 			if (payload.enable_direct !== undefined) return 'direct';
-			if (payload.clean_ip !== undefined) return 'clean_ip';
 			if (payload.port !== undefined) return 'port';
 			if (payload.protocol || payload.connection_type) return 'protocol';
 			if (payload.is_active !== undefined) return 'enable';
@@ -18994,7 +18740,6 @@ async function executeRocketCreate() {
 			if (payload.fingerprint && payload.iphone_mode !== true) u.fingerprint = payload.fingerprint;
 			if (payload.ech !== undefined) u.ech = payload.ech === true ? (u.ech || 'cloudflare-ech.com+udp://1.1.1.1') : (payload.ech ? String(payload.ech) : null);
 			if (payload.enable_direct !== undefined) u.enable_direct = payload.enable_direct ? 1 : 0;
-			if (payload.clean_ip !== undefined) { const _cips = String(payload.clean_ip || '').split(/[\\n,]+/).map(function(x) { return x.trim(); }).filter(Boolean); u.ips = _cips.length ? _cips.join('\\n') : null; }
 			if (payload.port !== undefined) u.port = String(payload.port);
 			if (payload.protocol || payload.connection_type) u.connection_type = payload.protocol || payload.connection_type;
 			if (payload.is_active !== undefined) u.is_active = payload.is_active ? 1 : 0;
@@ -19062,10 +18807,9 @@ async function executeRocketCreate() {
 			setClass('qm-iphone-btn', quickModalToggleClass(iphoneOn)); setPressed('qm-iphone-btn', iphoneOn);
 			setText('qm-ech-btn', 'ECH: ' + (u.ech ? 'روشن' : 'خاموش')); setClass('qm-ech-btn', quickModalToggleClass(!!u.ech)); setPressed('qm-ech-btn', !!u.ech);
 			setText('qm-direct-btn', 'مستقیم: ' + (quickDirectOn(u.enable_direct) ? 'روشن' : 'خاموش')); setClass('qm-direct-btn', quickModalToggleClass(quickDirectOn(u.enable_direct))); setPressed('qm-direct-btn', quickDirectOn(u.enable_direct));
-			// v1.31.0: typing is never overwritten by populate/full-record/queue.
-			if (!(st && st.dirty && st.dirty.clean_ip)) setValue('qm-clean-ip', String(u.ips || '').split(/[\\n,]+/).map(function(x) { return x.trim(); }).filter(Boolean).join(', '));
+			if (typeof bwSetGlobalCleanIps === 'function') bwSetGlobalCleanIps(window.bwGlobalCleanIps || '');
 			if (!(st && st.dirty && st.dirty.port)) setValue('qm-port', String(u.port || '443'));
-			['clean_ip', 'port'].forEach(function(f) { const dot = document.getElementById('qm-' + (f === 'clean_ip' ? 'clean-ip' : 'port') + '-dirty'); if (dot && dot.classList) dot.classList.toggle('show', !!(st && st.dirty && st.dirty[f])); });
+			['port'].forEach(function(f) { const dot = document.getElementById('qm-port-dirty'); if (dot && dot.classList) dot.classList.toggle('show', !!(st && st.dirty && st.dirty[f])); });
 			const connTokens = String(u.connection_type || 'vless').toLowerCase().split(',').map(function(x) { return x.trim(); });
 			['vless', 'trojan', 'shadowsocks'].forEach(function(proto) { const cb = document.getElementById('qm-proto-' + proto); if (cb) cb.checked = connTokens.includes(proto); });
 			setText('qm-enable-btn', u.is_active === 0 ? 'فعال کن لوکال' : 'غیرفعال کن لوکال'); setClass('qm-enable-btn', 'bw-qm-action');
@@ -19118,7 +18862,6 @@ async function executeRocketCreate() {
 					if (state.touched['fragment-fingerprint']) { merged.frag_len = cur.frag_len; merged.frag_int = cur.frag_int; merged.fingerprint = cur.fingerprint; }
 					if (state.touched.ech) merged.ech = cur.ech;
 					if (state.touched.direct) merged.enable_direct = cur.enable_direct;
-					if (state.touched.clean_ip || state.dirty.clean_ip) merged.ips = cur.ips;
 					if (state.touched.port || state.dirty.port) merged.port = cur.port;
 					if (state.touched.protocol) merged.connection_type = cur.connection_type;
 					if (state.touched.enable) merged.is_active = cur.is_active;
@@ -19234,22 +18977,17 @@ async function executeRocketCreate() {
 		}
 		function quickModalSetting(payload, el) { if (window.quickModalEncodedUsername) return quickSetting(window.quickModalEncodedUsername, payload, el); }
 		function quickModalToggleFragment(el) { const u = window.quickModalUser || {}; const st = quickCurrentState(); if (u.frag_len && u.frag_int) return quickModalSetting({ fragment: false }, el || document.getElementById('qm-fragment-btn')); const lf = st && st.lastFrag; return quickModalSetting(lf ? { fragment: true, frag_len: lf[0], frag_int: lf[1] } : { fragment: true }, el || document.getElementById('qm-fragment-btn')); }
-		function quickModalFieldApplied(field) { const u = window.quickModalUser || {}; return field === 'clean_ip' ? String(u.ips || '').split(/[\\n,]+/).map(function(x) { return x.trim(); }).filter(Boolean).join(', ') : String(u.port || '443'); }
-		function quickModalFieldDirty(field, el) { const st = quickCurrentState(); if (!st || !el) return; st.dirty[field] = String(el.value || '').trim() !== quickModalFieldApplied(field); const dot = document.getElementById('qm-' + (field === 'clean_ip' ? 'clean-ip' : 'port') + '-dirty'); if (dot && dot.classList) dot.classList.toggle('show', !!st.dirty[field]); const err = document.getElementById('qm-' + (field === 'clean_ip' ? 'clean-ip' : 'port') + '-error'); if (err && err.classList) err.classList.remove('show'); if (el.setAttribute) el.setAttribute('aria-invalid', 'false'); }
+		function quickModalFieldApplied(field) { const u = window.quickModalUser || {}; return String(u.port || '443'); }
+		function quickModalFieldDirty(field, el) { const st = quickCurrentState(); if (!st || !el) return; st.dirty[field] = String(el.value || '').trim() !== quickModalFieldApplied(field); const dot = document.getElementById('qm-port-dirty'); if (dot && dot.classList) dot.classList.toggle('show', !!st.dirty[field]); const err = document.getElementById('qm-port-error'); if (err && err.classList) err.classList.remove('show'); if (el.setAttribute) el.setAttribute('aria-invalid', 'false'); }
 		function quickModalApplyField(field, el) {
-			const st = quickCurrentState(); if (!st || !el) return null;
-			if (!st.dirty[field]) return null;
-			const value = String(el.value || '').trim();
-			let error = '';
-			if (field === 'clean_ip') { const toks = value.split(/[\\n,]+/).map(function(x) { return x.trim(); }).filter(Boolean); if (toks.some(function(t) { return !/^[a-zA-Z0-9.\\-\\[\\]:]+$/.test(t); })) error = 'آی‌پی تمیز نامعتبر است'; }
-			else { const ports = value.split(',').map(function(x) { return x.trim(); }).filter(Boolean); if (!ports.length || ports.some(function(x) { return !/^\\d+$/.test(x) || Number(x) < 1 || Number(x) > 65535; })) error = 'پورت نامعتبر است'; }
-			const err = document.getElementById('qm-' + (field === 'clean_ip' ? 'clean-ip' : 'port') + '-error');
+			const st = quickCurrentState(); if (!st || !el || !st.dirty[field]) return null;
+			const value = String(el.value || '').trim(); const ports = value.split(',').map(function(x) { return x.trim(); }).filter(Boolean);
+			const error = (!ports.length || ports.some(function(x) { return !/^\\d+$/.test(x) || Number(x) < 1 || Number(x) > 65535; })) ? 'پورت نامعتبر است' : '';
+			const err = document.getElementById('qm-port-error');
 			if (error) { if (err) { err.textContent = error; if (err.classList) err.classList.add('show'); } if (el.setAttribute) el.setAttribute('aria-invalid', 'true'); setQuickStatus('error', '✕ ' + error); return null; }
-			if (err && err.classList) err.classList.remove('show');
-			if (el.setAttribute) el.setAttribute('aria-invalid', 'false');
-			st.dirty[field] = false;
-			const dot = document.getElementById('qm-' + (field === 'clean_ip' ? 'clean-ip' : 'port') + '-dirty'); if (dot && dot.classList) dot.classList.remove('show');
-			return quickModalSetting(field === 'clean_ip' ? { clean_ip: value } : { port: value }, el);
+			if (err && err.classList) err.classList.remove('show'); if (el.setAttribute) el.setAttribute('aria-invalid', 'false');
+			st.dirty[field] = false; const dot = document.getElementById('qm-port-dirty'); if (dot && dot.classList) dot.classList.remove('show');
+			return quickModalSetting({ port: value }, el);
 		}
 		function quickModalFieldKey(event, field, el) { if (event && event.key === 'Enter') { if (event.preventDefault) event.preventDefault(); quickModalApplyField(field, el); if (el && el.blur) el.blur(); } }
 		function quickModalOpenEdit() { const enc = window.quickModalEncodedUsername; if (!enc) return; closeQuickSettings(); if (typeof editUser === 'function') editUser(enc); }
@@ -19581,10 +19319,10 @@ async function executeRocketCreate() {
 			const isAutoReset = document.getElementById('input-auto-reset-toggle').checked;
 			const auto_reset_vol_days = isAutoReset ? parseInt(document.getElementById('input-auto-reset-vol').value) || 0 : 0;
 			const auto_reset_req_days = isAutoReset ? parseInt(document.getElementById('input-auto-reset-req').value) || 0 : 0;
-			const auto_rotate_ip = document.getElementById('input-auto-rotate-ip-toggle') ? (document.getElementById('input-auto-rotate-ip-toggle').checked ? 1 : 0) : 0;
+			const auto_rotate_ip = 0;
 			const rotate_time = parseInt(document.getElementById('hidden-rotate-time').value) || (window.editingUserHidden ? window.editingUserHidden.rotate_time || 0 : 0);
-			const ip_operator = document.getElementById('hidden-ip-operator').value || 'all';
-			const ip_count = parseInt(document.getElementById('hidden-ip-count').value) || 20;
+			const ip_operator = 'all';
+			const ip_count = window.bwGlobalCleanIpCount || 0;
 			const userProxyMode = document.getElementById('user-proxy-mode-toggle') ? document.getElementById('user-proxy-mode-toggle').checked : false;
 			let userSocks5 = null;
 			if (userProxyMode && window.proxyFieldsData && window.proxyFieldsData.length > 0) {
@@ -19643,7 +19381,7 @@ async function executeRocketCreate() {
 			}
 			const port = checkedPorts.join(',');
 			const tls = checkedPorts.some(p => tlsPorts.includes(p)) ? 'on' : 'off';
-			const ips = document.getElementById('input-ips').value;
+			const ips = window.bwGlobalCleanIps || '';
 			const fingerprint = document.getElementById('fingerprint-select').value;
 			const url = isEditMode ? '/api/users/' + encodeURIComponent(editingUsername) : '/api/users';
 			const method = isEditMode ? 'PUT' : 'POST';
@@ -19869,19 +19607,20 @@ window.removeProxyFieldUI = function(idx) {
 		function bulkVal(id) { const el = document.getElementById(id); return el ? el.value : ''; }
 		function bulkChecked(id) { const el = document.getElementById(id); return !!(el && el.checked); }
 		function bulkChangeCollect() {
+			const cleanMode = bulkVal('bulk-clean-mode') || 'unchanged';
 			const protos = [];
 			if (bulkChecked('bulk-proto-vless')) protos.push('vless');
 			if (bulkChecked('bulk-proto-trojan')) protos.push('trojan');
 			if (bulkChecked('bulk-proto-shadowsocks')) protos.push('shadowsocks');
 			return {
-				scope: { link: bulkVal('bulk-scope-link') || 'all', status: bulkVal('bulk-scope-status') || 'all' },
+				scope: cleanMode !== 'unchanged' ? { link: 'all', status: 'all' } : { link: bulkVal('bulk-scope-link') || 'all', status: bulkVal('bulk-scope-status') || 'all' },
 				changes: {
 					direct: bulkVal('bulk-direct') || 'unchanged',
 					fragment: bulkVal('bulk-fragment') || 'unchanged',
 					ech: bulkVal('bulk-ech') || 'unchanged',
 					fingerprint: bulkVal('bulk-fingerprint') || 'unchanged',
 					iphone: bulkChecked('bulk-iphone'),
-					clean_ip_mode: bulkVal('bulk-clean-mode') || 'unchanged',
+					clean_ip_mode: cleanMode,
 					clean_ips: bulkVal('bulk-clean-ips') || '',
 					port: String(bulkVal('bulk-port') || '').trim(),
 					protocols: bulkVal('bulk-protocols-mode') === 'custom' ? protos : 'unchanged',
@@ -19903,7 +19642,7 @@ window.removeProxyFieldUI = function(idx) {
 			if (ch.iphone && (ch.fragment !== 'unchanged' || ch.fingerprint !== 'unchanged')) return 'حالت آیفون با فرگمنت و فینگرپرینت هم‌زمان قابل انتخاب نیست؛ خودش فرگمنت را خاموش و Safari می‌کند.';
 			if (Array.isArray(ch.protocols) && !ch.protocols.length) return 'حداقل یک پروتکل انتخاب کنید.';
 			if (ch.port && ch.port.split(',').some(function(x) { const t = x.trim(); return !/^\\d+$/.test(t) || Number(t) < 1 || Number(t) > 65535; })) return 'پورت نامعتبر است.';
-			if (ch.clean_ip_mode === 'custom' && !String(ch.clean_ips || '').trim()) return 'لیست آی‌پی تمیز دلخواه خالی است.';
+			if (ch.clean_ip_mode === 'custom' && !String(ch.clean_ips || '').trim()) return 'لیست واحد آی‌پی تمیز خالی است؛ برای خالی‌کردن گزینه پاک‌کردن را انتخاب کنید.';
 			return '';
 		}
 		function bulkSetError(text) {
@@ -19920,8 +19659,8 @@ window.removeProxyFieldUI = function(idx) {
 			if (!p) { if (apply) apply.disabled = true; return; }
 			const d = p.distribution || {};
 			const lines = [];
-			lines.push('دامنه: ' + p.total + ' کاربر لوکال متصل (' + p.mirror + ' میرور، ' + p.manual + ' دستی، ' + p.links + ' لینک ثنایی)');
-			lines.push('وضعیت: فعال ' + p.statusCounts.active + '، در انتظار ' + p.statusCounts.waiting + '، غیرفعال ' + p.statusCounts.inactive + '، منقضی ' + p.statusCounts.expired + '؛ بدون لینک (بیرون دامنه): ' + p.unlinked);
+			lines.push('دامنه: ' + p.total + (p.cleanIpGlobal ? ' کاربر لوکال (همه؛ ' : ' کاربر لوکال متصل (') + p.mirror + ' میرور، ' + p.manual + ' دستی، ' + p.links + ' لینک ثنایی)'); if (p.cleanIpGlobal) lines.push('لیست واحد آی‌پی تمیز: فعلی ' + p.cleanIpGlobal.currentCount + '، جدید ' + p.cleanIpGlobal.newCount + '؛ ' + p.cleanIpGlobal.differentUsers + ' کاربر با لیست جدید متفاوت است.');
+			lines.push('وضعیت: فعال ' + p.statusCounts.active + '، در انتظار ' + p.statusCounts.waiting + '، غیرفعال ' + p.statusCounts.inactive + '، منقضی ' + p.statusCounts.expired + (p.cleanIpGlobal ? '؛ بدون لینک هم داخل دامنه‌اند: ' : '؛ بدون لینک (بیرون دامنه): ') + p.unlinked);
 			lines.push('مستقیم: ' + d.direct.on + ' روشن، ' + d.direct.off + ' خاموش | فرگمنت: ' + d.fragment.on + ' روشن (' + d.fragment.custom + ' سفارشی)، ' + d.fragment.off + ' خاموش | ECH: ' + d.ech.on + ' روشن، ' + d.ech.off + ' خاموش');
 			lines.push('آی‌پی تمیز: ' + d.cleanIp.with + ' دارد، ' + d.cleanIp.without + ' ندارد | بدون پروکسی خروجی: ' + d.noProxy);
 			(p.changeSummary || []).forEach(function(x) { lines.push(x.label + ': ' + x.willChange + ' کاربر تغییر می‌کند، ' + x.already + ' از قبل همان مقدار را دارد'); });
@@ -19931,7 +19670,7 @@ window.removeProxyFieldUI = function(idx) {
 			const warns = [];
 			if (p.warnings && p.warnings.directOffNoProxy) warns.push('هشدار: مستقیم برای ' + p.warnings.directOffNoProxy + ' کاربر بدون پروکسی خروجی خاموش می‌شود؛ کانفیگ محلی‌شان ممکن است خالی شود.');
 			if (p.warnings && p.warnings.fragPresetOverwrite) warns.push('پریست فرگمنت مقدار فعلی ' + p.warnings.fragPresetOverwrite + ' کاربر را بازنویسی می‌کند (مقدار قبلی برای برگرداندن ذخیره می‌شود).');
-			if (p.warnings && p.warnings.cleanIpOverwrite) warns.push('آی‌پی تمیز اختصاصی ' + p.warnings.cleanIpOverwrite + ' کاربر بازنویسی می‌شود.');
+			if (p.warnings && p.warnings.cleanIpOverwrite) warns.push('لیست فعلی ' + p.warnings.cleanIpOverwrite + ' کاربر با لیست واحد جدید جایگزین می‌شود.');
 			if (warn) { warn.textContent = warns.join('\\n'); warn.classList.toggle('hidden', !warns.length); }
 			if (apply) apply.disabled = !(p.total > 0);
 		}
@@ -19968,12 +19707,18 @@ window.removeProxyFieldUI = function(idx) {
 			}
 		}
 		function bulkChangeChanged() {
+			const cleanOn = (bulkVal('bulk-clean-mode') || 'unchanged') !== 'unchanged';
+			['bulk-scope-link','bulk-scope-status'].forEach(function(id){ const el=document.getElementById(id); if(el) el.disabled=cleanOn; });
 			window.bulkIdempotencyKey = bulkNewKey();
 			if (window.bulkPreviewTimer) clearTimeout(window.bulkPreviewTimer);
 			window.bulkPreviewTimer = setTimeout(function() { bulkChangePreview(); }, 250);
 		}
-		function openBulkChangeModal() {
+		function openBulkChangeModal(cleanList) {
 			window.bulkIdempotencyKey = bulkNewKey();
+			const modeEl=document.getElementById('bulk-clean-mode'); const listEl=document.getElementById('bulk-clean-ips');
+			if (Array.isArray(cleanList)) { if(modeEl) modeEl.value='custom'; if(listEl) listEl.value=cleanList.join('\\n'); }
+			else { if(modeEl) modeEl.value='unchanged'; if(listEl) listEl.value=window.bwGlobalCleanIps || ''; }
+			['bulk-scope-link','bulk-scope-status'].forEach(function(id){ const el=document.getElementById(id); if(el) el.disabled=!!(modeEl && modeEl.value!=='unchanged'); });
 			if (typeof bwSetModalState === 'function') bwSetModalState('bulk-change-modal', true);
 			else if (typeof setModalState === 'function') setModalState('bulk-change-modal', true);
 			bulkChangePreview();
@@ -19995,7 +19740,7 @@ window.removeProxyFieldUI = function(idx) {
 			const p = window.bulkLastPreview;
 			if (!p) { bulkChangePreview(); return; }
 			const lines = ['خلاصه تأیید تغییر کاربر کلی'];
-			lines.push('دامنه: ' + p.total + ' کاربر لوکال متصل به ثنایی');
+			lines.push('دامنه: ' + p.total + (p.cleanIpGlobal ? ' کاربر لوکال (همه)' : ' کاربر لوکال متصل به ثنایی')); if (p.cleanIpGlobal) lines.push(p.cleanIpGlobal.newCount ? 'لیست واحد جدید با ' + p.cleanIpGlobal.newCount + ' آی‌پی روی همه اعمال می‌شود.' : 'تأیید پاک‌کردن: لیست واحد از همه کاربران لوکال پاک می‌شود.');
 			(p.changeSummary || []).forEach(function(x) { lines.push(x.label + ': ' + x.willChange + ' تغییر، ' + x.already + ' بدون تغییر'); });
 			if (p.refreshProxies) lines.push('رفرش پروکسی کشورها هم انجام می‌شود.');
 			if (p.warnings && p.warnings.directOffNoProxy) lines.push('هشدار مستقیم خاموش بدون پروکسی: ' + p.warnings.directOffNoProxy + ' کاربر');
@@ -20018,6 +19763,8 @@ window.removeProxyFieldUI = function(idx) {
 					if (data && data.job) { closeBulkChangeModal(); setSingleSyncModalState(true); renderSyncJob(data.job); startSyncJobPolling(); }
 					return null;
 				}
+				if (body.changes.clean_ip_mode === 'custom') bwSetGlobalCleanIps(body.changes.clean_ips);
+				if (body.changes.clean_ip_mode === 'clear') bwSetGlobalCleanIps('');
 				closeBulkChangeModal();
 				window.ssFilter = 'all'; window.ssSearch = ''; window.ssExpanded = {}; window.ssRowsSig = '';
 				setSingleSyncModalState(true);
@@ -20154,7 +19901,6 @@ window.removeProxyFieldUI = function(idx) {
 			if (modalId === 'pwa-install-modal') { togglePwaModal(false); return true; }
 			if (modalId === 'update-modal') { toggleUpdateModal(false); return true; }
 			if (modalId === 'donate-modal') { toggleDonateModal(false); return true; }
-			if (modalId === 'ip-selector-modal') { toggleIpSelectorModal(false); return true; }
 			if (modalId === 'ip-scanner-modal') { toggleIpScannerModal(false); return true; }
 			if (modalId === 'proxy-selector-modal') { toggleProxySelectorModal(false); return true; }
 			setModalState(modalId, false);
@@ -20544,13 +20290,8 @@ async function editUser(encodedUsername) {
 	if (startOnFirstConnectCheck) startOnFirstConnectCheck.checked = (user.start_on_first_connect === 1);
 	document.getElementById('input-req-limit').value = user.limit_req || '';
 	document.getElementById('input-ip-limit').value = (user.ip_limit !== undefined && user.ip_limit !== null) ? user.ip_limit : (user.max_connections || '');
-	document.getElementById('input-ips').value = user.ips || '';
 	document.getElementById('fingerprint-select').value = (!user.fingerprint || user.fingerprint === 'unsafe') ? 'chrome' : user.fingerprint;
-	const autoRotateIpToggle = document.getElementById('input-auto-rotate-ip-toggle');
-	if (autoRotateIpToggle) autoRotateIpToggle.checked = (user.auto_rotate_ip === 1);
 	document.getElementById('hidden-rotate-time').value = user.rotate_time || '';
-	document.getElementById('hidden-ip-operator').value = user.ip_operator || 'all';
-	document.getElementById('hidden-ip-count').value = user.ip_count || '20';
 	document.getElementById('input-block-porn').checked = (user.block_porn === 1);
 	document.getElementById('input-block-ads').checked = (user.block_ads === 1);
 	const fragLenInput = document.getElementById('input-frag-len');
@@ -20700,7 +20441,7 @@ window.fillPatternihaValues = function() {
 		window.xuiLinkedEmails = [];
 		function xuiEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 		function xuiFmtBytes(n) { n = Number(n) || 0; if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB'; if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'; return Math.round(n / 1024) + ' KB'; }
-		const XUI_SETTING_FIELD_IDS = ['xui-panel-url','xui-sub-url','xui-api-token','xui-username','xui-password','xui-auto-provision','xui-external-sub','xui-countries-count','xui-clean-ips'];
+		const XUI_SETTING_FIELD_IDS = ['xui-panel-url','xui-sub-url','xui-api-token','xui-username','xui-password','xui-auto-provision','xui-external-sub','xui-countries-count'];
 		function xuiSettingsSnapshot() {
 			const snap = {};
 			for (const id of XUI_SETTING_FIELD_IDS) { const el = document.getElementById(id); snap[id] = el ? (el.type === 'checkbox' ? !!el.checked : String(el.value || '')) : ''; }
@@ -20710,7 +20451,7 @@ window.fillPatternihaValues = function() {
 		}
 		function markXuiSettingsClean() { window.xuiSettingsCleanSnapshot = xuiSettingsSnapshot(); if (typeof bwSettingsUpdateDirty === 'function') bwSettingsUpdateDirty(); }
 		function isXuiSettingsDirty() {
-			const clean = window.xuiSettingsCleanSnapshot || { 'xui-panel-url': '', 'xui-sub-url': '', 'xui-api-token': '', 'xui-username': '', 'xui-password': '', 'xui-auto-provision': true, 'xui-external-sub': true, 'xui-countries-count': '0', 'xui-clean-ips': '', __pendingClearToken: false, __pendingClearPassword: false };
+			const clean = window.xuiSettingsCleanSnapshot || { 'xui-panel-url': '', 'xui-sub-url': '', 'xui-api-token': '', 'xui-username': '', 'xui-password': '', 'xui-auto-provision': true, 'xui-external-sub': true, 'xui-countries-count': '0', __pendingClearToken: false, __pendingClearPassword: false };
 			const now = xuiSettingsSnapshot();
 			return XUI_SETTING_FIELD_IDS.concat(['__pendingClearToken','__pendingClearPassword']).some(function(id) { return String(now[id]) !== String(clean[id]); });
 		}
@@ -20760,10 +20501,10 @@ window.fillPatternihaValues = function() {
 					const ap = document.getElementById('xui-auto-provision'); if (ap) ap.checked = data.auto_provision !== false;
 					const es = document.getElementById('xui-external-sub'); if (es) es.checked = data.external_sub !== false;
 					const cc = document.getElementById('xui-countries-count'); if (cc) cc.value = String(data.countries_count ?? 0);
-					const cip = document.getElementById('xui-clean-ips'); if (cip) cip.value = data.clean_ips || data.clean_ip || '';
+					bwSetGlobalCleanIps(data.clean_ips || data.clean_ip || '');
 					window.bwSettingsState.pendingClearToken = false;
 					window.bwSettingsState.pendingClearPassword = false;
-					bwSettingsSyncCountriesMode(); bwSettingsValidateCleanIps(false);
+					bwSettingsSyncCountriesMode();
 					markXuiSettingsClean();
 				} else {
 					bwSettingsSetText('xui-settings-status', 'وضعیت تازه رسید؛ چون فرم را ویرایش کرده‌اید، مقادیر فرم بازنویسی نشدند.');
@@ -20784,7 +20525,7 @@ window.fillPatternihaValues = function() {
 				const st = document.getElementById('xui-sync-status'); if (st) st.innerText = data.last_sync_at ? ('آخرین همگام‌سازی: ' + fmt(data.last_sync_at) + ' — ' + (data.last_sync_status || '')) : 'هنوز همگام‌سازی انجام نشده است.';
 				const nc = document.getElementById('xui-new-client-status'); if (nc) nc.innerText = 'آخرین چک مصرف ثنایی (هر ۱ دقیقه): ' + fmt(data.last_usage_check_at) + ' · آخرین چک کلاینت جدید: ' + fmt(data.last_check_at) + (data.last_new_client ? ' · آخرین کلاینت جدید: ' + data.last_new_client + (data.last_new_at ? ' (' + fmt(data.last_new_at) + ')' : '') : '') + (data.cron_stale ? ' · داده قدیمی (ثنایی پاسخ نمی‌دهد)' : '') + (data.cron_last_error ? ' · آخرین خطای کرون: ' + data.cron_last_error : '');
 				window.bwSettingsState.syncLog = Array.isArray(data.sync_log) ? data.sync_log : [];
-				bwSettingsRenderLog(); bwSettingsRenderCleanOptions(data.clean_ip_options || []); bwSettingsSyncSecretState(); bwSettingsUpdateDirty();
+				bwSettingsRenderLog(); bwSettingsSyncSecretState(); bwSettingsUpdateDirty();
 				return data;
 			} catch (e) {
 				if (seq !== window.bwSettingsState.xuiSeq) return null;
@@ -20811,7 +20552,6 @@ window.fillPatternihaValues = function() {
 					auto_provision: document.getElementById('xui-auto-provision').checked,
 					external_sub: document.getElementById('xui-external-sub').checked,
 					countries_count: (function() { const raw = String(document.getElementById('xui-countries-count').value || '').trim(); return raw === '' ? 0 : Math.max(-1, parseInt(raw) || 0); })(),
-					clean_ips: document.getElementById('xui-clean-ips').value,
 					public_host: window.location.host,
 					api_token: document.getElementById('xui-api-token').value.trim(),
 					password: document.getElementById('xui-password').value,
@@ -20834,32 +20574,6 @@ window.fillPatternihaValues = function() {
 				bwSettingsSetText('xui-settings-status', 'خطا در ارتباط با سرور', 'error'); bwSettingsErrorSummary([{ message: 'خطا در ارتباط با سرور' }]);
 				return false;
 			} finally { window.bwSettingsState.saving = false; if (btn) btn.innerText = 'ذخیره تنظیمات ثنایی'; bwSettingsUpdateDirty(); }
-		}
-		async function applyCleanIpsToLinked() {
-			const btn = document.getElementById('xui-clean-ips-apply-btn');
-			const clean = bwSettingsValidateCleanIps(true);
-			if (clean.message) { bwSettingsSetText('xui-clean-ips-status', clean.message, 'error'); bwSettingsErrorSummary([{ message: clean.message }]); return false; }
-			if (!clean.parsed.list.length) { bwSettingsSetText('xui-clean-ips-status', 'لیست آی‌پی تمیز خالی است.', 'error'); return false; }
-			btn.disabled = true; const oldText = btn.innerText; btn.innerText = 'در حال اعمال فقط لیست…';
-			bwSettingsSetText('xui-clean-ips-status', 'در حال ذخیره و اعمال فقط لیست آی‌پی تمیز…');
-			try {
-				const res = await fetch('/api/xui/clean-ips/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clean_ips: document.getElementById('xui-clean-ips').value }) });
-				const data = await res.json().catch(function() { return null; });
-				if (res.ok && data && data.success) {
-					if (Array.isArray(data.clean_ips)) document.getElementById('xui-clean-ips').value = data.clean_ips.join('\\n');
-					if (window.xuiSettingsCleanSnapshot) window.xuiSettingsCleanSnapshot['xui-clean-ips'] = document.getElementById('xui-clean-ips').value;
-					bwSettingsValidateCleanIps(false); bwSettingsUpdateDirty();
-					const p = data.propagation || {};
-					const propagation = p.skipped && !p.ok && !p.queued && !p.failed ? 'انتشار اکسترنال ساب برای ' + p.skipped + ' کاربر لازم نبود یا خاموش بود.' : 'اکسترنال ساب: ' + (p.ok || 0) + ' تأییدشده، ' + (p.queued || 0) + ' در صف، ' + (p.failed || 0) + ' ناموفق، ' + (p.skipped || 0) + ' بدون نیاز.';
-					bwSettingsSetText('xui-clean-ips-status', 'فقط لیست آی‌پی تمیز روی ' + data.updated + ' از ' + (data.total_linked ?? data.updated) + ' کاربر متصل به ثنایی اعمال شد. ' + propagation + (isXuiSettingsDirty() ? ' بقیه تغییرات فرم هنوز ذخیره‌نشده‌اند.' : ''), 'ok');
-					showToast('آی‌پی تمیز روی ' + data.updated + ' کاربر اعمال شد', 'success');
-					return true;
-				}
-				const message = (data && data.error) || 'خطا در اعمال لیست آی‌پی تمیز';
-				bwSettingsSetText('xui-clean-ips-status', message, 'error'); bwSettingsErrorSummary([{ message: message }]);
-				return false;
-			} catch (e) { bwSettingsSetText('xui-clean-ips-status', 'خطا در ارتباط با سرور', 'error'); return false; }
-			finally { btn.disabled = false; btn.innerText = oldText; }
 		}
 		async function testXuiConnection() {
 			const btn = document.getElementById('xui-test-btn');
@@ -22814,8 +22528,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.42.0';
+		const CURRENT_VERSION = '1.43.0';
 		const CHANGELOG = {
+			'1.43.0': 'لیست آی‌پی تمیز واحد شد؛ فقط در تغییر کاربر کلی ویرایش و روی همه کاربران لوکال اعمال می‌شود، تنظیمات و ساخت و ویرایش و تنظیم سریع فقط تعداد و میانبر دارند، اسکنر ادمین نتیجه را به تغییر کلی می‌فرستد و کاربر جدید و آینه همان لیست را می‌گیرند',
 			'1.42.0': 'صفحه عمومی اسکنر آی‌پی تمیز برای مشتری در مسیر /scanner بدون ورود و بدون دسترسی به پنل و تنظیمات و ثنایی و بدون اعمال روی تنظیمات؛ لیست آی‌پی قبل از تست دیده و کپی و دانلود می‌شود، تعداد و بازه و پورت و آی‌پی دلخواه قابل تغییر است و تست کامل از مرورگر و اینترنت مشتری بدون هیچ درخواست به ورکر هنگام اسکن اجرا می‌شود و نتیجه انتخاب و کپی و دانلود دارد؛ دکمه کپی لینک اسکنر مشتری در پنل ادمین آمد و اسکنر ادمین و روش قدیمی ماندند',
 			'1.41.1': 'اجازه @ در نام کاربر لوکال در ساخت و ویرایش و تغییر نام؛ لینک ساب و وضعیت و انتشار خارجی نام را کدگذاری‌شده می‌برند تا کاربرهای موجود و جدید هر دو سالم کار کنند و ثنایی فقط‌خواندنی ماند',
 			'1.41.0': 'اسکنر آی‌پی تمیز داخل پنل با تست مستقیم مرورگر و اینترنت خودتان و بدون هیچ درخواست به ورکر هنگام اسکن، با حفظ روش قدیمی؛ پاپ‌آپ ریجن روی ساخت کاربر و اخطار تغییر ریجن کل پنل؛ سوییچ‌های تمیز و کادربندی فرم ساخت',
@@ -23239,32 +22954,6 @@ async function ensureDomainsCache() {
 	} catch(e) {}
 	if (staleData) { cachedDomainsData = staleData; }
 }
-window.ipSelectorSeq = 0;
-async function fetchIpsList() {
-	await Promise.all([ensureIpsCache(), ensureIpv6Cache(), ensureDomainsCache()]);
-	if (Object.keys(cachedIpsData).length === 0 && cachedDomainsData.length === 0 && cachedIpv6Data.length === 0) {
-		alert('خطا در دریافت لیست آی‌پی‌ها و دامنه‌ها.');
-		toggleIpSelectorModal(false);
-		return false;
-	}
-	populateIpSelect();
-	return true;
-}
-function populateIpSelect() {
-	const select = document.getElementById('ip-operator-select');
-	select.innerHTML = '';
-	const operators = [{ val: "all", text: "همه (توصیه شده)"}, { val: "irancell_rightel", text: "ایرانسل/رایتل/شاتل"}, { val: "mobinnet_asiatech", text: "مبین نت/فیبر/آسیاتک"}, { val: "mci_tci", text: "همراه اول/مخابرات"}, { val: "aptel_samantel", text: "آپتل/سامانتل/پیشگامان" }];
-	operators.forEach(op => {
-		const option = document.createElement('option');
-		option.value = op.val;
-		option.textContent = op.text;
-		select.appendChild(option);
-	});
-}
-function toggleIpSelectorModal(show) {
-	if (!show) window.ipSelectorSeq++;
-	setModalState('ip-selector-modal', show);
-}
 function toggleIpScannerModal(show) { if(!show&&typeof bwScanStop==='function')bwScanStop(); setModalState('ip-scanner-modal', show); }
 function openIpScannerModal() { toggleIpScannerModal(true); }
 async function bwCopyScannerLink(btn){ const link=window.location.origin+'/scanner'; try{ await navigator.clipboard.writeText(link); showToast('لینک اسکنر مشتری کپی شد.'); }catch(e){ showToast(link); } }
@@ -23278,7 +22967,7 @@ async function bwScanStart(){ const st=window.bwScanState; if(st.running)return;
 function bwScanStop(){ const st=window.bwScanState; st.stop=true; st.controllers.forEach(c=>{try{c.abort();}catch(e){}}); }
 function bwScanPicked(){ return [...document.querySelectorAll('.bw-scan-pick:checked')].map(e=>e.value); }
 async function bwScanCopy(){ const list=bwScanPicked(); if(!list.length){showToast('آی‌پی انتخاب نشده است.','error');return;} try{await navigator.clipboard.writeText(list.join('\\n')); showToast('آی‌پی‌های انتخاب‌شده کپی شدند.');}catch(e){showToast('کپی ناموفق بود.','error');} }
-async function bwScanApply(){ const list=bwScanPicked(); if(!list.length){showToast('آی‌پی انتخاب نشده است.','error');return;} const btn=document.getElementById('bw-scan-apply'); btn.disabled=true; try{ const r=await fetch('/api/xui/clean-ips/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clean_ips:list.join('\\n')})}); const j=await r.json().catch(()=>({})); if(!r.ok||j.success===false)throw new Error(j.error||'اعمال ناموفق بود'); const ta=document.getElementById('xui-clean-ips'); if(ta)ta.value=list.join('\\n'); showToast('لیست کلین‌آی‌پی اعمال شد.'); }catch(e){ showToast(e.message||'اعمال ناموفق بود.','error'); }finally{ btn.disabled=false; } }
+function bwScanApply(){ const list=bwScanPicked(); if(!list.length){showToast('آی‌پی انتخاب نشده است.','error');return;} bwGoBulkClean(list); showToast('نتیجه اسکنر به تغییر کلی فرستاده شد؛ پیش‌نمایش را بررسی و تأیید کنید.'); }
 
 function copyScannerCode(text, btn) {
 	navigator.clipboard.writeText(text).then(() => {
@@ -23293,73 +22982,6 @@ function copyScannerCode(text, btn) {
 	}).catch(() => {
 		alert('خطا در کپی متن!');
 	});
-}
-async function openIpSelectorModal() {
-	const reqSeq = ++window.ipSelectorSeq;
-	toggleIpSelectorModal(true);
-	document.getElementById('ip-loading-state').classList.remove('hidden');
-	document.getElementById('ip-selection-form').classList.add('hidden');
-	const ok = await fetchIpsList();
-	if (!ok || reqSeq !== window.ipSelectorSeq) return;
-	const rawOp = document.getElementById('hidden-ip-operator').value || 'all|ipv4';
-	const parts = rawOp.split('|');
-	const op = parts[0] || 'all';
-	const selectOp = document.getElementById('ip-operator-select');
-	if (selectOp.querySelector('option[value="' + op + '"]')) {
-		selectOp.value = op;
-	} else { selectOp.value = 'all'; }
-	const savedRepoType = (parts[1] || 'ipv4').trim();
-    let savedTypes;
-    if (savedRepoType === 'mixed') savedTypes = ['ipv4', 'ipv6', 'domain'];
-    else if (savedRepoType === 'ip') savedTypes = ['ipv4'];
-    else savedTypes = savedRepoType.split('+').map(s => s.trim()).filter(Boolean);
-    document.querySelectorAll('input[name="ip-repo-type"]').forEach(cb => {
-        cb.checked = savedTypes.includes(cb.value);
-    });
-    if (!document.querySelector('input[name="ip-repo-type"]:checked')) {
-        const fallback = document.querySelector('input[name="ip-repo-type"][value="ipv4"]');
-        if (fallback) fallback.checked = true;
-    }
-	document.getElementById('ip-count-input').value = document.getElementById('hidden-ip-count').value || 15;
-	document.getElementById('ip-loading-state').classList.add('hidden');
-	document.getElementById('ip-selection-form').classList.remove('hidden');
-}
-function applySelectedIps() {
-	const operator = document.getElementById('ip-operator-select').value;
-	let count = parseInt(document.getElementById('ip-count-input').value, 10);
-	if (isNaN(count) || count < 1) count = 10;
-	if (count > 500) { count = 500; document.getElementById('ip-count-input').value = 500; }
-	    const selectedTypes = Array.from(document.querySelectorAll('input[name="ip-repo-type"]:checked')).map(cb => cb.value);
-if (selectedTypes.length === 0) { alert('حداقل یک نوع آدرس را انتخاب کنید.'); return; }
-    let ipsList = [];
-    Object.values(cachedIpsData).forEach(ips => { ipsList = ipsList.concat(ips); });
-    ipsList = [...new Set(ipsList)];
-    const pools = {
-        ipv4: ipsList,
-        ipv6: [...new Set(cachedIpv6Data)],
-        domain: [...new Set(cachedDomainsData)]
-    };
-    const active = selectedTypes.map(t => pools[t] || []).filter(l => l.length > 0);
-    const demands = new Array(active.length).fill(0);
-    let left = Math.min(count, active.reduce((sum, list) => sum + list.length, 0));
-    while (left > 0) {
-        let progressed = false;
-        for (let i = 0; i < active.length && left > 0; i++) {
-            if (demands[i] < active[i].length) {
-                demands[i]++;
-                left--;
-                progressed = true;
-            }
-        }
-        if (!progressed) break;
-    }
-    let selectedItems = [];
-for (let i = 0; i < active.length; i++) { if (demands[i] > 0) selectedItems.push(...pickRandom(active[i], demands[i])); }
-if (selectedItems.length === 0) { alert('موردی در مخزن انتخاب شده یافت نشد!'); return; }
-    document.getElementById('input-ips').value = selectedItems.join('\\n');
-    document.getElementById('hidden-ip-operator').value = operator + '|' + selectedTypes.join('+');
-    document.getElementById('hidden-ip-count').value = count;
-    toggleIpSelectorModal(false);
 }
 		window.isGlobalProxyTestRunning = false;
 		async function runGlobalProxyScanner() {
@@ -23553,7 +23175,6 @@ if (selectedItems.length === 0) { alert('موردی در مخزن انتخاب �
 				if (e.target.id === 'tg-proxy-modal') toggleTgProxyModal(false);
 				if (e.target.id === 'bw-create-modal') bwCloseCreateWizard();
 			if (e.target.id === 'rocket-modal') toggleRocketModal(false);
-				if (e.target.id === 'ip-selector-modal') toggleIpSelectorModal(false);
 				if (e.target.id === 'ip-scanner-modal') toggleIpScannerModal(false);
 				if (e.target.id === 'placement-modal') togglePlacementModal(false);
 				if (e.target.id === 'settings-modal') toggleSettingsModal(false);
