@@ -1001,3 +1001,4 @@ and remaining without double counting. Sanaei read-only
 rules unchanged.
 
 - v1.40.0: create-user preview/customize popup.
+- v1.41.0: browser clean-IP scanner (zero Worker requests during scan, legacy method kept), region popup above create with global warning/confirm, create switches framed.

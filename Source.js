@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.40.0";
+const BLUE_WORKER_VERSION = "1.41.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -12053,6 +12053,32 @@ const HTML_TEMPLATES = {
 		.bwcr-ghost{min-height:48px;border-radius:14px;border:1px solid #d4d4d8;background:transparent;color:inherit;font-weight:900;cursor:pointer;font-family:inherit;padding:0 1rem}
 		@media(max-width:640px){.bw-create-grid{grid-template-columns:1fr}#bw-create-modal{align-items:flex-end!important;padding:0!important}#bw-create-modal .bwcr-card{width:100vw;border-radius:20px 20px 0 0}}
 		@media(prefers-reduced-motion:reduce){.bw-create-card{animation:none;transition:none}}
+
+		.bw-switch{position:relative;display:inline-flex;flex:0 0 auto}.bw-switch input{position:absolute;opacity:0;width:52px;height:32px;margin:0;cursor:pointer;z-index:1}
+		.bw-switch-track{width:52px;height:32px;border-radius:999px;border:1px solid #a1a1aa;background:#e4e4e7;transition:.2s;display:block;position:relative}
+		.bw-switch-track:after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:24px;height:24px;border-radius:50%;background:#fff;border:1px solid #a1a1aa;transition:.2s}
+		.bw-switch input:checked+.bw-switch-track{background:#000;border-color:#000}.bw-switch input:checked+.bw-switch-track:after{transform:translateX(-20px);background:#fff;border-color:#fff}
+		html.dark .bw-switch-track{background:#27272a;border-color:#52525b}html.dark .bw-switch input:checked+.bw-switch-track{background:#fff;border-color:#fff}html.dark .bw-switch input:checked+.bw-switch-track:after{background:#000;border-color:#000}
+		.bw-switch input:focus-visible+.bw-switch-track{outline:2px solid currentColor;outline-offset:2px}
+		.bwcr-group{border:1px solid #e4e4e7;border-radius:16px;padding:.8rem;margin-top:.8rem}html.dark .bwcr-group{border-color:#262626}
+		.bwcr-group>h4{margin:0 0 .6rem;font-size:.8rem}.bwcr-switches{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.6rem}
+		.bwcr-switch-row{display:flex;align-items:center;justify-content:space-between;gap:.7rem;border:1px solid #e4e4e7;border-radius:14px;padding:.55rem .7rem;font-size:.78rem;font-weight:900;cursor:pointer}
+		html.dark .bwcr-switch-row{border-color:#262626}.bwcr-switch-row small{display:block;color:#71717a;font-weight:700}
+		.bw-region-warning{display:flex;gap:.6rem;align-items:flex-start;border:1px solid #dc2626;color:#dc2626;border-radius:14px;padding:.7rem;font-size:.78rem;font-weight:800;line-height:1.9;margin-bottom:.7rem}
+		.bw-region-warning svg{width:20px;height:20px;flex:0 0 20px;margin-top:.2rem}
+		.bw-region-confirm{display:flex;align-items:center;justify-content:space-between;gap:1rem;border:1px solid #e4e4e7;border-radius:14px;padding:.6rem .8rem;font-size:.8rem;font-weight:900;margin-bottom:1rem;cursor:pointer}
+		html.dark .bw-region-confirm{border-color:#333}
+		.bw-scan-tabs{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.8rem}
+		.bw-scan-tab{min-height:48px;border-radius:14px;border:1px solid #d4d4d8;background:transparent;color:inherit;font-family:inherit;font-weight:1000;cursor:pointer;padding:.5rem}
+		.bw-scan-tab[aria-selected="true"]{background:#000;color:#fff;border-color:#000}html.dark .bw-scan-tab{border-color:#333}html.dark .bw-scan-tab[aria-selected="true"]{background:#fff;color:#000}
+		.bw-scan-note{font-size:.78rem;line-height:2;font-weight:800;border:1px solid #e4e4e7;border-radius:14px;padding:.7rem}html.dark .bw-scan-note{border-color:#262626}
+		.bw-scan-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.6rem;margin:.8rem 0}
+		.bw-scan-progress{height:10px;border-radius:999px;background:#e4e4e7;overflow:hidden}html.dark .bw-scan-progress{background:#27272a}
+		.bw-scan-progress>i{display:block;height:100%;width:0;background:#000;transition:width .25s}html.dark .bw-scan-progress>i{background:#fff}
+		.bw-scan-results{display:flex;flex-direction:column;gap:.45rem;max-height:16rem;overflow:auto;margin-top:.7rem}
+		.bw-scan-row{display:flex;align-items:center;justify-content:space-between;gap:.8rem;border:1px solid #e4e4e7;border-radius:14px;padding:.5rem .7rem;font-weight:900;animation:bwCreateIn .35s ease both}
+		html.dark .bw-scan-row{border-color:#262626}.bw-scan-row .bw-scan-ms{color:#16a34a}
+		@media(prefers-reduced-motion:reduce){.bw-scan-row{animation:none}.bw-switch-track,.bw-switch-track:after,.bw-scan-progress>i{transition:none}}
 		.bw-section-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:.6rem}
 		.bw-section-btn{display:flex;align-items:center;gap:.6rem;min-height:52px;padding:.6rem .9rem;border-radius:14px;border:1px solid #e4e4e7;background:#fff;color:#27272a;font-size:.85rem;font-weight:900;cursor:pointer;font-family:inherit;text-align:start}
 		.bw-section-btn svg{width:20px;height:20px;flex:0 0 20px}
@@ -13297,6 +13323,7 @@ const HTML_TEMPLATES = {
 			<button type="button" onclick="reopenSyncJob()" class="bw-section-btn"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><span>وضعیت کار همگام‌سازی</span></button>
 		</div></section>
 		<section id="bw-section-tools" class="bw-section-panel hidden" aria-label="ابزارها"><div class="bw-section-grid">
+			<button type="button" onclick="openIpScannerModal()" class="bw-section-btn"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M11 8v3l2 2"/></svg><span>اسکنر آی‌پی تمیز</span></button>
 			<button type="button" onclick="openTgProxyModal()" class="bw-section-btn"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg><span>پروکسی تلگرام</span><span id="tg-header-online-dot" class="hidden" aria-hidden="true"></span></button>
 			<button type="button" id="bw-header-region-btn" onclick="openPlacementModal()" class="bw-section-btn"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0zM3 12h18"/></svg><span>ریجن فعلی پنل</span><span id="bw-header-region" class="bw-tools-state" dir="ltr">—</span></button>
 			<button type="button" id="bw-copy-panel-btn" onclick="copyPanelAddress()" class="bw-section-btn"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h12v12H8zM4 4h12v12"/></svg><span>کپی آدرس پنل</span></button>
@@ -14602,7 +14629,7 @@ const HTML_TEMPLATES = {
 		</div>
 	</div>
 </div>
-<div id="ip-scanner-modal" class="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-black/60 opacity-0 pointer-events-none transition-all duration-300 ease-out">
+<div id="ip-scanner-modal" class="fixed inset-0 z-[145] flex items-center justify-center p-4 bg-black/60 opacity-0 pointer-events-none transition-all duration-300 ease-out">
 	<div class="w-full max-w-lg bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-md shadow-xl overflow-hidden transition-all transform duration-300 opacity-0 scale-95 ease-out flex flex-col max-h-[90vh]">
 		<div class="px-6 py-4 border-b border-gray-150 dark:border-amoled-border flex justify-between items-center bg-gray-50 dark:bg-zinc-900/50 flex-shrink-0">
 			<h3 class="font-bold text-gray-900 dark:text-zinc-100 text-sm flex items-center gap-2">
@@ -14614,6 +14641,24 @@ const HTML_TEMPLATES = {
 			</button>
 		</div>
 		<div class="p-5 space-y-4 overflow-y-auto flex-1">
+			<div class="bw-scan-tabs" role="tablist" aria-label="روش اسکن آی‌پی تمیز">
+				<button type="button" id="bw-scan-tab-browser" class="bw-scan-tab" role="tab" aria-selected="true" onclick="bwScanShowTab('browser')">اسکن داخل پنل (مرورگر)</button>
+				<button type="button" id="bw-scan-tab-legacy" class="bw-scan-tab" role="tab" aria-selected="false" onclick="bwScanShowTab('legacy')">روش قدیمی (Pydroid / CMD)</button>
+			</div>
+			<div id="bw-scan-browser">
+				<p class="bw-scan-note">تست‌ها از مرورگر و اینترنت خودتان مستقیم به آی‌پی‌ها می‌روند و هنگام اسکن هیچ درخواستی به ورکر و Cloudflare نمی‌خورد. نتیجه رسیدن و سرعت پاسخ آی‌پی است، نه اتصال کامل کانفیگ.</p>
+				<div class="bw-scan-controls">
+					<label class="bwcr-field">تعداد تست<select id="bw-scan-count"><option value="50">۵۰</option><option value="100" selected>۱۰۰</option><option value="200">۲۰۰</option></select></label>
+					<label class="bwcr-field">پورت<select id="bw-scan-port" dir="ltr"><option>443</option><option>8443</option><option>2053</option><option>2083</option><option>2087</option><option>2096</option></select></label>
+					<label class="bwcr-field">هم‌زمانی<select id="bw-scan-conc"><option>4</option><option selected>8</option><option>12</option></select></label>
+				</div>
+				<div class="bw-scan-progress" role="progressbar" aria-label="پیشرفت اسکن" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="bw-scan-progressbar"><i id="bw-scan-bar"></i></div>
+				<p id="bw-scan-status" class="bwcr-status" aria-live="polite">آماده اسکن</p>
+				<div class="bwcr-actions"><button type="button" id="bw-scan-start" class="bwcr-primary" onclick="bwScanStart()">شروع اسکن</button><button type="button" id="bw-scan-stop" class="bwcr-ghost" onclick="bwScanStop()" disabled>توقف</button></div>
+				<div id="bw-scan-results" class="bw-scan-results"></div>
+				<div class="bwcr-actions" style="margin-top:.7rem"><button type="button" id="bw-scan-apply" class="bwcr-primary" onclick="bwScanApply()" disabled>اعمال انتخاب‌شده‌ها روی لیست کلین‌آی‌پی</button><button type="button" id="bw-scan-copy" class="bwcr-ghost" onclick="bwScanCopy()" disabled>کپی</button></div>
+			</div>
+			<div id="bw-scan-legacy" class="hidden space-y-4">
 			<div class="border border-green-200 dark:border-green-900/50 bg-green-50/50 dark:bg-green-900/10 rounded-md p-4 shadow-sm">
 				<div class="flex items-center gap-2 mb-2">
 					<svg class="w-5 h-5 text-green-600 dark:text-green-500" fill="currentColor" viewBox="0 0 24 24"><path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993.0004.5511-.4482.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02L19.695 6.183c.1568-.2716.0637-.6182-.2079-.7754-.2716-.1564-.6183-.0633-.775.2082l-1.8584 3.2185c-1.3853-.6328-2.9697-.9881-4.6644-.9881-1.6946 0-3.279.3553-4.664.9881L5.6664 5.6158c-.1567-.2715-.5038-.3646-.775-.2082-.2716.1572-.3647.5038-.2079.7754l1.8136 3.1385C2.963 11.2384 1.1571 14.5422 1 18.4234h22c-.1572-3.8812-1.963-7.185-5.4955-9.102"/></svg>
@@ -14645,6 +14690,7 @@ const HTML_TEMPLATES = {
 						<span>کپی کد CMD</span>
 					</button>
 				</div>
+			</div>
 			</div>
 		</div>
 		<div class="p-4 border-t border-gray-150 dark:border-amoled-border bg-gray-50 dark:bg-zinc-900/50 flex-shrink-0">
@@ -14862,7 +14908,7 @@ const HTML_TEMPLATES = {
 							<div class="bw-settings-field"><label for="xui-clean-ips">لیست آی‌پی تمیز خودت (هر خط یک آی‌پی یا دامنه)</label><textarea id="xui-clean-ips" dir="ltr" rows="4" placeholder="1.0.0.168&#10;cdn.example.net" aria-describedby="settings-clean-ips-count xui-clean-ips-error"></textarea><span id="settings-clean-ips-count" class="bw-settings-row-meta">۰ خط</span><span id="xui-clean-ips-error" class="bw-settings-error" role="alert"></span></div>
 							<div><div class="bw-settings-row-label">گزینه‌های پیشنهادی آی‌پی تمیز</div><div id="settings-clean-ip-options" class="bw-settings-chips" style="margin-top:.45rem"><span class="bw-settings-note">بعد از دریافت وضعیت ثنایی نمایش داده می‌شوند.</span></div></div>
 							<p class="bw-settings-note">دکمه اعمال، فقط همین لیست آی‌پی تمیز را ذخیره و روی کاربران لوکال متصل به ثنایی اعمال می‌کند و بقیه تغییرات ذخیره‌نشده فرم را شامل نمی‌شود.</p>
-							<div class="bw-settings-actions"><button type="button" id="xui-clean-ips-apply-btn" class="bw-settings-btn bw-settings-btn-primary" onclick="applyCleanIpsToLinked()">اعمال فقط لیست آی‌پی تمیز روی کلاینت‌های متصل</button></div>
+							<div class="bw-settings-actions"><button type="button" class="bw-settings-btn" onclick="openIpScannerModal()">اسکنر آی‌پی تمیز (مرورگر)</button><button type="button" id="xui-clean-ips-apply-btn" class="bw-settings-btn bw-settings-btn-primary" onclick="applyCleanIpsToLinked()">اعمال فقط لیست آی‌پی تمیز روی کلاینت‌های متصل</button></div>
 							<p id="xui-clean-ips-status" class="bw-settings-status" role="status" aria-live="polite"></p>
 						</div>
 						<div class="bw-settings-section" id="xui-log-details">
@@ -15312,12 +15358,9 @@ ${COMMON_TOAST_HTML}
     <label class="bwcr-field">فینگرپرینت<select id="bwcr-fingerprint"><option>chrome</option><option>safari</option><option>firefox</option><option>edge</option><option>android</option><option>ios</option></select></label>
     <label class="bwcr-field">پریست فرگمنت<select id="bwcr-frag-preset"><option value="">خاموش</option><option value="mci">همراه اول</option><option value="irancell">ایرانسل</option><option value="rightel">رایتل</option><option value="tci">مخابرات</option><option value="gaming">پینگ پایین</option></select></label>
     <label class="bwcr-field">کلین‌آی‌پی سفارشی<textarea id="bwcr-clean-ips" rows="2" dir="ltr" placeholder="هر خط یک IP؛ خالی=خودکار"></textarea></label>
-    <label class="bwcr-field"><span>مستقیم</span><input id="bwcr-direct" type="checkbox"></label>
-    <label class="bwcr-field"><span>ECH</span><input id="bwcr-ech" type="checkbox"></label>
-    <label class="bwcr-field"><span>حالت آیفون</span><input id="bwcr-iphone" type="checkbox"></label>
-    <label class="bwcr-field"><span>مسدودسازی تبلیغات</span><input id="bwcr-block-ads" type="checkbox"></label>
-    <label class="bwcr-field"><span>مسدودسازی پورن</span><input id="bwcr-block-porn" type="checkbox"></label>
   </div>
+  <div class="bwcr-group"><h4>شبکه و ویژگی‌ها</h4><div class="bwcr-switches"><label class="bwcr-switch-row"><span>مستقیم<small>کانفیگ مستقیم در ساب</small></span><span class="bw-switch"><input id="bwcr-direct" type="checkbox" role="switch" aria-label="مستقیم"><span class="bw-switch-track" aria-hidden="true"></span></span></label><label class="bwcr-switch-row"><span>ECH<small>Encrypted Client Hello</small></span><span class="bw-switch"><input id="bwcr-ech" type="checkbox" role="switch" aria-label="ECH"><span class="bw-switch-track" aria-hidden="true"></span></span></label><label class="bwcr-switch-row"><span>حالت آیفون<small>فینگرپرینت سافاری</small></span><span class="bw-switch"><input id="bwcr-iphone" type="checkbox" role="switch" aria-label="حالت آیفون"><span class="bw-switch-track" aria-hidden="true"></span></span></label></div></div>
+  <div class="bwcr-group"><h4>مسدودسازی</h4><div class="bwcr-switches"><label class="bwcr-switch-row"><span>مسدودسازی تبلیغات<small></small></span><span class="bw-switch"><input id="bwcr-block-ads" type="checkbox" role="switch" aria-label="مسدودسازی تبلیغات"><span class="bw-switch-track" aria-hidden="true"></span></span></label><label class="bwcr-switch-row"><span>مسدودسازی پورن<small></small></span><span class="bw-switch"><input id="bwcr-block-porn" type="checkbox" role="switch" aria-label="مسدودسازی پورن"><span class="bw-switch-track" aria-hidden="true"></span></span></label></div></div>
   <div id="bwcr-status" class="bwcr-status" aria-live="polite"></div>
   <div id="bwcr-result" class="bwcr-actions hidden"></div>
   <div class="bwcr-actions"><button type="button" id="bwcr-submit" class="bwcr-primary" onclick="bwSubmitCreateWizard()">ساخت کاربر</button><button type="button" class="bwcr-ghost" onclick="bwRandomCreateName()">نام تصادفی</button><button type="button" class="bwcr-ghost" onclick="bwCloseCreateWizard()">انصراف</button></div>
@@ -15353,7 +15396,7 @@ ${COMMON_TOAST_HTML}
 		</div>
 	</div>
 </div>
-<div id="placement-modal" class="bw-settings-child fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 opacity-0 pointer-events-none transition-all duration-300 ease-out">
+<div id="placement-modal" class="bw-settings-child fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/60 opacity-0 pointer-events-none transition-all duration-300 ease-out">
 	<div class="w-full max-w-2xl bg-white dark:bg-amoled-card border border-zinc-500/50 rounded-2xl shadow-2xl p-6 transform transition-all scale-95 opacity-0 duration-200">
 		<div class="flex justify-between items-center mb-4">
 			<div class="flex items-center gap-2">
@@ -15366,7 +15409,7 @@ ${COMMON_TOAST_HTML}
 				<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
 			</button>
 		</div>
-		<p class="text-[11px] text-gray-600 dark:text-gray-400 mb-5 font-medium leading-relaxed">میتوانید لوکیشن کانفیگ های مستقیم را تغییر دهید</p>
+		<p class="text-[11px] text-gray-600 dark:text-gray-400 mb-3 font-medium leading-relaxed">میتوانید لوکیشن کانفیگ های مستقیم را تغییر دهید</p><div class="bw-region-warning" role="alert"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L2 21h20L12 3zM12 10v5M12 18.5v.5"/></svg><span><b>اخطار:</b> این تغییر ریجن کل پنل و همه کانفیگ‌های مستقیم را عوض می‌کند، نه فقط همین کاربر؛ ممکن است اتصال‌ها لحظه‌ای قطع شوند.</span></div><label class="bw-region-confirm"><span>می‌دانم ریجن کل پنل عوض می‌شود</span><span class="bw-switch"><input type="checkbox" id="placement-global-confirm" role="switch"><span class="bw-switch-track" aria-hidden="true"></span></span></label>
 		<div class="flex flex-col sm:flex-row gap-3 mb-5">
 			<label class="flex-1 flex items-center justify-between p-3 bg-gray-50 dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-xl cursor-pointer hover:border-zinc-500 transition select-none placement-mode-label ring-2 ring-zinc-500 border-zinc-500 bg-zinc-50 dark:bg-zinc-900/20">
 				<div class="flex items-center gap-2">
@@ -17272,6 +17315,7 @@ const PLACEMENT_DATA = {
 			const selectedInput = document.getElementById('selected-placement-region');
 			if (selectedInput) selectedInput.value = '';
 			togglePlacementManualMode(true);
+			const bwRc=document.getElementById('placement-global-confirm'); if(bwRc) bwRc.checked=false;
 			togglePlacementModal(true);
 			const btn = document.getElementById('placement-submit-btn');
 			const defaultBtnHtml = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg> اعمال تغییرات و دیپلوی';
@@ -17457,6 +17501,7 @@ const PLACEMENT_DATA = {
 		}
 		async function submitPlacement(regionValue) {
 			if (!regionValue) return;
+			const bwConfirm=document.getElementById('placement-global-confirm'); if(bwConfirm&&!bwConfirm.checked){ showToast('اول تأیید کنید که ریجن کل پنل عوض می‌شود.','error'); bwConfirm.focus(); return; }
 			const btn = document.getElementById('placement-submit-btn');
 			btn.innerHTML = '<svg class="w-5 h-5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg> در حال دیپلوی...';
 			btn.disabled = true;
@@ -22488,8 +22533,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.40.0';
+		const CURRENT_VERSION = '1.41.0';
 		const CHANGELOG = {
+			'1.41.0': 'اسکنر آی‌پی تمیز داخل پنل با تست مستقیم مرورگر و اینترنت خودتان و بدون هیچ درخواست به ورکر هنگام اسکن، با حفظ روش قدیمی؛ پاپ‌آپ ریجن روی ساخت کاربر و اخطار تغییر ریجن کل پنل؛ سوییچ‌های تمیز و کادربندی فرم ساخت',
 			'1.40.0': 'صفحه ساخت کاربر با کارت مستقیم و تک‌مکانه و چندمکانه و دستی؛ هر گزینه پاپ‌آپ پیش‌نمایش زنده و سفارشی‌سازی کامل دارد، کشور و ریجن و اسکن و خطا و نتیجه داخل همان پاپ‌آپ است و پیش‌فرض‌ها حفظ شدند؛ فقط کاربر لوکال ساخته می‌شود و ثنایی دست نمی‌خورد',
 			'1.39.0': 'کلاینت‌های ثنایی خطی و کارتی: نمای خطی کوچک پیش‌فرض و سوییچ ماندگار خطی/کارتی، دسته‌بندی وضعیت گسترده با شمارش هر دسته، و برای کلاینت وصل به لوکال نمایش جدا مصرف ثنایی و لوکال و مجموع و باقی‌مانده بدون دوبارشماری؛ جست‌وجو و مرتب‌سازی و صفحه‌بندی و پاپ‌آپ و همگام‌سازی حفظ شد و ثنایی فقط‌خواندنی ماند',
 			'1.38.1': 'رفع کانفیگ مستقیم و شمارنده آن: مستقیم روشن در ساب متنی و YAML اول و با ریمارک صریح و یکتا می‌آید تا ادغام ساب ثنایی و برنامه‌ها آن را به‌خاطر نام تکراری حذف نکنند، کپی کانفیگ هم مستقیم را اول و نام‌دار می‌دهد و شمارنده تعداد کانفیگ‌ها مستقیم را جدا از پروکسی‌ها می‌شمارد؛ قانون فقط‌خواندنی ثنایی بدون تغییر',
@@ -22936,8 +22982,20 @@ function toggleIpSelectorModal(show) {
 	if (!show) window.ipSelectorSeq++;
 	setModalState('ip-selector-modal', show);
 }
-function toggleIpScannerModal(show) { setModalState('ip-scanner-modal', show); }
+function toggleIpScannerModal(show) { if(!show&&typeof bwScanStop==='function')bwScanStop(); setModalState('ip-scanner-modal', show); }
 function openIpScannerModal() { toggleIpScannerModal(true); }
+function bwScanShowTab(which){ const b=document.getElementById('bw-scan-browser'),l=document.getElementById('bw-scan-legacy'); if(b)b.classList.toggle('hidden',which!=='browser'); if(l)l.classList.toggle('hidden',which!=='legacy'); const tb=document.getElementById('bw-scan-tab-browser'),tl=document.getElementById('bw-scan-tab-legacy'); if(tb)tb.setAttribute('aria-selected',String(which==='browser')); if(tl)tl.setAttribute('aria-selected',String(which==='legacy')); }
+window.bwScanState={running:false,stop:false,results:[],controllers:new Set()};
+const BW_CF_RANGES=['173.245.48.0/20','103.21.244.0/22','103.22.200.0/22','103.31.4.0/22','141.101.64.0/18','108.162.192.0/18','190.93.240.0/20','188.114.96.0/20','197.234.240.0/22','198.41.128.0/17','162.158.0.0/15','104.16.0.0/13','104.24.0.0/14','172.64.0.0/13','131.0.72.0/22'];
+function bwScanRandomIp(){ const r=BW_CF_RANGES[Math.floor(Math.random()*BW_CF_RANGES.length)]; const p=r.split('/'); const base=p[0].split('.').map(Number); const bits=32-Number(p[1]); const host=Math.floor(Math.random()*Math.pow(2,bits)); let n=((base[0]<<24)|(base[1]<<16)|(base[2]<<8)|base[3])>>>0; n=(n+host)>>>0; return [(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255].join('.'); }
+async function bwScanProbe(ip,port){ const ctl=new AbortController(); window.bwScanState.controllers.add(ctl); const t0=performance.now(); const timer=setTimeout(()=>ctl.abort(),2500); try{ await fetch('https://'+ip+':'+port+'/cdn-cgi/trace',{mode:'no-cors',cache:'no-store',signal:ctl.signal}); return Math.round(performance.now()-t0); }catch(e){ if(window.bwScanState.stop) return null; const ms=Math.round(performance.now()-t0); return ms<2400?ms:null; }finally{ clearTimeout(timer); window.bwScanState.controllers.delete(ctl); } }
+function bwScanRender(){ const box=document.getElementById('bw-scan-results'); if(!box)return; const list=window.bwScanState.results; box.innerHTML=list.length?list.map((r,i)=>'<label class="bw-scan-row"><span dir="ltr">'+r.ip+'</span><span class="bw-scan-ms">'+r.ms+' ms</span><span class="bw-switch"><input type="checkbox" class="bw-scan-pick" value="'+r.ip+'" role="switch" '+(i<10?'checked':'')+' aria-label="انتخاب '+r.ip+'"><span class="bw-switch-track" aria-hidden="true"></span></span></label>').join(''):'<span class="bw-scan-note">هنوز نتیجه سالمی نیست.</span>'; const has=list.length>0; document.getElementById('bw-scan-apply').disabled=!has; document.getElementById('bw-scan-copy').disabled=!has; }
+async function bwScanStart(){ const st=window.bwScanState; if(st.running)return; st.running=true; st.stop=false; st.results=[]; bwScanRender(); const total=Number(document.getElementById('bw-scan-count').value)||100; const port=document.getElementById('bw-scan-port').value; const conc=Math.max(1,Math.min(12,Number(document.getElementById('bw-scan-conc').value)||8)); const ips=new Set(); while(ips.size<total)ips.add(bwScanRandomIp()); const queue=[...ips]; let done=0; document.getElementById('bw-scan-start').disabled=true; document.getElementById('bw-scan-stop').disabled=false; const status=document.getElementById('bw-scan-status'); const bar=document.getElementById('bw-scan-bar'); const pb=document.getElementById('bw-scan-progressbar'); async function worker(){ while(queue.length&&!st.stop){ const ip=queue.shift(); const ms=await bwScanProbe(ip,port); done++; if(ms!=null&&!st.stop){ st.results.push({ip:ip,ms:ms}); st.results.sort((a,b)=>a.ms-b.ms); bwScanRender(); } const pct=Math.round(done/total*100); if(bar)bar.style.width=pct+'%'; if(pb)pb.setAttribute('aria-valuenow',String(pct)); if(status)status.textContent='تست‌شده '+done+' از '+total+' · سالم '+st.results.length; } } await Promise.all(Array.from({length:conc},worker)); st.running=false; document.getElementById('bw-scan-start').disabled=false; document.getElementById('bw-scan-stop').disabled=true; if(status)status.textContent=(st.stop?'اسکن متوقف شد':'اسکن تمام شد')+' · تست‌شده '+done+' از '+total+' · سالم '+st.results.length; bwScanRender(); }
+function bwScanStop(){ const st=window.bwScanState; st.stop=true; st.controllers.forEach(c=>{try{c.abort();}catch(e){}}); }
+function bwScanPicked(){ return [...document.querySelectorAll('.bw-scan-pick:checked')].map(e=>e.value); }
+async function bwScanCopy(){ const list=bwScanPicked(); if(!list.length){showToast('آی‌پی انتخاب نشده است.','error');return;} try{await navigator.clipboard.writeText(list.join('\\n')); showToast('آی‌پی‌های انتخاب‌شده کپی شدند.');}catch(e){showToast('کپی ناموفق بود.','error');} }
+async function bwScanApply(){ const list=bwScanPicked(); if(!list.length){showToast('آی‌پی انتخاب نشده است.','error');return;} const btn=document.getElementById('bw-scan-apply'); btn.disabled=true; try{ const r=await fetch('/api/xui/clean-ips/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clean_ips:list.join('\\n')})}); const j=await r.json().catch(()=>({})); if(!r.ok||j.success===false)throw new Error(j.error||'اعمال ناموفق بود'); const ta=document.getElementById('xui-clean-ips'); if(ta)ta.value=list.join('\\n'); showToast('لیست کلین‌آی‌پی اعمال شد.'); }catch(e){ showToast(e.message||'اعمال ناموفق بود.','error'); }finally{ btn.disabled=false; } }
+
 function copyScannerCode(text, btn) {
 	navigator.clipboard.writeText(text).then(() => {
 		const originalHtml = btn.innerHTML;
