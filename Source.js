@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.36.3";
+const BLUE_WORKER_VERSION = "1.37.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -3609,8 +3609,9 @@ const Router = {
 						const statsIncluded = url.searchParams.get("stats") !== "0";
 						// One combined aggregate (filtered total + global stats);
 						// heavy stats only when the client asks (max ~1/min).
+						const aggExpiredSql = expiredSql.replace("?", String(Date.now()));
 						const aggRow = statsIncluded
-							? await env.DB.prepare("SELECT COUNT(*) AS totalUsers, COALESCE(SUM(COALESCE(lifetime_used_gb, used_gb, 0)), 0) AS totalUsageGb, (SELECT COUNT(*) FROM users" + whereSql + ") AS total FROM users").bind(...binds).first()
+							? await env.DB.prepare("SELECT COUNT(*) AS totalUsers, COALESCE(SUM(COALESCE(lifetime_used_gb, used_gb, 0)), 0) AS totalUsageGb, COALESCE(SUM(COALESCE(local_used_gb, 0)), 0) AS localUsageGb, COALESCE(SUM(COALESCE(xui_used_gb, 0)), 0) AS xuiUsageGb, COALESCE(SUM(CASE WHEN COALESCE(is_active, 1) <> 0 AND NOT " + aggExpiredSql + " THEN 1 ELSE 0 END), 0) AS activeUsersCount, COALESCE(SUM(CASE WHEN " + aggExpiredSql + " THEN 1 ELSE 0 END), 0) AS expiredUsersCount, COALESCE(SUM(CASE WHEN is_active = 0 THEN 1 ELSE 0 END), 0) AS inactiveUsersCount, (SELECT COUNT(DISTINCT username) FROM xui_links WHERE missing_since = 0) AS linkedLocalUsers, (SELECT COUNT(*) FROM xui_links WHERE missing_since = 0) AS xuiLinkedClients, (SELECT COUNT(*) FROM xui_client_snapshot) AS xuiClientsCount, (SELECT COUNT(*) FROM users" + whereSql + ") AS total FROM users").bind(...binds).first()
 							: await env.DB.prepare("SELECT COUNT(*) AS total FROM users" + whereSql).bind(...binds).first();
 						const total = aggRow ? Number(aggRow.total) || 0 : 0;
 						// Clamp stale restored page to available pages so the
@@ -3670,6 +3671,7 @@ const Router = {
 						let cfReqs = { today: 0, total: 0, d1Reads: 0, d1Writes: 0 };
 						let deletedGb = null;
 						let tgProxyOnline = null;
+						let dashboardEvents = null;
 						if (statsIncluded) {
 							try {
 								const liveCf = await Promise.race([getCfUsage(env), new Promise((res) => setTimeout(() => res(CF_USAGE_CACHE || { today: 0, total: 0, d1Reads: 0, d1Writes: 0 }), 2500))]);
@@ -3690,6 +3692,7 @@ const Router = {
 								if (tgCfg && tgCfg.enabled) {
 									tgProxyOnline = TG_ACTIVE_SESSIONS > 0 || (now - TG_LAST_ACTIVITY_MEM < 45000) || (now - (parseInt(sm.tg_proxy_last_seen) || 0) < 45000);
 								}
+								try { dashboardEvents = ((await env.DB.prepare("SELECT ts, level, event, message FROM xui_sync_log ORDER BY id DESC LIMIT 5").all()).results || []); } catch (_) { dashboardEvents = []; }
 							} catch (e) { }
 						}
 						let onlineTotal = 0;
@@ -3712,6 +3715,7 @@ const Router = {
 								d1Writes: cfReqs.d1Writes,
 								deletedGb: deletedGb,
 								tgProxyOnline: tgProxyOnline === null ? null : (tgProxyOnline ? 1 : 0),
+								dashboard: statsIncluded && aggRow ? { activeUsers: Number(aggRow.activeUsersCount) || 0, expiredUsers: Number(aggRow.expiredUsersCount) || 0, inactiveUsers: Number(aggRow.inactiveUsersCount) || 0, localUsageGb: Number(aggRow.localUsageGb) || 0, xuiUsageGb: Number(aggRow.xuiUsageGb) || 0, linkedLocalUsers: Number(aggRow.linkedLocalUsers) || 0, xuiLinkedClients: Number(aggRow.xuiLinkedClients) || 0, xuiClients: Number(aggRow.xuiClientsCount) || 0, events: dashboardEvents || [] } : null,
 							}),
 							{ headers: { "Content-Type": "application/json", "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0" } },
 						);
@@ -11393,7 +11397,7 @@ const HTML_TEMPLATES = {
 		<div class="flex flex-wrap items-center gap-3 sm:gap-4 justify-center">
 			<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-black dark:hover:text-white group">
 				<svg class="w-5 h-5 group-hover:scale-110 transition" viewBox="0 0 24 24" fill="currentColor">
-					<path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/>
+					<path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.37.01.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/>
 				</svg>
 				گیت‌هاب
 			</a>
@@ -11563,7 +11567,7 @@ const HTML_TEMPLATES = {
 	</div>
 	<div class="flex flex-wrap items-center gap-3 justify-center relative z-10 w-full max-w-md">
 		<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white/80 dark:bg-amoled-card/80 border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-black dark:hover:text-white">
-			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/></svg>
+			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.37.01.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/></svg>
 			گیت‌هاب
 		</a>
 		<span class="flex items-center gap-2 px-4 py-2 bg-white/80 dark:bg-amoled-card/80 border border-gray-200 dark:border-amoled-border rounded-full shadow-sm text-sm font-bold text-gray-700 dark:text-zinc-300" dir="ltr">Blue Worker</span>
@@ -11934,6 +11938,25 @@ const HTML_TEMPLATES = {
 			.bw-new-user{padding:0 .75rem}
 			.bw-new-user .bw-new-user-text{display:none}
 		}
+		.bw-dash-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem;margin-top:.5rem}
+		.bw-dash-card{min-width:0;background:#fff;border:1px solid #e4e4e7;border-radius:16px;padding:.65rem .75rem;box-sizing:border-box;color:#09090b;font-family:inherit;text-align:start}
+		html.dark .bw-dash-card{background:#000;border-color:#27272a;color:#fff}
+		button.bw-dash-card{cursor:pointer}button.bw-dash-card:hover{background:#f4f4f5}html.dark button.bw-dash-card:hover{background:#141414}
+		.bw-dash-label{display:flex;align-items:center;gap:.45rem;font-size:.68rem;font-weight:900;color:#71717a;min-height:24px}
+		.bw-dash-label svg{width:18px;height:18px;flex:0 0 18px}
+		.bw-dash-value{font-size:1.05rem;font-weight:900;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-dash-sub{font-size:.68rem;font-weight:700;color:#a1a1aa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-dash-wide{grid-column:span 2}
+		.bw-dash-events{display:flex;flex-direction:column;gap:.35rem;margin-top:.35rem}
+		.bw-dash-event{display:flex;gap:.5rem;align-items:baseline;font-size:.72rem;font-weight:700;min-width:0}
+		.bw-dash-event time{color:#a1a1aa;white-space:nowrap}.bw-dash-event span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-dash-event.is-error{color:#dc2626}html.dark .bw-dash-event.is-error{color:#f87171}
+		.bw-dash-quick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin-top:.5rem}
+		.bw-dash-warn{display:none;margin-top:.5rem;border:1px solid #fca5a5;background:#fef2f2;color:#991b1b;border-radius:14px;padding:.6rem .8rem;font-size:.75rem;font-weight:900}
+		html.dark .bw-dash-warn{background:rgba(153,27,27,.25);color:#fca5a5;border-color:rgba(248,113,113,.45)}
+		.bw-dash-warn.is-on{display:block}
+		@media (max-width:1024px){.bw-dash-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.bw-dash-quick{grid-template-columns:repeat(2,minmax(0,1fr))}}
+		@media (max-width:640px){.bw-dash-grid{grid-template-columns:minmax(0,1fr)}.bw-dash-wide{grid-column:span 1}.bw-dash-quick{grid-template-columns:minmax(0,1fr)}}
 		@media (prefers-reduced-motion:reduce){.bw-topbar *,.bw-stats-section *{transition:none!important;animation:none!important}}
 
 
@@ -13077,6 +13100,31 @@ const HTML_TEMPLATES = {
 						</div>
 					</div>
 				</div>
+			</div>
+			<div class="bw-dash-grid" aria-label="وضعیت سیستم">
+				<button type="button" class="bw-dash-card" onclick="bwOpenSettingsTab('system')"><span class="bw-dash-label"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/></svg>وضعیت پنل</span><span class="bw-dash-value" dir="ltr">v${BLUE_WORKER_VERSION}</span><span class="bw-dash-sub" id="dash-update-state">بررسی آپدیت دستی است</span></button>
+				<button type="button" class="bw-dash-card" onclick="bwOpenSettingsTab('xui')"><span class="bw-dash-label"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>اتصال ثنایی</span><span class="bw-dash-value" id="dash-xui-status">در حال بررسی</span><span class="bw-dash-sub">تنظیمات ثنایی و همگام‌سازی</span></button>
+				<button type="button" class="bw-dash-card" onclick="openPlacementModal()"><span class="bw-dash-label"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0zM3 12h18"/></svg>ریجن فعلی</span><span class="bw-dash-value" id="dash-region" dir="ltr">—</span><span class="bw-dash-sub">تغییر ریجن پنل</span></button>
+				<button type="button" class="bw-dash-card" onclick="bwOpenSettingsTab('system')"><span class="bw-dash-label"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>توکن کلودفلر</span><span class="bw-dash-value" id="dash-token-status">در حال بررسی</span><span class="bw-dash-sub">تنظیمات سیستم</span></button>
+			</div>
+			<div class="bw-dash-grid" aria-label="آمار اصلی">
+				<button type="button" class="bw-dash-card" onclick="bwDashGo('local','active')"><span class="bw-dash-label">کاربران فعال لوکال</span><span class="bw-dash-value" id="dash-active-users">—</span><span class="bw-dash-sub"><span id="dash-online-users">—</span> اتصال در این لحظه</span></button>
+				<button type="button" class="bw-dash-card" onclick="bwDashGo('local','expired')"><span class="bw-dash-label">منقضی لوکال</span><span class="bw-dash-value" id="dash-expired-users">—</span><span class="bw-dash-sub"><span id="dash-inactive-users">—</span> غیرفعال دستی</span></button>
+				<button type="button" class="bw-dash-card" onclick="bwDashGo('sanaei','all')"><span class="bw-dash-label">کلاینت‌های ثنایی</span><span class="bw-dash-value" id="dash-xui-clients">—</span><span class="bw-dash-sub"><span id="dash-xui-linked">—</span> وصل به لوکال</span></button>
+				<button type="button" class="bw-dash-card" onclick="bwDashGo('local','all')"><span class="bw-dash-label">تفکیک ترافیک</span><span class="bw-dash-value" id="dash-traffic-split" dir="ltr">—</span><span class="bw-dash-sub">لوکال / ثنایی</span></button>
+			</div>
+			<div id="dash-warnings" class="bw-dash-warn" role="alert"></div>
+			<div class="bw-dash-grid" aria-label="همگام‌سازی و رویدادها">
+				<button type="button" class="bw-dash-card bw-dash-wide" onclick="bwShowSection('sync')"><span class="bw-dash-label">وضعیت همگام‌سازی</span><span class="bw-dash-value" id="dash-sync-status">کاری در حال اجرا نیست</span><span class="bw-dash-sub">همگام‌سازی کلی و لینک‌های ساب</span></button>
+				<div class="bw-dash-card bw-dash-wide"><span class="bw-dash-label">آخرین رویدادها</span><div class="bw-dash-events" id="dash-events"><span class="bw-dash-sub">رویدادی ثبت نشده است</span></div></div>
+			</div>
+			<div class="bw-dash-quick" aria-label="دسترسی سریع">
+				<button type="button" class="bw-section-btn" onclick="bwShowSection('create')">ساخت کاربر</button>
+				<button type="button" class="bw-section-btn" onclick="syncXuiLocalNow()">همگام‌سازی کلی</button>
+				<button type="button" class="bw-section-btn" onclick="syncExternalLinksNow()">همگام‌سازی لینک‌های ساب</button>
+				<button type="button" class="bw-section-btn" onclick="openTgProxyModal()">پروکسی تلگرام</button>
+				<button type="button" class="bw-section-btn" onclick="openPlacementModal()">تغییر ریجن</button>
+				<button type="button" class="bw-section-btn" onclick="bwOpenSettingsTab('xui')">تنظیمات ثنایی</button>
 			</div>
 		</div>
 	</section>
@@ -17513,6 +17561,50 @@ async function executeRocketCreate() {
 		// v1.33.0 stats strip: honest last-update/stale label and a
 		// manual refresh through the existing /api/users path only
 		// (forceStats); it never makes a new Sanaei request.
+		function bwDashGo(section, filter) {
+			if (section === 'local') { const el = document.getElementById('filter-status'); if (el) el.value = filter || 'all'; window.usersPage = 1; }
+			if (section === 'sanaei') { const el = document.getElementById('xui-filter-status'); if (el) el.value = filter || 'all'; window.xuiUsersPage = 1; }
+			bwShowSection(section);
+			if (section === 'local' && typeof filterAndRenderUsers === 'function') filterAndRenderUsers();
+			if (section === 'sanaei' && typeof xuiUsersFilterChanged === 'function') xuiUsersFilterChanged();
+		}
+		function bwDashSync() {
+			const set = function(id, v) { const el = document.getElementById(id); if (el && v !== undefined && v !== null && v !== '') el.textContent = v; };
+			set('dash-xui-status', ((document.getElementById('bw-xui-status-text') || {}).textContent || '').replace(/^ثنایی:\s*/, ''));
+			set('dash-region', (document.getElementById('bw-header-region') || {}).textContent);
+			set('dash-token-status', (document.getElementById('settings-token-status') || {}).textContent);
+			const badge = document.getElementById('update-badge');
+			set('dash-update-state', badge && !badge.classList.contains('hidden') ? 'آپدیت جدید موجود است' : 'بررسی آپدیت دستی است');
+			const ind = document.getElementById('bw-sync-indicator');
+			set('dash-sync-status', ind && !ind.classList.contains('hidden') ? ((document.getElementById('bw-sync-indicator-text') || {}).textContent || 'در حال اجرا') : 'کاری در حال اجرا نیست');
+		}
+		function bwDashRender(data, cfRequests, d1Reads, d1Writes) {
+			bwDashSync();
+			const d = data && data.dashboard;
+			if (d) {
+				window.bwDashData = d;
+				const set = function(id, v) { const el = document.getElementById(id); if (el) el.textContent = v; };
+				set('dash-active-users', d.activeUsers); set('dash-expired-users', d.expiredUsers); set('dash-inactive-users', d.inactiveUsers);
+				set('dash-online-users', data.onlineTotal || 0); set('dash-xui-clients', d.xuiClients); set('dash-xui-linked', d.xuiLinkedClients);
+				const fmt = function(gb) { return gb < 1 ? Math.round(gb * 1024) + ' MB' : gb.toFixed(2) + ' GB'; };
+				set('dash-traffic-split', fmt(d.localUsageGb || 0) + ' / ' + fmt(d.xuiUsageGb || 0));
+				const box = document.getElementById('dash-events');
+				if (box) {
+					const esc = function(v) { return String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+					box.innerHTML = (d.events && d.events.length) ? d.events.map(function(ev) { return '<div class="bw-dash-event' + (ev.level === 'error' ? ' is-error' : '') + '"><time>' + esc(ev.ts ? new Date(ev.ts).toLocaleTimeString('fa-IR') : '') + '</time><span>' + esc(ev.message || ev.event || '') + '</span></div>'; }).join('') : '<span class="bw-dash-sub">رویدادی ثبت نشده است</span>';
+				}
+			}
+			const warns = [];
+			if (cfRequests >= 90000) warns.push('درخواست کلودفلر به سقف روزانه نزدیک شده است.');
+			if (d1Writes >= 90000) warns.push('نوشتن D1 به سقف روزانه نزدیک شده است.');
+			if (d1Reads >= 4500000) warns.push('خواندن D1 به سقف روزانه نزدیک شده است.');
+			const xuiText = (document.getElementById('bw-xui-status-text') || {}).textContent || '';
+			if (/داده قدیمی|قطع|تنظیم نشده/.test(xuiText)) warns.push(xuiText);
+			const tokenText = (document.getElementById('settings-token-status') || {}).textContent || '';
+			if (tokenText === 'ثبت نشده') warns.push('توکن کلودفلر ثبت نشده است.');
+			const w = document.getElementById('dash-warnings');
+			if (w) { w.textContent = warns.join(' '); w.classList.toggle('is-on', warns.length > 0); }
+		}
 		function bwStatsMarkUpdated(statsIncluded) {
 			if (statsIncluded !== false) window.bwStatsUpdatedAt = Date.now();
 			const el = document.getElementById('bw-stats-updated');
@@ -17721,6 +17813,7 @@ async function executeRocketCreate() {
 				document.getElementById('stat-cf-total').innerText = cfTotal >= 1000000 ? (cfTotal / 1000000).toFixed(2) + 'M' : (cfTotal >= 1000 ? (cfTotal / 1000).toFixed(1) + 'k' : cfTotal);
 				bwStatBar('stat-cf-progress', 'stat-cf-progress-wrap', 'stat-cf-percent', (cfRequests / 100000) * 100);
 				if (typeof bwStatsMarkUpdated === 'function') bwStatsMarkUpdated(data.statsIncluded);
+				if (typeof bwDashRender === 'function') bwDashRender(data, cfRequests, d1Reads, d1Writes);
 				const ls = document.getElementById('loading-state');
 				if (ls) ls.innerHTML = DEFAULT_USERS_LOADING_HTML;
 				renderFilteredUsers(users, serverTime);
@@ -20451,6 +20544,7 @@ window.fillPatternihaValues = function() {
 				return;
 			}
 			el.className = 'bw-sync-indicator hidden'; if (el.classList) el.classList.add('hidden');
+			if (typeof bwDashSync === 'function') bwDashSync();
 		}
 		function ssMetric(label, value) {
 			return '<div class="bw-ss-metric"><span>' + ssEsc(label) + '</span><strong dir="ltr">' + ssEsc(value) + '</strong></div>';
@@ -22080,8 +22174,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.36.3';
+		const CURRENT_VERSION = '1.37.0';
 		const CHANGELOG = {
+			'1.37.0': 'داشبورد شبیه ثنایی با دیزاین سیاه‌وسفید و آیکون SVG خودمان: وضعیت سیستم و نسخه و ثنایی و ریجن و توکن، سهمیه واقعی درخواست و D1 با نوار پیشرفت، آمار اصلی قابل کلیک با فیلتر آماده، وضعیت همگام‌سازی و آخرین رویدادها و دسترسی سریع و هشدارهای واقعی؛ داده از همان آمار موجود بدون درخواست اضافه به ثنایی یا کلودفلر و بدون عدد ساختگی CPU و RAM؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',
 			'1.36.3': 'فیکس کامل بستن منو: منوی بسته در همه بخش‌ها و همه پلتفرم‌ها کاملاً از صفحه خارج می‌شود و هیچ فضایی از محتوا نمی‌گیرد؛ نوار باریک باقی‌مانده حذف شد، تبلت و گوشی کشوی بسته پیش‌فرض و دسکتاپ بستن کامل با حفظ وضعیت دارند و بازکردن با دکمه منوی هدر است؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',
 			'1.36.2': 'فیکس واکنش‌گرایی تبلت و گوشی: در تبلت افقی محتوا کنار منوی باریک می‌نشیند و بریده نمی‌شود و کارت‌ها تا عرض دسکتاپ حداکثر دو ستونه‌اند، کپسول ثنایی در منوی باریک فقط نقطه وضعیت است، سربرگ کشو هم‌پوشانی ندارد و ایموجی تبلیغات SVG شد؛ گوشی عمودی و افقی کشوی بسته پیش‌فرض با کارت تک‌ستونه یا حداکثر دو ستونه دارد؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',
 			'1.36.1': 'بستن و جمع‌کردن منو و بهینه‌سازی پلتفرم‌ها: دسکتاپ منو به نوار باریک آیکونی جمع و وضعیتش بعد از رفرش حفظ می‌شود، موبایل کشو با دکمه بستن و انتخاب بخش و لمس بیرون و Escape و کشیدن به چپ بسته می‌شود و لایه‌ای روی صفحه نمی‌ماند، تبلت و لپ‌تاپ باریک منوی باریک پیش‌فرض با بازشدن روی محتوا دارند و چرخش و تغییر اندازه پنجره چیدمان را بدون رفرش درست می‌کند و ایموجی‌های رابط پنل تا حد ممکن با آیکون SVG جایگزین شدند و همه آیتم‌های منو آیکون SVG دارند، پرچم کشورها و ریمارک ساب ماندند؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد و قانون فقط‌خواندنی ثنایی بدون تغییر',
@@ -23527,7 +23622,7 @@ async function fetchAndLoadProxy() {
 	<div class="flex flex-wrap items-center gap-3 sm:gap-4 justify-center">
 		<a href="https://github.com/paliparsa/Z-E-U-S" target="_blank" class="flex items-center gap-2 px-4 py-2 bg-white dark:bg-amoled-card border border-gray-200 dark:border-amoled-border rounded-full shadow-sm hover:shadow-md transition text-sm font-bold text-gray-700 dark:text-zinc-300 hover:text-black dark:hover:text-white group">
 			<svg class="w-5 h-5 group-hover:scale-110 transition" viewBox="0 0 24 24" fill="currentColor">
-				<path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/>
+				<path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.37.01.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/>
 			</svg>
 			گیت‌هاب
 		</a>

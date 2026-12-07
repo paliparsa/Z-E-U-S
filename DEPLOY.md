@@ -346,6 +346,16 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.37.0 Sanaei-like dashboard (own monochrome/SVG design).
+System status cards (panel version/update, Sanaei connection,
+region, Cloudflare token), real Cloudflare request and D1 quota
+bars with no fake CPU/RAM, clickable main stats opening filtered
+local/Sanaei sections, sync status, recent sync events, quick
+actions and real warnings only. Data rides the existing stats
+response; no extra Sanaei or Cloudflare request. Responsive
+desktop/tablet/phone with closed menu full width. No
+sync/quota/Sanaei logic change; Sanaei read-only unchanged.
+
 1.36.3 menu fully closed fix.
 Closed menu is fully offscreen (translateX(-105%), visibility
 hidden, no pointer events) and takes no content space in every
