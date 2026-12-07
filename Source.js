@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.41.0";
+const BLUE_WORKER_VERSION = "1.41.1";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -3503,7 +3503,7 @@ const Router = {
 						const effRotateTime = rotate_time !== undefined ? rotate_time : (existingUser ? existingUser.rotate_time : 0);
 						const effUserProxyIp = user_proxy_ip !== undefined ? user_proxy_ip : (existingUser ? existingUser.user_proxy_ip : null);
 						if (effNewUsername && effNewUsername !== username) {
-							if (!/^[a-zA-Z0-9_-]+$/.test(effNewUsername)) {
+							if (!/^[a-zA-Z0-9_@-]+$/.test(effNewUsername)) {
 								return new Response(JSON.stringify({ error: "نام کاربری جدید غیرمجاز است" }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } });
 							}
 							const existing = await env.DB.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").bind(effNewUsername).first();
@@ -3734,8 +3734,8 @@ const Router = {
 					if (username.length > 32) {
 						return new Response(JSON.stringify({ error: "نام کاربری نمی‌تواند بیشتر از ۳۲ کاراکتر باشد" }), { status: 400, headers: { "Content-Type": "application/json" } });
 					}
-					if (!/^[a-zA-Z0-9_-]+$/.test(username)) {
-						return new Response(JSON.stringify({ error: "نام کاربری غیرمجاز است (فقط حروف، اعداد، خط تیره و آندرلاین)" }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } });
+					if (!/^[a-zA-Z0-9_@-]+$/.test(username)) {
+						return new Response(JSON.stringify({ error: "نام کاربری غیرمجاز است (فقط حروف، اعداد، خط تیره، آندرلاین و @)" }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } });
 					}
 					let finalUuid = uuid;
 					if (!finalUuid) finalUuid = crypto.randomUUID(); // v1.20.0: full 122-bit uuid for new users (existing unchanged)
@@ -19255,9 +19255,9 @@ async function executeRocketCreate() {
 				updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false);
 				return;
 			}
-			const usernameRegex = /^[a-zA-Z0-9_-]+$/;
+			const usernameRegex = /^[a-zA-Z0-9_@-]+$/;
 			if (!usernameRegex.test(username)) {
-				bwEditFieldError('tab-user-info', 'input-name', 'bw-err-input-name', 'نام کاربری فقط می‌تواند شامل حروف انگلیسی، اعداد، خط تیره (-) و آندرلاین (_) باشد.');
+				bwEditFieldError('tab-user-info', 'input-name', 'bw-err-input-name', 'نام کاربری فقط می‌تواند شامل حروف انگلیسی، اعداد، خط تیره (-)، آندرلاین (_) و @ باشد.');
 				updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false);
 				return;
 			}
@@ -22533,8 +22533,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.41.0';
+		const CURRENT_VERSION = '1.41.1';
 		const CHANGELOG = {
+			'1.41.1': 'اجازه @ در نام کاربر لوکال در ساخت و ویرایش و تغییر نام؛ لینک ساب و وضعیت و انتشار خارجی نام را کدگذاری‌شده می‌برند تا کاربرهای موجود و جدید هر دو سالم کار کنند و ثنایی فقط‌خواندنی ماند',
 			'1.41.0': 'اسکنر آی‌پی تمیز داخل پنل با تست مستقیم مرورگر و اینترنت خودتان و بدون هیچ درخواست به ورکر هنگام اسکن، با حفظ روش قدیمی؛ پاپ‌آپ ریجن روی ساخت کاربر و اخطار تغییر ریجن کل پنل؛ سوییچ‌های تمیز و کادربندی فرم ساخت',
 			'1.40.0': 'صفحه ساخت کاربر با کارت مستقیم و تک‌مکانه و چندمکانه و دستی؛ هر گزینه پاپ‌آپ پیش‌نمایش زنده و سفارشی‌سازی کامل دارد، کشور و ریجن و اسکن و خطا و نتیجه داخل همان پاپ‌آپ است و پیش‌فرض‌ها حفظ شدند؛ فقط کاربر لوکال ساخته می‌شود و ثنایی دست نمی‌خورد',
 			'1.39.0': 'کلاینت‌های ثنایی خطی و کارتی: نمای خطی کوچک پیش‌فرض و سوییچ ماندگار خطی/کارتی، دسته‌بندی وضعیت گسترده با شمارش هر دسته، و برای کلاینت وصل به لوکال نمایش جدا مصرف ثنایی و لوکال و مجموع و باقی‌مانده بدون دوبارشماری؛ جست‌وجو و مرتب‌سازی و صفحه‌بندی و پاپ‌آپ و همگام‌سازی حفظ شد و ثنایی فقط‌خواندنی ماند',
