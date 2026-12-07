@@ -985,3 +985,10 @@ lightweight CSS animated background (no WebGL), glass card,
 logo/version, password show toggle, loading state, shake +
 Persian error, autofocus, dark/light, prefers-reduced-motion.
 Sanaei read-only rules and externalLinks protections unchanged.
+
+1.38.1 Direct config + counter fix.
+Direct enabled is first in text/YAML with explicit unique
+remark so Sanaei external-sub merge and apps do not drop it as a
+duplicate name; copy-config direct is first and named; config
+counter adds direct separately from proxy_count. Sanaei
+read-only rules unchanged.

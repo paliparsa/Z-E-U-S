@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.38.0";
+const BLUE_WORKER_VERSION = "1.38.1";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -8290,6 +8290,8 @@ const SubscriptionService = {
 			currentDynPath: encodeURIComponent(rawPath + (e.locIdx !== null ? "/loc-" + e.locIdx : "")),
 		}));
 		const connType = String(user.connection_type || "vless").toLowerCase();
+		const remarkCounts = {};
+		const uniqueRemark = (base) => { remarkCounts[base] = (remarkCounts[base] || 0) + 1; return remarkCounts[base] > 1 ? base + " " + remarkCounts[base] : base; };
 		const enableVless = connType.includes("vless") || connType === "vl" + "e" + "ss" || (!connType.includes("trojan") && !connType.includes("shadowsocks"));
 		const enableTrojan = connType.includes("trojan");
 		const enableSS = connType.includes("shadowsocks");
@@ -8325,15 +8327,15 @@ const SubscriptionService = {
 							echSuffix = ` | ECH-${pType}-${protoCounts[pType]}`;
 						}
 						if (enableVless) {
-							const remark = proxy.flagEmoji + " | " + user.username + echSuffix;
+							const remark = uniqueRemark(proxy.flagEmoji + " | " + user.username + echSuffix);
 							links.push("vl" + "e" + "ss://" + user.uuid + "@" + safeIp + ":" + portStr + "?path=" + proxy.currentDynPath + "&security=" + tlsVal + "&encryption=none&host=" + host + "&type=ws" + tlsParams + userFrag + "#" + encodeURIComponent(remark));
 						}
 						if (enableTrojan) {
-							const trojanRemark = proxy.flagEmoji + " | " + user.username + echSuffix;
+							const trojanRemark = uniqueRemark(proxy.flagEmoji + " | " + user.username + echSuffix);
 							links.push("trojan://" + user.uuid + "@" + safeIp + ":" + portStr + "?path=" + proxy.currentDynPath + "&security=" + tlsVal + "&host=" + host + "&type=ws" + tlsParams + userFrag + "#" + encodeURIComponent(trojanRemark));
 						}
 						if (enableSS) {
-							const ssRemark = proxy.flagEmoji + " | " + user.username + echSuffix;
+							const ssRemark = uniqueRemark(proxy.flagEmoji + " | " + user.username + echSuffix);
 							const methodPass = btoa("aes-256-gcm:" + user.uuid);
 							let pluginOpts = "v2ray-plugin;mode=websocket;mux=0;host=" + host + ";path=" + decodeURIComponent(proxy.currentDynPath) + (isTlsPort ? ";tls" : "");
 							let pluginStr = encodeURIComponent(pluginOpts);
@@ -11189,13 +11191,14 @@ links.push('vle' + 'ss://' + (user.uuid || '') + '@0.0.0.0:1?encryption=none&sec
 					proxyEntries = [{ proxyStr: String(user.user_socks5 || user.user_proxy_ip), country: "", locIdx: 0 }];
 				}
 			} catch (e) { proxyEntries = []; }
-			if (user.enable_direct !== 0) {
-				if (!proxyEntries.some(function(e) { return e.locIdx === null; })) proxyEntries.push({ proxyStr: "", country: "", locIdx: null });
+			if (!(user.enable_direct === 0 || user.enable_direct === '0' || user.enable_direct === false)) {
+				proxyEntries = proxyEntries.filter(function(e) { return e.locIdx !== null; });
+				proxyEntries.unshift({ proxyStr: "", country: "", locIdx: null });
 			} else proxyEntries = proxyEntries.filter(function(e) { return e.locIdx !== null; });
 			let proxyFlagCache = {};
 			try { proxyFlagCache = JSON.parse(localStorage.getItem('proxy_flag_cache_v2') || '{}'); } catch(e) {}
 			let resolvedProxies = proxyEntries.map(function(e) {
-				let flagEmoji = "🌐";
+				let flagEmoji = e.locIdx === null ? "🌐 مستقیم" : "🌐";
 				if (e.country && typeof getFlagEmojiText === 'function') flagEmoji = getFlagEmojiText(e.country);
 				return { flagEmoji: flagEmoji, currentDynPath: encodeURIComponent(rawPath + (e.locIdx !== null ? "/loc-" + e.locIdx : "")) };
 			});
@@ -18318,14 +18321,14 @@ async function executeRocketCreate() {
 						proxyListConfig = [user.user_socks5 || user.user_proxy_ip];
 					}
 					if (!Array.isArray(proxyListConfig) || proxyListConfig.length === 0) proxyListConfig = [];
-					const allowDirectConfig = user.enable_direct !== 0;
+					const allowDirectConfig = !(user.enable_direct === 0 || user.enable_direct === '0' || user.enable_direct === false);
 					if (allowDirectConfig) {
 						let hasDir = proxyListConfig.some(function(p) { return p === null || p === ""; });
 						if (!hasDir) proxyListConfig.push(null);
 					} else {
 						proxyListConfig = proxyListConfig.filter(function(p) { return p !== null && p !== ""; });
 					}
-					let numProxies = (user.proxy_count !== undefined && user.proxy_count !== null) ? Math.max(user.proxy_count, allowDirectConfig ? 1 : 0) : proxyListConfig.length;
+					let numProxies = (user.proxy_count !== undefined && user.proxy_count !== null) ? (Number(user.proxy_count) || 0) + (allowDirectConfig ? 1 : 0) : proxyListConfig.length;
 					let numIps = user.ips_count ? user.ips_count : (user.ips ? user.ips.split('\\n').filter(function(ip) { return ip.trim().length > 0; }).length : 1);
 					if (numIps === 0) numIps = 1;
 					let numPorts = String(user.port || '443').split(',').filter(function(p) { return p.trim().length > 0; }).length;
@@ -22259,8 +22262,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.38.0';
+		const CURRENT_VERSION = '1.38.1';
 		const CHANGELOG = {
+			'1.38.1': 'رفع کانفیگ مستقیم و شمارنده آن: مستقیم روشن در ساب متنی و YAML اول و با ریمارک صریح و یکتا می‌آید تا ادغام ساب ثنایی و برنامه‌ها آن را به‌خاطر نام تکراری حذف نکنند، کپی کانفیگ هم مستقیم را اول و نام‌دار می‌دهد و شمارنده تعداد کانفیگ‌ها مستقیم را جدا از پروکسی‌ها می‌شمارد؛ قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.38.0': 'کاربران لوکال خطی و کارتی: نمای خطی کوچک شبیه ثنایی پیش‌فرض در دسکتاپ و تبلت و گوشی، سوییچ ماندگار خطی/کارتی و کارت بزرگ اصلاح‌شده، حفظ همه عملیات و انتخاب گروهی و درگ و فیلتر و صفحه‌بندی، سربرگ جمع‌وجور و انیمیشن سبک با احترام به کاهش حرکت؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',
 			'1.37.1': 'اصلاح و انیمیشن داشبورد: کارت‌های سه‌ردیفه بدون هم‌پوشانی متن و عدد، تبلت دو ستونه، رویدادهای خوانا و قابل بازشدن، کارت همگام‌سازی هم‌قد، دسترسی سریع با آیکون و توضیح و انیمیشن سبک ورود و شمارش و نوار سهمیه با احترام به کاهش حرکت؛ هیچ منطق یا درخواست اضافه‌ای ساخته نشد',
 			'1.37.0': 'داشبورد شبیه ثنایی با دیزاین سیاه‌وسفید و آیکون SVG خودمان: وضعیت سیستم و نسخه و ثنایی و ریجن و توکن، سهمیه واقعی درخواست و D1 با نوار پیشرفت، آمار اصلی قابل کلیک با فیلتر آماده، وضعیت همگام‌سازی و آخرین رویدادها و دسترسی سریع و هشدارهای واقعی؛ داده از همان آمار موجود بدون درخواست اضافه به ثنایی یا کلودفلر و بدون عدد ساختگی CPU و RAM؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',
