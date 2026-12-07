@@ -346,6 +346,15 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.35.1 uuid NOCASE index (D1 read fix).
+Relay user lookup uses uuid = ? COLLATE NOCASE, which the binary
+unique uuid index cannot serve, so every connection full-scanned
+users (live D1 Insights: 507k of 577k reads, 88%). Schema v11 adds
+idx_users_uuid_nocase ON users(uuid COLLATE NOCASE) in the same DDL
+list that runs on upgrade (schema gate) and fresh installs; each
+connection now reads one row. Username NOCASE lookups already had a
+matching index. Sanaei read-only rules unchanged.
+
 1.35.0 internal usage endpoint for the shop.
 POST /api/internal/usage (server-to-server) requires the shared secret
 in the X-Internal-Secret header (constant-time compare, rate limited).
