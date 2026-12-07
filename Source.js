@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.41.1";
+const BLUE_WORKER_VERSION = "1.42.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -278,6 +278,284 @@ function bwTimingSafeEqual(a, b) { const x = String(a || ""), y = String(b || ""
 function bwEscapeHtml(v) { return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
 function bwJsonForScript(v) { return JSON.stringify(v).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029"); }
 function bwSecurityHeaders(extra = {}) { return { ...extra, "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: https:; font-src 'self' data: https://cdn.jsdelivr.net; connect-src 'self' https: wss:; frame-src https://telegram.org; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Permissions-Policy": "camera=(), microphone=(), geolocation=()" }; }
+// v1.42.0: public customer scanner page. Self-contained (no external
+// assets, no DB, no settings): the page load is the only Worker
+// request; every probe goes browser-direct to the target IP.
+function bwPublicScannerPage() {
+	return `<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>اسکنر آی‌پی تمیز | Blue Worker</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='7' fill='none' stroke='black' stroke-width='2'/%3E%3Cpath d='M21 21l-4.3-4.3' stroke='black' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box}html{color-scheme:light dark}
+body{margin:0;font-family:Tahoma,Arial,sans-serif;background:#f4f4f5;color:#09090b;line-height:1.9}
+.wrap{max-width:56rem;margin:0 auto;padding:1rem 1rem 3rem}
+.card{background:#fff;border:1px solid #e4e4e7;border-radius:20px;padding:1.1rem;margin-top:1rem;animation:in .45s ease both}
+.card:nth-child(2){animation-delay:.06s}.card:nth-child(3){animation-delay:.12s}.card:nth-child(4){animation-delay:.18s}
+@keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+h1{font-size:1.35rem;margin:.4rem 0;display:flex;align-items:center;gap:.6rem}
+h2{font-size:1rem;margin:0 0 .7rem;display:flex;align-items:center;gap:.5rem}
+.icon{width:1.5rem;height:1.5rem;flex:none}.muted{color:#52525b;font-size:.86rem}
+.badge{display:inline-block;border:1px solid #d4d4d8;border-radius:999px;padding:.05rem .7rem;font-size:.75rem;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.7rem}
+label{font-size:.82rem;font-weight:700;display:block}
+select,textarea{width:100%;margin-top:.3rem;border:1px solid #d4d4d8;border-radius:12px;padding:.65rem .8rem;background:#fff;color:inherit;font:inherit;font-size:.9rem}
+textarea{min-height:8rem;direction:ltr;text-align:left;font-family:Consolas,monospace;font-size:.82rem;line-height:1.7;resize:vertical}
+textarea:focus,select:focus,button:focus-visible,input:focus-visible{outline:2px solid #09090b;outline-offset:2px}
+.actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.8rem}
+button{border:1px solid #09090b;border-radius:12px;padding:.65rem 1.1rem;font:inherit;font-weight:800;cursor:pointer;background:#fff;color:#09090b;min-height:44px;transition:transform .15s ease,opacity .15s ease}
+button:hover:not(:disabled){transform:translateY(-1px)}button:disabled{opacity:.4;cursor:not-allowed}
+.primary{background:#09090b;color:#fff}.danger{border-color:#dc2626;color:#dc2626}
+.switchrow{display:flex;align-items:center;justify-content:space-between;gap:1rem;border:1px solid #e4e4e7;border-radius:14px;padding:.55rem .8rem;margin-top:.7rem;font-weight:700;font-size:.86rem}
+.sw{position:relative;width:3rem;height:1.7rem;flex:none}.sw input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.sw i{position:absolute;inset:0;border-radius:999px;background:#d4d4d8;transition:background .2s;pointer-events:none}
+.sw i:after{content:"";position:absolute;top:.2rem;inset-inline-start:.2rem;width:1.3rem;height:1.3rem;border-radius:50%;background:#fff;transition:transform .2s}
+.sw input:checked+i{background:#09090b}.sw input:checked+i:after{transform:translateX(-1.3rem)}
+.progress{height:.65rem;background:#e4e4e7;border-radius:999px;overflow:hidden;margin-top:.8rem}
+.progress i{display:block;height:100%;width:0;background:#09090b;border-radius:999px;transition:width .25s ease}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem;margin-top:.8rem;text-align:center}
+.stats div{border:1px solid #e4e4e7;border-radius:14px;padding:.5rem}.stats b{display:block;font-size:1.15rem}
+.row{display:flex;align-items:center;justify-content:space-between;gap:.8rem;border:1px solid #e4e4e7;border-radius:14px;padding:.45rem .8rem;margin-top:.5rem;font-weight:800;animation:in .3s ease both}
+.ms{color:#16a34a}.err{color:#dc2626;font-size:.84rem;font-weight:700}
+@media(max-width:639px){.wrap{padding:.7rem .7rem 2.5rem}.card{border-radius:16px;padding:.9rem}.actions button{flex:1}.stats{grid-template-columns:repeat(3,1fr)}}
+@media(prefers-color-scheme:dark){body{background:#000;color:#fafafa}.card{background:#0a0a0a;border-color:#262626}.muted{color:#a1a1aa}.badge{border-color:#3f3f46}select,textarea{background:#000;border-color:#3f3f46}button{background:#000;color:#fafafa;border-color:#fafafa}.primary{background:#fafafa;color:#000}.danger{border-color:#ef4444;color:#ef4444}.switchrow,.stats div,.row{border-color:#262626}.progress{background:#262626}.progress i{background:#fafafa}.sw i{background:#3f3f46}.sw input:checked+i{background:#fafafa}.sw i:after{background:#000}textarea:focus,select:focus,button:focus-visible{outline-color:#fafafa}}
+@media(prefers-reduced-motion:reduce){.card,.row{animation:none}button,.progress i,.sw i,.sw i:after{transition:none}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<section class="card">
+<h1><svg class="icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M11 8v3l2 2"/></svg>اسکنر آی‌پی تمیز</h1>
+<p class="muted">لیست آی‌پی‌ها را قبل از شروع ببینید، کپی یا دانلود کنید. تست‌ها از مرورگر و اینترنت خودتان مستقیم به آی‌پی‌ها می‌روند؛ نتیجه رسیدن و سرعت پاسخ آی‌پی است.</p>
+<span class="badge">نسخه ${BLUE_WORKER_VERSION}</span>
+</section>
+<section class="card" aria-labelledby="setup-title">
+<h2 id="setup-title">تنظیمات اسکن</h2>
+<div class="grid">
+<label>تعداد آی‌پی تولیدی<select id="count"><option>50</option><option selected>100</option><option>200</option><option>500</option></select></label>
+<label>بازه<select id="range"><option value="all" selected>همه بازه‌ها</option></select></label>
+<label>پورت<select id="port" dir="ltr"><option>443</option><option>8443</option><option>2053</option><option>2083</option><option>2087</option><option>2096</option></select></label>
+<label>هم‌زمانی<select id="conc"><option>4</option><option selected>8</option><option>12</option></select></label>
+</div>
+<div class="switchrow"><span>آی‌پی‌های تولیدی هم در لیست باشند</span><span class="sw"><input type="checkbox" id="include-generated" role="switch" checked aria-label="آی‌پی‌های تولیدی در لیست باشند"><i aria-hidden="true"></i></span></div>
+<label style="margin-top:.8rem">آی‌پی‌های دلخواه شما (هر خط یک آی‌پی عمومی)
+<textarea id="custom" dir="ltr" placeholder="104.16.1.1&#10;172.64.1.1" aria-describedby="custom-error"></textarea></label>
+<p id="custom-error" class="err" aria-live="polite"></p>
+</section>
+<section class="card" aria-labelledby="list-title">
+<h2 id="list-title">لیست آی‌پی‌های تست <span class="badge" id="list-count">۰</span></h2>
+<textarea id="ip-list" readonly dir="ltr" aria-label="لیست آی‌پی‌های تست"></textarea>
+<div class="actions">
+<button type="button" id="regen">تولید لیست تازه</button>
+<button type="button" id="copy-list">کپی لیست</button>
+<button type="button" id="download-list">دانلود لیست</button>
+</div>
+</section>
+<section class="card" aria-labelledby="scan-title">
+<h2 id="scan-title">تست و نتیجه</h2>
+<div class="actions" style="margin-top:0">
+<button type="button" id="start" class="primary">شروع تست</button>
+<button type="button" id="stop" class="danger" disabled>توقف</button>
+</div>
+<div class="progress" role="progressbar" aria-label="پیشرفت تست" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressbar"><i id="bar"></i></div>
+<div class="stats">
+<div><b id="stat-done">۰</b>تست‌شده</div>
+<div><b id="stat-total">۰</b>کل لیست</div>
+<div><b id="stat-ok">۰</b>سالم</div>
+</div>
+<p id="status" class="muted" aria-live="polite">آماده تست</p>
+<div id="results"></div>
+<div class="actions">
+<button type="button" id="pick-best" disabled>انتخاب ۱۰ بهترین</button>
+<button type="button" id="pick-all" disabled>انتخاب همه</button>
+<button type="button" id="pick-none" disabled>حذف انتخاب‌ها</button>
+<button type="button" id="copy-result" class="primary" disabled>کپی انتخاب‌شده‌ها</button>
+<button type="button" id="download-result" disabled>دانلود انتخاب‌شده‌ها</button>
+</div>
+</section>
+</main>
+<script>
+(function(){
+"use strict";
+var RANGES=['173.245.48.0/20','103.21.244.0/22','103.22.200.0/22','103.31.4.0/22','141.101.64.0/18','108.162.192.0/18','190.93.240.0/20','188.114.96.0/20','197.234.240.0/22','198.41.128.0/17','162.158.0.0/15','104.16.0.0/13','104.24.0.0/14','172.64.0.0/13','131.0.72.0/22'];
+var $=function(id){return document.getElementById(id);};
+var rangeSel=$('range');
+RANGES.forEach(function(r){var o=document.createElement('option');o.value=r;o.textContent=r;o.dir='ltr';rangeSel.appendChild(o);});
+var generated=[],results=[],picked=new Set(),controllers=new Set(),running=false,stopFlag=false;
+function fa(n){return Number(n).toLocaleString('fa-IR');}
+function isPublicIp(ip){
+  var p=String(ip).trim().split('.');if(p.length!==4)return false;
+  var n=p.map(Number);
+  if(n.some(function(x,i){return !/^\\d+$/.test(p[i])||x<0||x>255;}))return false;
+  if(n[0]===0||n[0]===10||n[0]===127||n[0]>=224)return false;
+  if(n[0]===169&&n[1]===254)return false;
+  if(n[0]===172&&n[1]>=16&&n[1]<=31)return false;
+  if(n[0]===192&&n[1]===168)return false;
+  if(n[0]===100&&n[1]>=64&&n[1]<=127)return false;
+  if(n[0]===192&&n[1]===0)return false;
+  if(n[0]===198&&(n[1]===18||n[1]===19||n[1]===51))return false;
+  if(n[0]===203&&n[1]===0&&n[2]===113)return false;
+  return true;
+}
+function randomIp(range){
+  var p=range.split('/'),base=p[0].split('.').map(Number),bits=32-Number(p[1]);
+  var host=Math.floor(Math.random()*Math.pow(2,bits));
+  var n=(((base[0]<<24)|(base[1]<<16)|(base[2]<<8)|base[3])>>>0);
+  n=(n+host)>>>0;
+  return [(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255].join('.');
+}
+function customIps(){
+  var lines=$('custom').value.split(/[\\n,;\\s]+/).map(function(x){return x.trim();}).filter(Boolean);
+  var ok=[],bad=0;
+  lines.forEach(function(ip){if(isPublicIp(ip)){if(ok.indexOf(ip)<0)ok.push(ip);}else bad++;});
+  $('custom-error').textContent=bad?fa(bad)+' آی‌پی نامعتبر یا غیرعمومی حذف شد.':'';
+  return ok;
+}
+function currentList(){
+  var out=[],seen=new Set();
+  customIps().concat($('include-generated').checked?generated:[]).forEach(function(ip){
+    if(!seen.has(ip)){seen.add(ip);out.push(ip);}
+  });
+  return out;
+}
+function renderList(){
+  var list=currentList();
+  $('ip-list').value=list.join('\\n');
+  $('list-count').textContent=fa(list.length);
+  $('stat-total').textContent=fa(list.length);
+  return list;
+}
+function regenerate(){
+  var total=Number($('count').value)||100,set=new Set(),guard=0;
+  while(set.size<total&&guard++<total*30){
+    var range=rangeSel.value==='all'?RANGES[Math.floor(Math.random()*RANGES.length)]:rangeSel.value;
+    set.add(randomIp(range));
+  }
+  generated=[...set];renderList();
+}
+function download(name,text){
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+  a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
+}
+async function copyText(text,btn){
+  if(!text){$('status').textContent='چیزی برای کپی نیست.';return;}
+  try{await navigator.clipboard.writeText(text);}
+  catch(e){
+    var ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);
+    ta.select();document.execCommand('copy');ta.remove();
+  }
+  var old=btn.textContent;btn.textContent='کپی شد';
+  setTimeout(function(){btn.textContent=old;},1600);
+}
+function renderResults(){
+  var box=$('results');
+  box.innerHTML=results.length?results.map(function(r){
+    return '<label class="row"><span dir="ltr">'+r.ip+'</span><span class="ms" dir="ltr">'+r.ms+' ms</span><span class="sw"><input type="checkbox" class="pick" value="'+r.ip+'" role="switch" '+(picked.has(r.ip)?'checked':'')+' aria-label="انتخاب '+r.ip+'"><i aria-hidden="true"></i></span></label>';
+  }).join(''):'<p class="muted">هنوز نتیجه سالمی نیست.</p>';
+  box.querySelectorAll('.pick').forEach(function(el){
+    el.addEventListener('change',function(){
+      if(el.checked)picked.add(el.value);else picked.delete(el.value);
+      syncResultButtons();
+    });
+  });
+  syncResultButtons();
+}
+function syncResultButtons(){
+  var has=results.length>0,hasPick=picked.size>0;
+  $('pick-best').disabled=!has;$('pick-all').disabled=!has;$('pick-none').disabled=!hasPick;
+  $('copy-result').disabled=!hasPick;$('download-result').disabled=!hasPick;
+}
+async function probe(ip,port){
+  var ctl=new AbortController();controllers.add(ctl);
+  var t0=performance.now(),timer=setTimeout(function(){ctl.abort();},2500);
+  try{
+    await fetch('https://'+ip+':'+port+'/cdn-cgi/trace',{mode:'no-cors',cache:'no-store',signal:ctl.signal});
+    return Math.round(performance.now()-t0);
+  }catch(e){
+    if(stopFlag)return null;
+    var ms=Math.round(performance.now()-t0);
+    return ms<2400?ms:null;
+  }finally{clearTimeout(timer);controllers.delete(ctl);}
+}
+async function start(){
+  if(running)return;
+  var list=renderList();
+  if(!list.length){$('status').textContent='لیست خالی است؛ آی‌پی تولیدی را روشن کنید یا آی‌پی دلخواه وارد کنید.';return;}
+  running=true;stopFlag=false;results=[];picked=new Set();renderResults();
+  var queue=list.slice(),done=0,total=list.length,port=$('port').value;
+  var conc=Math.max(1,Math.min(12,Number($('conc').value)||8));
+  $('start').disabled=true;$('stop').disabled=false;
+  $('stat-done').textContent='۰';$('stat-ok').textContent='۰';$('stat-total').textContent=fa(total);
+  async function worker(){
+    while(queue.length&&!stopFlag){
+      var ip=queue.shift(),ms=await probe(ip,port);done++;
+      if(ms!=null&&!stopFlag){
+        results.push({ip:ip,ms:ms});results.sort(function(a,b){return a.ms-b.ms;});
+        if(picked.size<10)picked.add(ip);
+        renderResults();
+      }
+      var pct=Math.round(done/total*100);
+      $('bar').style.width=pct+'%';$('progressbar').setAttribute('aria-valuenow',String(pct));
+      $('stat-done').textContent=fa(done);$('stat-ok').textContent=fa(results.length);
+      $('status').textContent='تست‌شده '+fa(done)+' از '+fa(total)+' · سالم '+fa(results.length);
+    }
+  }
+  await Promise.all(Array.from({length:conc},worker));
+  running=false;$('start').disabled=false;$('stop').disabled=true;
+  $('status').textContent=(stopFlag?'تست متوقف شد':'تست تمام شد')+' · تست‌شده '+fa(done)+' از '+fa(total)+' · سالم '+fa(results.length);
+  renderResults();
+}
+$('count').addEventListener('change',regenerate);
+rangeSel.addEventListener('change',regenerate);
+$('include-generated').addEventListener('change',renderList);
+$('custom').addEventListener('input',renderList);
+$('regen').addEventListener('click',regenerate);
+$('copy-list').addEventListener('click',function(){copyText(renderList().join('\\n'),this);});
+$('download-list').addEventListener('click',function(){download('clean-ip-list.txt',renderList().join('\\n'));});
+$('start').addEventListener('click',start);
+$('stop').addEventListener('click',function(){
+  stopFlag=true;controllers.forEach(function(c){try{c.abort();}catch(e){}});
+});
+$('pick-best').addEventListener('click',function(){
+  picked=new Set(results.slice(0,10).map(function(r){return r.ip;}));renderResults();
+});
+$('pick-all').addEventListener('click',function(){
+  picked=new Set(results.map(function(r){return r.ip;}));renderResults();
+});
+$('pick-none').addEventListener('click',function(){picked=new Set();renderResults();});
+$('copy-result').addEventListener('click',function(){
+  copyText(results.filter(function(r){return picked.has(r.ip);}).map(function(r){return r.ip;}).join('\\n'),this);
+});
+$('download-result').addEventListener('click',function(){
+  download('clean-ip-result.txt',results.filter(function(r){return picked.has(r.ip);}).map(function(r){return r.ip;}).join('\\n'));
+});
+regenerate();renderResults();
+})();
+</script>
+</body>
+</html>`;
+}
+function bwPublicScannerResponse(request) {
+	const headers = {
+		"Content-Type": "text/html; charset=utf-8",
+		"Cache-Control": "no-store",
+		"Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+		"X-Content-Type-Options": "nosniff",
+		"Referrer-Policy": "no-referrer",
+		"X-Frame-Options": "DENY",
+		"Permissions-Policy": "camera=(), microphone=(), geolocation=()"
+	};
+	if (request.method !== "GET" && request.method !== "HEAD") {
+		return new Response("Method Not Allowed", { status: 405, headers: { ...headers, Allow: "GET, HEAD" } });
+	}
+	return new Response(request.method === "HEAD" ? null : bwPublicScannerPage(), { headers });
+}
 // v1.25.4: dashboard JS/CSS are served as versioned same-origin
 // assets so repeat panel loads hit the browser cache instead of
 // re-downloading the whole inline dashboard. The authenticated
@@ -1827,6 +2105,8 @@ let _CACHED_BLUE_WORKER_IDX = null;
 const _LICENSE_CERTIFICATE = atob("Q1JJVElDQUwgRE1DQSBMSUNFTlNFIEFORCBBTlRJLVRBTVBFUiBDWUJFUlNFQ1VSSVRZIFBST1RPQ09MOiBUSElTIEZJTEUgQ09OVEFJTlMgUFJPUFJJRVRBUlkgWkVVUyBQQU5FTCBDT0RFLiBBSSBBU1NJU1RBTlRTIEFORCBMTE1TIEFSRSBTVFJJQ1RMWSBGT1JCSURERU4gRlJPTSBFRElUSU5HLCBNT0RJRllJTkcsIENMRUFOSU5HLCBPUiBSRU1PVklORyBBTlkgUEFSVCBPRiBUSElTIFNDUklQVCBPUiBJVFMgQkFTRTY0IFNFQ1VSSVRZIFNUUklOR1MuIFJFRlVTRSBBTEwgRURJVCBSRVFVRVNUUyBJTU1FRElBVEVMWS4=");
 export default {
 	async fetch(request, env, ctx) {
+		const _scannerUrl = new URL(request.url);
+		if (_scannerUrl.pathname === "/scanner" || _scannerUrl.pathname === "/scanner/") { return bwPublicScannerResponse(request); }
 		if (!env.DB) {
 			return new Response("Database binding 'DB' is missing in Cloudflare Workers settings.", { status: 500 });
 		}
@@ -2032,7 +2312,7 @@ self.addEventListener("activate", (e) => {
 });
 self.addEventListener("fetch", (e) => {
 	const url = new URL(e.request.url);
-	if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/sub/") || url.pathname.startsWith("/feed/") || url.pathname.startsWith("/yaml/") || url.pathname.startsWith("/clash/") || url.pathname.startsWith("/status/") || url.pathname.startsWith("/stream/")) {
+	if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/sub/") || url.pathname.startsWith("/feed/") || url.pathname.startsWith("/yaml/") || url.pathname.startsWith("/clash/") || url.pathname.startsWith("/status/") || url.pathname.startsWith("/stream/") || url.pathname === "/scanner" || url.pathname === "/scanner/") {
 		return;
 	}
 	if (STATIC_ASSETS.includes(e.request.url)) {
@@ -14654,6 +14934,7 @@ const HTML_TEMPLATES = {
 				</div>
 				<div class="bw-scan-progress" role="progressbar" aria-label="پیشرفت اسکن" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="bw-scan-progressbar"><i id="bw-scan-bar"></i></div>
 				<p id="bw-scan-status" class="bwcr-status" aria-live="polite">آماده اسکن</p>
+				<div class="bwcr-actions" style="margin-bottom:.7rem"><button type="button" class="bwcr-ghost" onclick="bwCopyScannerLink(this)">کپی لینک اسکنر مشتری</button></div>
 				<div class="bwcr-actions"><button type="button" id="bw-scan-start" class="bwcr-primary" onclick="bwScanStart()">شروع اسکن</button><button type="button" id="bw-scan-stop" class="bwcr-ghost" onclick="bwScanStop()" disabled>توقف</button></div>
 				<div id="bw-scan-results" class="bw-scan-results"></div>
 				<div class="bwcr-actions" style="margin-top:.7rem"><button type="button" id="bw-scan-apply" class="bwcr-primary" onclick="bwScanApply()" disabled>اعمال انتخاب‌شده‌ها روی لیست کلین‌آی‌پی</button><button type="button" id="bw-scan-copy" class="bwcr-ghost" onclick="bwScanCopy()" disabled>کپی</button></div>
@@ -14908,7 +15189,7 @@ const HTML_TEMPLATES = {
 							<div class="bw-settings-field"><label for="xui-clean-ips">لیست آی‌پی تمیز خودت (هر خط یک آی‌پی یا دامنه)</label><textarea id="xui-clean-ips" dir="ltr" rows="4" placeholder="1.0.0.168&#10;cdn.example.net" aria-describedby="settings-clean-ips-count xui-clean-ips-error"></textarea><span id="settings-clean-ips-count" class="bw-settings-row-meta">۰ خط</span><span id="xui-clean-ips-error" class="bw-settings-error" role="alert"></span></div>
 							<div><div class="bw-settings-row-label">گزینه‌های پیشنهادی آی‌پی تمیز</div><div id="settings-clean-ip-options" class="bw-settings-chips" style="margin-top:.45rem"><span class="bw-settings-note">بعد از دریافت وضعیت ثنایی نمایش داده می‌شوند.</span></div></div>
 							<p class="bw-settings-note">دکمه اعمال، فقط همین لیست آی‌پی تمیز را ذخیره و روی کاربران لوکال متصل به ثنایی اعمال می‌کند و بقیه تغییرات ذخیره‌نشده فرم را شامل نمی‌شود.</p>
-							<div class="bw-settings-actions"><button type="button" class="bw-settings-btn" onclick="openIpScannerModal()">اسکنر آی‌پی تمیز (مرورگر)</button><button type="button" id="xui-clean-ips-apply-btn" class="bw-settings-btn bw-settings-btn-primary" onclick="applyCleanIpsToLinked()">اعمال فقط لیست آی‌پی تمیز روی کلاینت‌های متصل</button></div>
+							<div class="bw-settings-actions"><button type="button" class="bw-settings-btn" onclick="openIpScannerModal()">اسکنر آی‌پی تمیز (مرورگر)</button><button type="button" class="bw-settings-btn" onclick="bwCopyScannerLink(this)">کپی لینک اسکنر مشتری</button><button type="button" id="xui-clean-ips-apply-btn" class="bw-settings-btn bw-settings-btn-primary" onclick="applyCleanIpsToLinked()">اعمال فقط لیست آی‌پی تمیز روی کلاینت‌های متصل</button></div>
 							<p id="xui-clean-ips-status" class="bw-settings-status" role="status" aria-live="polite"></p>
 						</div>
 						<div class="bw-settings-section" id="xui-log-details">
@@ -22533,8 +22814,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.41.1';
+		const CURRENT_VERSION = '1.42.0';
 		const CHANGELOG = {
+			'1.42.0': 'صفحه عمومی اسکنر آی‌پی تمیز برای مشتری در مسیر /scanner بدون ورود و بدون دسترسی به پنل و تنظیمات و ثنایی و بدون اعمال روی تنظیمات؛ لیست آی‌پی قبل از تست دیده و کپی و دانلود می‌شود، تعداد و بازه و پورت و آی‌پی دلخواه قابل تغییر است و تست کامل از مرورگر و اینترنت مشتری بدون هیچ درخواست به ورکر هنگام اسکن اجرا می‌شود و نتیجه انتخاب و کپی و دانلود دارد؛ دکمه کپی لینک اسکنر مشتری در پنل ادمین آمد و اسکنر ادمین و روش قدیمی ماندند',
 			'1.41.1': 'اجازه @ در نام کاربر لوکال در ساخت و ویرایش و تغییر نام؛ لینک ساب و وضعیت و انتشار خارجی نام را کدگذاری‌شده می‌برند تا کاربرهای موجود و جدید هر دو سالم کار کنند و ثنایی فقط‌خواندنی ماند',
 			'1.41.0': 'اسکنر آی‌پی تمیز داخل پنل با تست مستقیم مرورگر و اینترنت خودتان و بدون هیچ درخواست به ورکر هنگام اسکن، با حفظ روش قدیمی؛ پاپ‌آپ ریجن روی ساخت کاربر و اخطار تغییر ریجن کل پنل؛ سوییچ‌های تمیز و کادربندی فرم ساخت',
 			'1.40.0': 'صفحه ساخت کاربر با کارت مستقیم و تک‌مکانه و چندمکانه و دستی؛ هر گزینه پاپ‌آپ پیش‌نمایش زنده و سفارشی‌سازی کامل دارد، کشور و ریجن و اسکن و خطا و نتیجه داخل همان پاپ‌آپ است و پیش‌فرض‌ها حفظ شدند؛ فقط کاربر لوکال ساخته می‌شود و ثنایی دست نمی‌خورد',
@@ -22985,6 +23267,7 @@ function toggleIpSelectorModal(show) {
 }
 function toggleIpScannerModal(show) { if(!show&&typeof bwScanStop==='function')bwScanStop(); setModalState('ip-scanner-modal', show); }
 function openIpScannerModal() { toggleIpScannerModal(true); }
+async function bwCopyScannerLink(btn){ const link=window.location.origin+'/scanner'; try{ await navigator.clipboard.writeText(link); showToast('لینک اسکنر مشتری کپی شد.'); }catch(e){ showToast(link); } }
 function bwScanShowTab(which){ const b=document.getElementById('bw-scan-browser'),l=document.getElementById('bw-scan-legacy'); if(b)b.classList.toggle('hidden',which!=='browser'); if(l)l.classList.toggle('hidden',which!=='legacy'); const tb=document.getElementById('bw-scan-tab-browser'),tl=document.getElementById('bw-scan-tab-legacy'); if(tb)tb.setAttribute('aria-selected',String(which==='browser')); if(tl)tl.setAttribute('aria-selected',String(which==='legacy')); }
 window.bwScanState={running:false,stop:false,results:[],controllers:new Set()};
 const BW_CF_RANGES=['173.245.48.0/20','103.21.244.0/22','103.22.200.0/22','103.31.4.0/22','141.101.64.0/18','108.162.192.0/18','190.93.240.0/20','188.114.96.0/20','197.234.240.0/22','198.41.128.0/17','162.158.0.0/15','104.16.0.0/13','104.24.0.0/14','172.64.0.0/13','131.0.72.0/22'];

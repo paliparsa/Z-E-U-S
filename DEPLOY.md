@@ -1003,3 +1003,4 @@ rules unchanged.
 - v1.40.0: create-user preview/customize popup.
 - v1.41.1: allow @ in local usernames (create/edit/rename), URL-encoded in sub/status/external links.
 - v1.41.0: browser clean-IP scanner (zero Worker requests during scan, legacy method kept), region popup above create with global warning/confirm, create switches framed.
+- v1.42.0: public /scanner customer clean-IP page (no auth/admin/settings/Sanaei access or apply; IP list visible/copy/download before local browser scan; zero Worker requests during scan); admin copy-link button.
