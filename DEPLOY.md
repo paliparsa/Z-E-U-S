@@ -346,6 +346,21 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.35.0 internal usage endpoint for the shop.
+POST /api/internal/usage (server-to-server) requires the shared secret
+in the X-Internal-Secret header (constant-time compare, rate limited).
+Generate/rotate it in panel settings > Sanaei tab > internal usage
+report; the full value shows once for copying into the shop, settings
+afterwards only show it masked. Body {email} or {subId}; response is
+only {success, workerUsedBytes, sanaeiCountedBytes, totalUsedBytes}
+where workerUsedBytes is this link's local delta since attach/reset
+baseline including unflushed live traffic, so shop total = Sanaei
+usage + workerUsedBytes without double counting. Unknown client and
+missing identifier return the same 404; missing/wrong/unconfigured
+secret the same 401. No Sanaei call, no config/sub token in response,
+Cache-Control no-store, two D1 reads and zero writes per request.
+Sanaei read-only rules unchanged.
+
 1.34.2 direct-config fix for multi-location users.
 Multi-location creation now stores enable_direct:true (single-location
 and Sanaei mirrors unchanged). The direct config carries the explicit

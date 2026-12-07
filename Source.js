@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.34.2";
+const BLUE_WORKER_VERSION = "1.35.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -271,6 +271,8 @@ const USER_REQ_CACHE = new Map();
 const LOGIN_ATTEMPTS = new Map();
 const RECOVER_ATTEMPTS = new Map();
 const TEST_PROXY_ATTEMPTS = new Map();
+const INTERNAL_USAGE_FAIL_ATTEMPTS = new Map();
+const INTERNAL_USAGE_OK_ATTEMPTS = new Map();
 function bwRandomToken(bytes = 32) { const a = new Uint8Array(bytes); crypto.getRandomValues(a); return Array.from(a).map((b) => b.toString(16).padStart(2, "0")).join(""); }
 function bwTimingSafeEqual(a, b) { const x = String(a || ""), y = String(b || ""); let d = x.length ^ y.length; const n = Math.max(x.length, y.length); for (let i = 0; i < n; i++) d |= (x.charCodeAt(i % Math.max(1, x.length)) || 0) ^ (y.charCodeAt(i % Math.max(1, y.length)) || 0); return d === 0 && x.length === y.length; }
 function bwEscapeHtml(v) { return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
@@ -313,6 +315,38 @@ function bwIsPrivateHost(hostname) {
   return false;
 }
 function bwRateLimited(map, key, limit, windowMs) { const now=Date.now(); if (map.size>512) { for (const [k,v] of map) if (now-v.lastAttempt>windowMs) map.delete(k); } const rec=map.get(key)||{count:0,lastAttempt:0}; if (rec.count>=limit && now-rec.lastAttempt<windowMs) return true; rec.count = now-rec.lastAttempt>windowMs ? 1 : rec.count+1; rec.lastAttempt=now; map.set(key,rec); return false; }
+// v1.35.0 internal usage report for the shop (server-to-server only).
+// Returns ONLY this link's worker-side usage (per-link local delta
+// since attach/reset baseline, incl. unflushed live traffic) plus the
+// Sanaei bytes already counted for the link, so the shop can sum
+// Sanaei + worker without double counting. No Sanaei call, no config,
+// no sub token. Two D1 reads (secret + one joined link/user row),
+// zero writes. Unknown email/subId/missing identifier all get the
+// same 404 body; missing/wrong/unconfigured secret the same 401.
+async function bwHandleInternalUsage(request, env) {
+	const json = (obj, status) => new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+	const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+	const failRec = INTERNAL_USAGE_FAIL_ATTEMPTS.get(ip);
+	if (failRec && failRec.count >= 30 && Date.now() - failRec.lastAttempt < 60000) return json({ success: false, error: "rate_limited" }, 429);
+	const secretRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'internal_usage_secret'").first().catch(() => null);
+	const stored = secretRow && secretRow.value ? String(secretRow.value) : "";
+	const supplied = request.headers.get("X-Internal-Secret") || "";
+	if (!stored || !supplied || !bwTimingSafeEqual(supplied, stored)) {
+		bwRateLimited(INTERNAL_USAGE_FAIL_ATTEMPTS, ip, 30, 60000);
+		return json({ success: false, error: "unauthorized" }, 401);
+	}
+	if (bwRateLimited(INTERNAL_USAGE_OK_ATTEMPTS, ip, 600, 60000)) return json({ success: false, error: "rate_limited" }, 429);
+	const body = await readJsonBody(request).catch(() => ({}));
+	const email = String((body && body.email) || "").trim();
+	const subId = String((body && (body.subId ?? body.sub_id)) || "").trim();
+	if (!email && !subId) return json({ success: false, error: "not_found" }, 404);
+	const row = await env.DB.prepare("SELECT l.username AS username, l.local_baseline_gb AS local_baseline_gb, l.counted_bytes AS counted_bytes, l.client_used_bytes AS client_used_bytes, u.local_used_gb AS local_used_gb FROM xui_links l JOIN users u ON u.username = l.username WHERE (? <> '' AND l.client_email = ?) OR (? <> '' AND l.sub_id = ?) LIMIT 1").bind(email, email, subId, subId).first().catch(() => null);
+	if (!row) return json({ success: false, error: "not_found" }, 404);
+	const liveLocalGb = (Number(row.local_used_gb) || 0) + ((GLOBAL_TRAFFIC_CACHE.get(row.username) || 0) / 1073741824);
+	const workerUsedBytes = XuiService.localDeltaBytes(row, liveLocalGb);
+	const sanaeiCountedBytes = XuiService.countedBytes(row);
+	return json({ success: true, workerUsedBytes, sanaeiCountedBytes, totalUsedBytes: workerUsedBytes + sanaeiCountedBytes }, 200);
+}
 function bwCheckSubToken(user, url) { const supplied = url.searchParams.get("t"); const token = String((user && user.sub_token) || ""); if (supplied !== null) return !!token && bwTimingSafeEqual(supplied, token); return !(user && Number(user.sub_token_strict) === 1); }
 let GLOBAL_REQ_COUNT = 0;
 let GLOBAL_LAST_REQ_WRITE = 0;
@@ -2222,6 +2256,7 @@ const Router = {
 				return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 			}
 		}
+		if (url.pathname === "/api/internal/usage" && request.method === "POST") { return await bwHandleInternalUsage(request, env); }
 		const hasPassword = await DbService.getPanelPassword(env.DB);
 		if (hasPassword === undefined) return new Response(JSON.stringify({ error: "Service temporarily unavailable" }), { status: 503, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 		if (url.pathname === "/api/setup-password" && request.method === "POST") {
@@ -2377,7 +2412,7 @@ const Router = {
 			// settings in one read, with checksum. No client-side fallback
 			// to the current page: failure is reported, never partial.
 			try {
-				const secretKeys = new Set(["panel_password", "cf_token", "xui_api_token", "xui_password", "tg_proxy_secret", "socks5", "xui_reconcile_lock", "xui_external_queue_lock", "schema_version"]);
+				const secretKeys = new Set(["panel_password", "cf_token", "xui_api_token", "xui_password", "tg_proxy_secret", "internal_usage_secret", "socks5", "xui_reconcile_lock", "xui_external_queue_lock", "schema_version"]);
 				const users = (await env.DB.prepare("SELECT * FROM users ORDER BY id ASC").all()).results || [];
 				const xuiLinks = (await env.DB.prepare("SELECT * FROM xui_links ORDER BY id ASC").all()).results || [];
 				const settingRows = (await env.DB.prepare("SELECT key, value FROM settings").all()).results || [];
@@ -2410,7 +2445,7 @@ const Router = {
 				}
 				const USER_COLS = ["username","uuid","limit_gb","expiry_days","ips","connection_type","tls","port","used_gb","is_active","last_active","created_at","advanced_frag","cipher_suites","tls_mask","ech","fingerprint","max_connections","limit_req","used_req","ip_limit","active_ips","block_porn","block_ads","frag_len","frag_int","lifetime_used_gb","user_proxy_ip","user_proxy_iata","user_socks5","auto_reset_vol_days","auto_reset_req_days","last_reset_vol_time","last_reset_req_time","auto_rotate_ip","rotate_time","ip_operator","ip_count","last_rotate_time","auto_rotate_user_proxy","start_on_first_connect","first_connection_time","trojan_hash","enable_direct","xui_quota_disabled","local_used_gb","xui_used_gb","sub_token","sub_token_strict","sort_order","last_frag_len","last_frag_int","last_ech"];
 				const LINK_COLS = ["username","client_email","sub_id","inbound_ids","last_up","last_down","last_sync_at","local_baseline_gb","client_total_bytes","client_used_bytes","managed","client_enable","external_sub_url","proxy_topup_at","proxy_countries_sig","external_sub_state","external_sub_retry_at","external_sub_format","counted_bytes","missing_since"];
-				const secretKeys = new Set(["panel_password", "cf_token", "xui_api_token", "xui_password", "tg_proxy_secret", "socks5", "xui_reconcile_lock", "xui_external_queue_lock", "schema_version"]);
+				const secretKeys = new Set(["panel_password", "cf_token", "xui_api_token", "xui_password", "tg_proxy_secret", "internal_usage_secret", "socks5", "xui_reconcile_lock", "xui_external_queue_lock", "schema_version"]);
 				const existingUserRows = ((await env.DB.prepare("SELECT username, sort_order FROM users").all()).results || []);
 				const existingUsers = new Set(existingUserRows.map((r) => String(r.username).toLowerCase()));
 				const existingSortOrder = new Map(existingUserRows.map((r) => [String(r.username).toLowerCase(), r.sort_order]));
@@ -7705,8 +7740,10 @@ const XuiService = {
                 const sync = await this.getSyncSettings(env);
                 sync.cleanIpResolved = await this.resolveCleanIp(env, sync, url.hostname);
                 const mirrorRow = await env.DB.prepare("SELECT COALESCE(SUM(managed), 0) AS mirror_count FROM xui_links").first().catch(() => null);
+                const usageSecretRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'internal_usage_secret'").first().catch(() => null);
+                const usageSecret = usageSecretRow && usageSecretRow.value ? String(usageSecretRow.value) : "";
                 const pendingMatch = String(sync.lastSyncStatus || "").match(/pending=(\d+)/);
-                return json({ success: true, configured: this.isConfigured(cfg), mirror_count: mirrorRow ? Number(mirrorRow.mirror_count) || 0 : 0, pending_count: Math.max(pendingMatch ? parseInt(pendingMatch[1]) || 0 : 0, await this.externalQueueCount(env)), panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ips: (sync.cleanIps || []).join("\n"), clean_ip_options: await this.cleanIpOptions(), last_check_at: sync.lastCheckAt, last_usage_check_at: sync.lastUsageCheckAt, last_new_client: sync.lastNewClient, last_new_at: sync.lastNewAt, last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, cron_fail_count: sync.cronFailCount || 0, cron_next_try_at: sync.cronNextTryAt || 0, cron_last_error: sync.cronLastError || "", cron_last_error_at: sync.cronLastErrorAt || 0, cron_stale: (sync.cronFailCount || 0) >= 3, sync_log: await this.getSyncLog(env, 20) });
+                return json({ success: true, configured: this.isConfigured(cfg), mirror_count: mirrorRow ? Number(mirrorRow.mirror_count) || 0 : 0, pending_count: Math.max(pendingMatch ? parseInt(pendingMatch[1]) || 0 : 0, await this.externalQueueCount(env)), panel_url: cfg.base, sub_url: cfg.subBase, username: cfg.username, has_token: !!cfg.token, has_password: !!cfg.password, auto_provision: sync.autoProvision, external_sub: sync.externalSub, countries_count: sync.countries, public_host: sync.publicHost, clean_ip: sync.cleanIp, clean_ips: (sync.cleanIps || []).join("\n"), clean_ip_options: await this.cleanIpOptions(), last_check_at: sync.lastCheckAt, last_usage_check_at: sync.lastUsageCheckAt, last_new_client: sync.lastNewClient, last_new_at: sync.lastNewAt, last_sync_at: sync.lastSyncAt, last_sync_status: sync.lastSyncStatus, cron_fail_count: sync.cronFailCount || 0, cron_next_try_at: sync.cronNextTryAt || 0, cron_last_error: sync.cronLastError || "", cron_last_error_at: sync.cronLastErrorAt || 0, cron_stale: (sync.cronFailCount || 0) >= 3, has_internal_usage_secret: !!usageSecret, internal_usage_secret_masked: usageSecret ? '••••••••' + usageSecret.slice(-4) : '', sync_log: await this.getSyncLog(env, 20) });
             }
             if (url.pathname === "/api/xui/settings" && request.method === "POST") {
                 const body = await request.json().catch(() => ({}));
@@ -7754,6 +7791,15 @@ const XuiService = {
                     } catch (_) {}
                 }
                 return json({ success: true });
+            }
+            if (url.pathname === "/api/xui/internal-usage-secret" && request.method === "POST") {
+                // v1.35.0 generate/rotate the shared secret for
+                // POST /api/internal/usage. Full value returned once
+                // here (authenticated panel only) so it can be copied
+                // into the shop; settings GET only ever shows masked.
+                const secret = bwRandomToken(32);
+                await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('internal_usage_secret', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(secret).run();
+                return json({ success: true, secret, masked: '••••••••' + secret.slice(-4) });
             }
             if (url.pathname === "/api/xui/clean-ips/apply" && request.method === "POST") {
                 const body = await request.json().catch(() => ({}));
@@ -14542,6 +14588,11 @@ const HTML_TEMPLATES = {
 							<p id="xui-settings-status" class="bw-settings-status" role="status" aria-live="polite"></p>
 						</div>
 						<div class="bw-settings-section">
+							<h4 class="bw-settings-section-title">گزارش مصرف داخلی (فروشگاه)</h4>
+							<p class="bw-settings-note">فروشگاه با کلید مشترک در هدر <span dir="ltr">X-Internal-Secret</span> به <span dir="ltr">POST /api/internal/usage</span> مصرف ورکر هر کلاینت را می‌خواند تا با مصرف ثنایی جمع بزند. کلید ذخیره‌شده ماسک است؛ مقدار کامل فقط همان لحظه ساخت یا چرخش نشان داده می‌شود تا در فروشگاه ست شود.</p>
+							<div class="bw-settings-field"><label for="internal-usage-secret">کلید مشترک گزارش مصرف</label><div class="bw-settings-secret-row"><input type="password" id="internal-usage-secret" dir="ltr" autocomplete="off" readonly placeholder="هنوز ساخته نشده" aria-describedby="internal-usage-secret-status"><button type="button" class="bw-settings-btn" data-secret-toggle="internal-usage-secret" aria-label="نمایش یا پنهان‌کردن کلید گزارش مصرف" aria-pressed="false" onclick="bwSettingsToggleSecret('internal-usage-secret',this)">نمایش</button></div><span id="internal-usage-secret-masked" class="bw-settings-row-meta">کلید ذخیره‌شده: نامشخص</span><div class="bw-settings-actions"><button type="button" id="internal-usage-secret-btn" class="bw-settings-btn bw-settings-btn-primary" onclick="bwGenerateInternalUsageSecret()">ساخت / چرخش کلید</button><button type="button" id="internal-usage-secret-copy-btn" class="bw-settings-btn" onclick="bwCopyInternalUsageSecret()">کپی کلید</button></div><p id="internal-usage-secret-status" class="bw-settings-status" role="status" aria-live="polite"></p></div>
+						</div>
+						<div class="bw-settings-section">
 							<h4 class="bw-settings-section-title">رفتار همگام‌سازی و آی‌پی تمیز</h4>
 							<div class="bw-settings-row"><div class="bw-settings-row-main"><label class="bw-settings-row-label" for="xui-auto-provision">ساخت خودکار کاربر لوکال برای هر کلاینت ثنایی</label><div class="bw-settings-row-meta">با ذخیره فرم ثنایی اعمال می‌شود.</div></div><span class="bw-settings-switch"><input type="checkbox" id="xui-auto-provision" role="switch" checked aria-label="ساخت خودکار کاربر لوکال برای هر کلاینت ثنایی"><span class="bw-settings-switch-track" aria-hidden="true"></span></span></div>
 							<div class="bw-settings-row"><div class="bw-settings-row-main"><label class="bw-settings-row-label" for="xui-external-sub">افزودن خودکار اکسترنال ساب به کلاینت ثنایی</label><div class="bw-settings-row-meta">با ذخیره فرم ثنایی اعمال می‌شود؛ فقط لینک اکسترنال خودمان با خواندن و تأیید دوباره تغییر می‌کند.</div></div><span class="bw-settings-switch"><input type="checkbox" id="xui-external-sub" role="switch" checked aria-label="افزودن خودکار اکسترنال ساب به کلاینت ثنایی"><span class="bw-settings-switch-track" aria-hidden="true"></span></span></div>
@@ -19874,6 +19925,26 @@ window.fillPatternihaValues = function() {
 			const now = xuiSettingsSnapshot();
 			return XUI_SETTING_FIELD_IDS.concat(['__pendingClearToken','__pendingClearPassword']).some(function(id) { return String(now[id]) !== String(clean[id]); });
 		}
+		async function bwGenerateInternalUsageSecret() {
+			const btn = document.getElementById('internal-usage-secret-btn'); if (btn) btn.disabled = true;
+			bwSettingsSetText('internal-usage-secret-status', 'در حال ساخت کلید…');
+			try {
+				const res = await fetch('/api/xui/internal-usage-secret', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+				const data = await res.json().catch(function() { return null; });
+				if (!res.ok || !data || !data.success || !data.secret) throw new Error((data && data.error) || ('HTTP ' + res.status));
+				const input = document.getElementById('internal-usage-secret'); if (input) { input.value = data.secret; input.type = 'password'; }
+				const masked = document.getElementById('internal-usage-secret-masked'); if (masked) masked.innerText = 'کلید ذخیره‌شده: ' + (data.masked || '••••••••');
+				bwSettingsSetText('internal-usage-secret-status', 'کلید ساخته شد؛ همین حالا کپی و در فروشگاه ست کنید، بعد از رفرش فقط ماسک دیده می‌شود.', 'ok');
+			} catch (e) { bwSettingsSetText('internal-usage-secret-status', 'ساخت کلید ناموفق بود: ' + ((e && e.message) || 'خطا در ارتباط با سرور'), 'error'); }
+			finally { if (btn) btn.disabled = false; }
+		}
+		async function bwCopyInternalUsageSecret() {
+			const input = document.getElementById('internal-usage-secret');
+			const value = input ? String(input.value || '').trim() : '';
+			if (!value) { bwSettingsSetText('internal-usage-secret-status', 'مقدار کامل کلید فقط بعد از ساخت یا چرخش در دسترس است؛ اول کلید را بسازید.', 'error'); return; }
+			try { await navigator.clipboard.writeText(value); bwSettingsSetText('internal-usage-secret-status', 'کلید کپی شد.', 'ok'); }
+			catch (e) { bwSettingsSetText('internal-usage-secret-status', 'کپی انجام نشد؛ کلید را دستی انتخاب و کپی کنید.', 'error'); }
+		}
 		async function loadXuiSettings(force) {
 			const seq = ++window.bwSettingsState.xuiSeq;
 			const loading = document.getElementById('settings-xui-loading'); if (loading) loading.className = 'bw-settings-loading show';
@@ -19887,6 +19958,8 @@ window.fillPatternihaValues = function() {
 				window.bwSettingsState.savedPanelUrl = data.panel_url || '';
 				window.bwSettingsState.hasToken = !!data.has_token;
 				window.bwSettingsState.hasPassword = !!data.has_password;
+					const ius = document.getElementById('internal-usage-secret'); if (ius && !ius.value) ius.placeholder = data.has_internal_usage_secret ? ((data.internal_usage_secret_masked || '••••••••') + ' (ذخیره شده)') : 'هنوز ساخته نشده';
+					const iusm = document.getElementById('internal-usage-secret-masked'); if (iusm) iusm.innerText = data.has_internal_usage_secret ? ('کلید ذخیره‌شده: ' + (data.internal_usage_secret_masked || '••••••••')) : 'کلید ذخیره‌شده: ندارد';
 				if (!preserveForm) {
 					document.getElementById('xui-panel-url').value = data.panel_url || '';
 					document.getElementById('xui-sub-url').value = data.sub_url || '';
@@ -21833,8 +21906,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.34.2';
+		const CURRENT_VERSION = '1.35.0';
 		const CHANGELOG = {
+			'1.35.0': 'اندپوینت داخلی امن گزارش مصرف برای فروشگاه: POST /api/internal/usage با کلید مشترک در هدر X-Internal-Secret و مقایسه ثابت‌زمان و محدودیت نرخ، مصرف فقط کانفیگ‌های ورکر همان کلاینت از دلتای لوکال لینک با ترافیک زنده و مصرف شمرده‌شده ثنایی و مجموع را به بایت برمی‌گرداند؛ کلید در تب ثنایی تنظیمات ساخته و چرخانده و ماسک نمایش داده می‌شود، جواب کلاینت ناموجود یکسان و بدون کانفیگ و توکن ساب است، دو خواندن و صفر نوشتن D1 و بدون هیچ تماس یا دست‌کاری ثنایی',
 			'1.34.2': 'رفع نبود کانفیگ مستقیم در ساب کاربران مولتی‌لوکیشن: ساخت مولتی‌لوکیشن از این پس مستقیم را روشن ذخیره می‌کند، کانفیگ مستقیم با ریمارک صریح مستقیم و در ابتدای فهرست ساب متنی و YAML می‌آید و مسیرش بدون loc است، و سوییچ مستقیم تنظیمات سریع مقدار رشته‌ای یا نامعلوم را خاموش می‌بیند تا کلیک اول واقعاً روشن کند؛ تک‌مکانه و میرور ثنایی و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.34.1': 'کاهش مصرف سهمیه کلودفلر بسته یک: حذف نوشتن اسنپ‌شات در کرون مصرف و خواندن مصرف تازه تب ثنایی از لینک‌ها، جدا شدن خواندن لینک و کاربر در کرون و فقط کاربران تغییرکرده، نوشتن pace فقط هنگام تغییر واقعی، باطل‌نشدن کش تنظیمات با timestampهای کرون، حذف شمارش صف خارجی وقتی چیزی سررسید نشده، خواندن کانفیگ تلگرام فقط در مسیرهای خودش، تنظیمات ساب و وضعیت فقط کلیدهای لازم، تشخیص لینک کهنه هر شصت دقیقه و فقط کاندیداها، upsert واقعی تنظیمات و حذف ایندکس‌های تکراری و بی‌مصرف با اسکیما ده؛ چک مصرف هر دقیقه و خواندن تأییدی externalLinks و تازگی ساب و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.34.0': 'تغییر کاربر کلی روی کاربران لوکال متصل به ثنایی: دامنه میرور و دستی و وضعیت، فیلدهای سه‌حالته مستقیم و فرگمنت با حفظ سفارشی یا پریست و ECH با حفظ سفارشی و فینگرپرینت و آیفون و آی‌پی تمیز و پورت و پروتکل و مسدودسازی و رفرش پروکسی اختیاری، پیش‌نمایش توزیع و هشدار مستقیم بدون پروکسی و خلاصه تأیید، جاب ماندگار در پاپ‌آپ پیشرفت با شمارنده و خطای هر کاربر و تلاش دوباره و توقف و برگرداندن تغییر، نوشتن دسته‌ای و انتشار ساب از صف موجود؛ مقدار سفارشی فرگمنت و ECH در خاموش و روشن تکی و کلی حفظ می‌شود و قانون فقط‌خواندنی ثنایی بدون تغییر',
