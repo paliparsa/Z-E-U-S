@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.38.1";
+const BLUE_WORKER_VERSION = "1.39.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -4243,7 +4243,7 @@ const XuiService = {
             total: xuiNum(c.totalGB ?? traffic.total),
             expiryTime: Number(c.expiryTime ?? traffic.expiryTime) || 0,
             comment: String(c.comment || traffic.comment || ""),
-            limitIp: xuiNum(c.limitIp ?? traffic.limitIp),
+            limitIp: xuiNum(c.limitIp ?? traffic.limitIp), lastOnline: Number(traffic.lastOnline ?? c.lastOnline) || 0,
             inboundIds: ids, inbounds,
             externalLinks: null,
             _raw: c
@@ -4340,7 +4340,13 @@ const XuiService = {
     },
     publicClient(c, linkInfo) {
         const li = linkInfo && typeof linkInfo === "object" ? linkInfo : { username: linkInfo || null, managed: 0 };
-        return { email: c.email, subId: c.subId, enable: c.enable, up: c.up, down: c.down, total: c.total, expiryTime: c.expiryTime, comment: c.comment || "", limitIp: c.limitIp || 0, inboundIds: c.inboundIds, inbounds: (c.inbounds || []).map((i) => ({ id: Number(i.id) || 0, remark: i.remark || "", protocol: i.protocol || "", port: Number(i.port) || 0 })), linkedUsername: li.username || null, managed: li.managed ? 1 : 0, mirror: !!(li.username && li.managed), lastSync: li.lastSync || null, lastSyncAt: li.lastSyncAt || null, externalSub: li.username ? { state: String(li.externalSubState || ""), retryAt: Number(li.externalSubRetryAt) || 0, hasUrl: !!li.externalSubUrl } : null };
+        // v1.39.0 usage split without double counting: Sanaei raw
+        // counter + local delta since attach/reset baseline only.
+        const sanaeiUsedBytes = xuiNum(c.up) + xuiNum(c.down);
+        const localUsedBytes = li.username ? this.localDeltaBytes({ local_baseline_gb: li.localBaselineGb }, li.localUsedGb) : 0;
+        const lastOnline = Number(c.lastOnline) || 0;
+        const online = !!((li.username && typeof GLOBAL_ACTIVE_IPS !== "undefined" && GLOBAL_ACTIVE_IPS.has(li.username)) || (lastOnline > 0 && Date.now() - lastOnline < 120000));
+        return { sanaeiUsedBytes, localUsedBytes, totalUsedBytes: sanaeiUsedBytes + localUsedBytes, online: online ? 1 : 0, lastOnline, email: c.email, subId: c.subId, enable: c.enable, up: c.up, down: c.down, total: c.total, expiryTime: c.expiryTime, comment: c.comment || "", limitIp: c.limitIp || 0, inboundIds: c.inboundIds, inbounds: (c.inbounds || []).map((i) => ({ id: Number(i.id) || 0, remark: i.remark || "", protocol: i.protocol || "", port: Number(i.port) || 0 })), linkedUsername: li.username || null, managed: li.managed ? 1 : 0, mirror: !!(li.username && li.managed), lastSync: li.lastSync || null, lastSyncAt: li.lastSyncAt || null, externalSub: li.username ? { state: String(li.externalSubState || ""), retryAt: Number(li.externalSubRetryAt) || 0, hasUrl: !!li.externalSubUrl } : null };
     },
     async getLinks(env, username) {
         const rows = await env.DB.prepare("SELECT id, username, client_email, sub_id, inbound_ids, last_up, last_down, last_sync_at, local_baseline_gb, client_total_bytes, client_used_bytes, counted_bytes, missing_since, managed, client_enable, external_sub_url, external_sub_state, external_sub_retry_at, external_sub_format, proxy_topup_at, proxy_countries_sig FROM xui_links WHERE username = ?").bind(username).all();
@@ -4788,8 +4794,8 @@ const XuiService = {
     async linkedMap(env) {
         const map = new Map();
         try {
-            const rows = await env.DB.prepare("SELECT username, client_email, managed, last_sync_at, external_sub_url, external_sub_state, external_sub_retry_at, last_up, last_down, client_total_bytes, missing_since FROM xui_links").all();
-            for (const r of (rows.results || [])) map.set(r.client_email, { username: r.username, managed: r.managed ? 1 : 0, lastSyncAt: r.last_sync_at || null, externalSubUrl: r.external_sub_url || "", externalSubState: r.external_sub_state || "", externalSubRetryAt: Number(r.external_sub_retry_at) || 0, lastUp: r.last_up, lastDown: r.last_down, clientTotalBytes: r.client_total_bytes, missingSince: Number(r.missing_since) || 0 });
+            const rows = await env.DB.prepare("SELECT xui_links.username, xui_links.client_email, xui_links.managed, xui_links.last_sync_at, xui_links.external_sub_url, xui_links.external_sub_state, xui_links.external_sub_retry_at, xui_links.last_up, xui_links.last_down, xui_links.client_total_bytes, xui_links.missing_since, xui_links.local_baseline_gb, users.local_used_gb AS local_used_gb FROM xui_links LEFT JOIN users ON users.username = xui_links.username").all();
+            for (const r of (rows.results || [])) map.set(r.client_email, { username: r.username, managed: r.managed ? 1 : 0, lastSyncAt: r.last_sync_at || null, externalSubUrl: r.external_sub_url || "", externalSubState: r.external_sub_state || "", externalSubRetryAt: Number(r.external_sub_retry_at) || 0, lastUp: r.last_up, lastDown: r.last_down, clientTotalBytes: r.client_total_bytes, missingSince: Number(r.missing_since) || 0, localBaselineGb: r.local_baseline_gb, localUsedGb: r.local_used_gb });
         } catch (_) {}
         return map;
     },
@@ -12696,6 +12702,22 @@ const HTML_TEMPLATES = {
 			.bw-xui-scope{overflow-x:hidden}
 			.bw-xui-scope .bw-xui-card *{min-width:0;max-width:100%}
 		}
+		.bw-xui-scope .bw-xui-card{animation:bwUserIn .35s ease both}
+		.bw-xui-split{display:block;line-height:1.7}
+		.bw-xui-grid.bw-xui-view-row{grid-template-columns:minmax(0,1fr)!important;gap:.45rem}
+		.bw-xui-view-row .bw-xui-card{display:grid;grid-template-columns:minmax(11rem,1.1fr) minmax(0,2.4fr) auto;grid-template-areas:"identity metrics footer" "meta meta meta";gap:.35rem .7rem;padding:.55rem .7rem;border-radius:16px;height:auto}
+		.bw-xui-view-row .bw-xui-identity{grid-area:identity;justify-content:center}
+		.bw-xui-view-row .bw-xui-metrics{grid-area:metrics;grid-template-columns:repeat(4,minmax(0,1fr));gap:.4rem;align-items:center}
+		.bw-xui-view-row .bw-metric{border:0;background:transparent;padding:.25rem;gap:.2rem}
+		.bw-xui-view-row .bw-metric-value{font-size:.82rem}
+		.bw-xui-view-row .bw-xui-card-meta{grid-area:meta;min-height:0;padding-top:.35rem;flex-wrap:nowrap;overflow:hidden;white-space:nowrap}
+		.bw-xui-view-row .bw-xui-comment,.bw-xui-view-row .bw-xui-sync-slot{display:none}
+		.bw-xui-view-row .bw-xui-footer{grid-area:footer;border-top:0;padding-top:0;margin-top:0;justify-content:center}
+		.bw-xui-view-row .bw-xui-footer-actions{grid-template-columns:minmax(0,1fr);gap:.3rem}
+		.bw-xui-view-row .bw-card-btn{min-height:44px;padding:0 .7rem;white-space:nowrap}
+		.bw-xui-view-row .bw-xui-unlinked-hint{min-height:44px;white-space:nowrap}
+		@media (max-width:1024px){.bw-xui-view-row .bw-xui-card{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"identity footer" "metrics metrics" "meta meta"}.bw-xui-view-row .bw-xui-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+		@media (prefers-reduced-motion:reduce){.bw-xui-scope .bw-xui-card{animation:none!important}}
 		@media (prefers-reduced-motion:reduce){.bw-xui-scope .bw-xui-card,.bw-xui-scope .bw-metric-fill{transition:none!important}}
 		/* v1.29.0 redesign step 4: Sanaei client popup. Flat
 		   black/white tokens, read-only display (no fake inputs),
@@ -13273,6 +13295,8 @@ const HTML_TEMPLATES = {
 					<select id="filter-status" onchange="filterAndRenderUsers()" class="bw-select" aria-label="فیلتر وضعیت">
 						<option value="all">همه</option>
 						<option value="active">فعال</option>
+						<option value="online">آنلاین</option>
+						<option value="offline">آفلاین</option>
 						<option value="inactive">غیرفعال</option>
 						<option value="online">آنلاین</option>
 						<option value="offline">آفلاین</option>
@@ -13362,8 +13386,12 @@ const HTML_TEMPLATES = {
 						<option value="expired-time">منقضی زمان</option>
 						<option value="expired">منقضی</option>
 						<option value="pending">در انتظار اولین اتصال</option>
+						<option value="near-volume">نزدیک اتمام حجم</option>
+						<option value="near-expiry">نزدیک انقضا</option>
 						<option value="linked">وصل به لوکال</option>
 						<option value="unlinked">بدون کاربر لوکال</option>
+						<option value="managed">همگام با ثنایی</option>
+						<option value="external-pending">لینک ساب در انتظار یا خطادار</option>
 					</select>
 				</label>
 				<label class="bw-control-label"><span>مرتب‌سازی</span>
@@ -13381,6 +13409,7 @@ const HTML_TEMPLATES = {
 				<div class="bw-local-meta bw-xui-meta">
 					<span id="xui-result-count" class="bw-result-count" aria-live="polite"></span>
 					<span id="xui-filter-chips"></span>
+					<span class="bw-view-switch" role="group" aria-label="نمای لیست کلاینت‌های ثنایی"><button type="button" id="bw-xui-view-row-btn" onclick="bwSetXuiView('row')" aria-pressed="true"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>خطی</button><button type="button" id="bw-xui-view-card-btn" onclick="bwSetXuiView('card')" aria-pressed="false"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>کارتی</button></span>
 				</div>
 			</div>
 			<div id="xui-users-updated" class="bw-xui-freshness hidden" aria-live="polite"></div>
@@ -17598,7 +17627,7 @@ async function executeRocketCreate() {
 			return {
 				tab: o.tab === 'xui' ? 'xui' : 'local',
 				local: { q: String(L.q || ''), status: pick(L.status, ['all','active','inactive','online','offline','expired'], 'all'), sort: pick(L.sort, ['newest','name','usage-desc','usage-asc','expiry-asc','manual'], 'newest'), page: pageOf(L.page) },
-				xui: { q: String(X.q || ''), status: pick(X.status, ['all','active','inactive','expired-volume','expired-time','expired','pending','linked','unlinked'], 'all'), sort: pick(X.sort, ['name','usage-desc','usage-asc','expiry-asc'], 'name'), page: pageOf(X.page) }
+				xui: { q: String(X.q || ''), status: pick(X.status, ['all','active','online','offline','inactive','expired-volume','expired-time','expired','pending','near-volume','near-expiry','linked','unlinked','managed','external-pending'], 'all'), sort: pick(X.sort, ['name','usage-desc','usage-asc','expiry-asc'], 'name'), page: pageOf(X.page) }
 			};
 		}
 		function readListUiState() {
@@ -17630,6 +17659,20 @@ async function executeRocketCreate() {
 			try { localStorage.setItem('blue_worker_local_view', view === 'card' ? 'card' : 'row'); } catch (e) {}
 			bwApplyLocalView();
 		}
+		function bwXuiView() { try { return localStorage.getItem('blue_worker_xui_view') === 'card' ? 'card' : 'row'; } catch (e) { return 'row'; } }
+		function bwApplyXuiView() {
+			const view = bwXuiView();
+			const grid = document.getElementById('xui-users-grid');
+			if (grid && grid.classList && typeof grid.classList.toggle === 'function') { grid.classList.toggle('bw-xui-view-row', view === 'row'); grid.classList.toggle('bw-xui-view-card', view === 'card'); }
+			const rb = document.getElementById('bw-xui-view-row-btn'), cb = document.getElementById('bw-xui-view-card-btn');
+			if (rb) { rb.setAttribute && rb.setAttribute('aria-pressed', view === 'row' ? 'true' : 'false'); if (rb.classList && typeof rb.classList.toggle === 'function') rb.classList.toggle('is-on', view === 'row'); }
+			if (cb) { cb.setAttribute && cb.setAttribute('aria-pressed', view === 'card' ? 'true' : 'false'); if (cb.classList && typeof cb.classList.toggle === 'function') cb.classList.toggle('is-on', view === 'card'); }
+			return view;
+		}
+		function bwSetXuiView(view) {
+			try { localStorage.setItem('blue_worker_xui_view', view === 'card' ? 'card' : 'row'); } catch (e) {}
+			bwApplyXuiView();
+		}
 		function applyListUiState() {
 			const st = readListUiState();
 			const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
@@ -17639,6 +17682,7 @@ async function executeRocketCreate() {
 			window.xuiUsersPage = st.xui.page;
 			window._listUiReady = true;
 			bwApplyLocalView();
+			bwApplyXuiView();
 			return st;
 		}
 		applyListUiState();
@@ -21029,7 +21073,35 @@ window.fillPatternihaValues = function() {
 		window.xuiModalClient = null;
 		function xuiIsExpired(c) { return xuiExpiredTime(c) || xuiExpiredVolume(c); }
 		function xuiClientUsed(c) { return (Number(c.up) || 0) + (Number(c.down) || 0); }
-		function xuiExpiredVolume(c) { return c.total > 0 && xuiClientUsed(c) >= c.total; }
+		function xuiUsage(c) { const sanaei = c.sanaeiUsedBytes !== undefined && c.sanaeiUsedBytes !== null ? Number(c.sanaeiUsedBytes) || 0 : xuiClientUsed(c); const local = Number(c.localUsedBytes) || 0; const total = c.totalUsedBytes !== undefined && c.totalUsedBytes !== null ? Number(c.totalUsedBytes) || 0 : sanaei + local; return { sanaei: sanaei, local: local, total: total }; }
+		function xuiOnline(c) { return c.online === 1 || c.online === true || (Number(c.lastOnline) > 0 && Date.now() - Number(c.lastOnline) < 120000); }
+		function xuiInCategory(c, cat) {
+			const u = xuiUsage(c);
+			switch (cat) {
+				case 'active': return !!c.enable && !xuiIsExpired(c);
+				case 'online': return xuiOnline(c);
+				case 'offline': return !xuiOnline(c);
+				case 'inactive': return !c.enable;
+				case 'expired-volume': return xuiExpiredVolume(c);
+				case 'expired-time': return xuiExpiredTime(c);
+				case 'expired': return xuiIsExpired(c);
+				case 'pending': return xuiPendingFirstConnect(c);
+				case 'near-volume': return c.total > 0 && !xuiExpiredVolume(c) && u.total / c.total >= 0.8;
+				case 'near-expiry': return c.expiryTime > Date.now() && c.expiryTime - Date.now() <= 3 * 86400000;
+				case 'linked': return !!c.linkedUsername;
+				case 'unlinked': return !c.linkedUsername;
+				case 'managed': return !!c.managed;
+				case 'external-pending': return !!c.linkedUsername && (!c.externalSub || !c.externalSub.hasUrl || ['sent_unverified','failed','legacy'].indexOf(c.externalSub.state) !== -1);
+				default: return true;
+			}
+		}
+		const BW_XUI_CATS = [['all','همه'],['active','فعال'],['online','آنلاین'],['offline','آفلاین'],['inactive','غیرفعال'],['expired-volume','منقضی حجم'],['expired-time','منقضی زمان'],['expired','منقضی'],['pending','در انتظار اولین اتصال'],['near-volume','نزدیک اتمام حجم'],['near-expiry','نزدیک انقضا'],['linked','وصل به لوکال'],['unlinked','بدون کاربر لوکال'],['managed','همگام با ثنایی'],['external-pending','لینک ساب در انتظار یا خطادار']];
+		function bwUpdateXuiCategoryCounts() {
+			const sel = document.getElementById('xui-filter-status'); if (!sel || !sel.options) return;
+			const clients = window.xuiTabClients || [];
+			for (const opt of sel.options) { const cat = BW_XUI_CATS.find(function(x) { return x[0] === opt.value; }); if (cat) opt.textContent = cat[1] + ' (' + clients.filter(function(c) { return xuiInCategory(c, opt.value); }).length + ')'; }
+		}
+		function xuiExpiredVolume(c) { return c.total > 0 && xuiUsage(c).total >= c.total; }
 		function xuiExpiredTime(c) { return c.expiryTime > 0 && c.expiryTime < Date.now(); }
 		function xuiPendingFirstConnect(c) { return c.expiryTime < 0; }
 		function xuiExpiryText(c) {
@@ -21081,7 +21153,7 @@ window.fillPatternihaValues = function() {
 			}
 			const chipsEl = document.getElementById('xui-filter-chips');
 			if (chipsEl) {
-				const labels = { active: 'فعال', inactive: 'غیرفعال', 'expired-volume': 'منقضی حجم', 'expired-time': 'منقضی زمان', expired: 'منقضی', pending: 'در انتظار اولین اتصال', linked: 'وصل به لوکال', unlinked: 'بدون کاربر لوکال' };
+				const labels = {}; BW_XUI_CATS.forEach(function(x) { labels[x[0]] = x[1]; });
 				let chips = '';
 				if (q) chips += '<button type="button" class="bw-filter-chip" onclick="bwClearXuiSearch()" title="حذف جستجو">جستجو: ' + xuiEsc(q) + ' ×</button>';
 				if (st !== 'all') chips += '<button type="button" class="bw-filter-chip" onclick="bwClearXuiFilters()" title="حذف فیلتر">' + xuiEsc(labels[st] || st) + ' ×</button>';
@@ -21234,6 +21306,8 @@ window.fillPatternihaValues = function() {
 		function renderXuiUsersTab() {
 			const grid = document.getElementById('xui-users-grid');
 			if (!grid) return;
+			if (typeof bwApplyXuiView === 'function') bwApplyXuiView();
+			if (typeof bwUpdateXuiCategoryCounts === 'function') bwUpdateXuiCategoryCounts();
 			const totalAll = (window.xuiTabClients || []).length;
 			const cnt = document.getElementById('xui-users-count');
 			if (cnt) cnt.innerText = '(' + totalAll + ')';
@@ -21250,17 +21324,10 @@ window.fillPatternihaValues = function() {
 					|| String(c.subId || '').toLowerCase().indexOf(q) !== -1
 					|| inbounds.toLowerCase().indexOf(q) !== -1;
 			});
-			if (filter === 'active') list = list.filter(function(x) { return x.c.enable && !xuiIsExpired(x.c); });
-			else if (filter === 'inactive') list = list.filter(function(x) { return !x.c.enable; });
-			else if (filter === 'expired-volume') list = list.filter(function(x) { return xuiExpiredVolume(x.c); });
-			else if (filter === 'expired-time') list = list.filter(function(x) { return xuiExpiredTime(x.c); });
-			else if (filter === 'expired') list = list.filter(function(x) { return xuiIsExpired(x.c); });
-			else if (filter === 'pending') list = list.filter(function(x) { return xuiPendingFirstConnect(x.c); });
-			else if (filter === 'linked') list = list.filter(function(x) { return !!x.c.linkedUsername; });
-			else if (filter === 'unlinked') list = list.filter(function(x) { return !x.c.linkedUsername; });
+			if (filter !== 'all') list = list.filter(function(x) { return xuiInCategory(x.c, filter); });
 			list.sort(function(a, b) {
-				const usedA = xuiClientUsed(a.c);
-				const usedB = xuiClientUsed(b.c);
+				const usedA = xuiUsage(a.c).total;
+				const usedB = xuiUsage(b.c).total;
 				if (sort === 'usage-desc') return usedB - usedA;
 				if (sort === 'usage-asc') return usedA - usedB;
 				if (sort === 'expiry-asc') return (a.c.expiryTime > 0 ? a.c.expiryTime : Infinity) - (b.c.expiryTime > 0 ? b.c.expiryTime : Infinity);
@@ -21300,9 +21367,9 @@ window.fillPatternihaValues = function() {
 			}
 			grid.innerHTML = list.map(function(x) {
 				const c = x.c;
-				const used = xuiClientUsed(c);
+				const usage = xuiUsage(c); const used = usage.total;
 				const pct = c.total > 0 ? Math.min(100, Math.round(used / c.total * 100)) : 0;
-				const dotCls = c.enable && !xuiIsExpired(c) ? 'bw-status-dot bw-on' : xuiIsExpired(c) || !c.enable ? 'bw-status-dot bw-off' : 'bw-status-dot';
+				const dotCls = xuiOnline(c) && c.enable && !xuiIsExpired(c) ? 'bw-status-dot bw-on' : xuiIsExpired(c) || !c.enable ? 'bw-status-dot bw-off' : 'bw-status-dot';
 				const linked = c.linkedUsername ? '<span class="bw-badge bw-badge-dark">' + (c.managed ? 'همگام با ثنایی: ' : 'وصل به: ') + xuiEsc(c.linkedUsername) + '</span>' : '<span class="bw-badge bw-badge-neutral">بدون کاربر لوکال</span>';
 				const inboundList = c.inbounds || [];
 				const inboundChips = inboundList.length
@@ -21310,7 +21377,10 @@ window.fillPatternihaValues = function() {
 						+ (inboundList.length > 3 ? '<span class="bw-mini-chip">+' + (inboundList.length - 3) + '</span>' : '')
 					: '<span class="bw-mini-chip">بدون اینباند</span>';
 				const volumeValue = c.total > 0 ? xuiFmtBytes(used) + ' / ' + xuiFmtBytes(c.total) : xuiFmtBytes(used);
-				const volumeSub = c.total > 0 ? 'باقی‌مانده ' + xuiFmtBytes(Math.max(0, c.total - used)) : 'نامحدود';
+				const remainText = c.total > 0 ? 'باقی‌مانده ' + xuiFmtBytes(Math.max(0, c.total - used)) : 'نامحدود';
+				const volumeSub = c.linkedUsername
+					? '<span class="bw-xui-split">ثنایی ' + xuiEsc(xuiFmtBytes(usage.sanaei)) + ' · لوکال ' + xuiEsc(xuiFmtBytes(usage.local)) + '</span><span class="bw-xui-split">مجموع ' + xuiEsc(xuiFmtBytes(usage.total)) + ' · ' + xuiEsc(remainText) + '</span>'
+					: xuiEsc(remainText);
 				const volumeTrack = c.total > 0
 					? '<div class="bw-xui-track-slot"><div class="bw-metric-track"><div class="bw-metric-fill' + (pct >= 90 ? ' bw-danger-fill' : '') + '" style="width:' + pct + '%"></div></div></div>'
 					: '<div class="bw-xui-track-slot"></div>';
@@ -21334,7 +21404,7 @@ window.fillPatternihaValues = function() {
 					+ '<div class="bw-xui-identity"><div class="bw-xui-identity-row"><span class="' + dotCls + '" aria-hidden="true"></span><span dir="ltr" class="bw-xui-name" title="' + xuiEsc(c.email) + '">' + xuiEsc(c.email) + '</span>' + xuiStatusBadges(c) + '</div>'
 					+ '<div class="bw-xui-link-slot">' + linked + '</div></div>'
 					+ '<div class="bw-xui-metrics">'
-					+ metric('حجم', '<span dir="ltr">' + xuiEsc(volumeValue) + '</span>', xuiEsc(volumeSub), volumeTrack)
+					+ metric('حجم', '<span dir="ltr">' + xuiEsc(volumeValue) + '</span>', volumeSub, volumeTrack)
 					+ metric('آپلود/دانلود', '<span dir="ltr">' + xuiEsc(xuiFmtBytes(used)) + '</span>', '<span dir="ltr">↑ ' + xuiEsc(xuiFmtBytes(c.up)) + ' ↓ ' + xuiEsc(xuiFmtBytes(c.down)) + '</span>')
 					+ metric('زمان', xuiEsc(timeValue), xuiEsc(timeSub))
 					+ metric('محدودیت IP', c.limitIp > 0 ? String(c.limitIp) : 'نامحدود', c.limitIp > 0 ? 'اتصال هم‌زمان' : 'بدون محدودیت')
@@ -22262,8 +22332,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.38.1';
+		const CURRENT_VERSION = '1.39.0';
 		const CHANGELOG = {
+			'1.39.0': 'کلاینت‌های ثنایی خطی و کارتی: نمای خطی کوچک پیش‌فرض و سوییچ ماندگار خطی/کارتی، دسته‌بندی وضعیت گسترده با شمارش هر دسته، و برای کلاینت وصل به لوکال نمایش جدا مصرف ثنایی و لوکال و مجموع و باقی‌مانده بدون دوبارشماری؛ جست‌وجو و مرتب‌سازی و صفحه‌بندی و پاپ‌آپ و همگام‌سازی حفظ شد و ثنایی فقط‌خواندنی ماند',
 			'1.38.1': 'رفع کانفیگ مستقیم و شمارنده آن: مستقیم روشن در ساب متنی و YAML اول و با ریمارک صریح و یکتا می‌آید تا ادغام ساب ثنایی و برنامه‌ها آن را به‌خاطر نام تکراری حذف نکنند، کپی کانفیگ هم مستقیم را اول و نام‌دار می‌دهد و شمارنده تعداد کانفیگ‌ها مستقیم را جدا از پروکسی‌ها می‌شمارد؛ قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.38.0': 'کاربران لوکال خطی و کارتی: نمای خطی کوچک شبیه ثنایی پیش‌فرض در دسکتاپ و تبلت و گوشی، سوییچ ماندگار خطی/کارتی و کارت بزرگ اصلاح‌شده، حفظ همه عملیات و انتخاب گروهی و درگ و فیلتر و صفحه‌بندی، سربرگ جمع‌وجور و انیمیشن سبک با احترام به کاهش حرکت؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',
 			'1.37.1': 'اصلاح و انیمیشن داشبورد: کارت‌های سه‌ردیفه بدون هم‌پوشانی متن و عدد، تبلت دو ستونه، رویدادهای خوانا و قابل بازشدن، کارت همگام‌سازی هم‌قد، دسترسی سریع با آیکون و توضیح و انیمیشن سبک ورود و شمارش و نوار سهمیه با احترام به کاهش حرکت؛ هیچ منطق یا درخواست اضافه‌ای ساخته نشد',

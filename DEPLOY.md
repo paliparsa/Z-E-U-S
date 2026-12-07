@@ -992,3 +992,10 @@ remark so Sanaei external-sub merge and apps do not drop it as a
 duplicate name; copy-config direct is first and named; config
 counter adds direct separately from proxy_count. Sanaei
 read-only rules unchanged.
+
+1.39.0 Sanaei clients linear/card.
+Linear compact view is default with a persisted linear/card
+switch, expanded status categories with real counts, and
+linked clients show Sanaei usage, local delta usage, total
+and remaining without double counting. Sanaei read-only
+rules unchanged.
