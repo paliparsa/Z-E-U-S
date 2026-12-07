@@ -346,6 +346,25 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.34.1 quota package 1 (D1 read/write reduction).
+Usage cron no longer writes the Sanaei-tab snapshot (tab overlays
+fresh counters from xui_links on read; tab refresh still persists
+snapshot diffs) and reads links first, loading users only for
+changed links instead of a JOIN over every user each minute.
+noteExternalPace writes only on real level/streak/cooldown change.
+Cron timestamps and volatile state update the settings cache in
+place instead of invalidating it. External-queue COUNT(*) is
+skipped when nothing is due and no caller needs the remaining
+count. Telegram proxy config is read only on its own routes.
+Sub/status read only the 5 Sanaei connection keys. Periodic
+stale-link detection is hourly and SQL candidate-filtered; forced
+paths keep the full exact check. Settings writes are real upserts
+(no REPLACE delete+insert). Schema v10 drops duplicate/unused
+indexes (users uuid duplicate, created_at, sync-log ts, retry
+next, sync-jobs email/username) after a query audit. Per-minute
+usage check, externalLinks read-back, sub freshness and Sanaei
+read-only rules unchanged.
+
 1.34.0 bulk change (تغییر کاربر کلی) for Sanaei-linked local users.
 Toolbar + Sanaei settings shortcut opens a flat black/white modal:
 scope mirror/manual + status (all or active/pending), tri-state
