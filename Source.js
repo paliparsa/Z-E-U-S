@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.43.0";
+const BLUE_WORKER_VERSION = "1.44.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -2753,7 +2753,8 @@ const Router = {
 					if (seenUsers.has(name.toLowerCase())) { report.users_skipped++; continue; }
 					seenUsers.add(name.toLowerCase());
 					if (!overwrite && existingUsers.has(name.toLowerCase())) { report.users_skipped++; continue; }
-					const vals = USER_COLS.map((c) => { if (c === "ips") return restoreCleanList.length ? restoreCleanList.join("\n") : null; if (c === "auto_rotate_ip") return 0; if (c === "ip_count") return restoreCleanList.length; if (c === "sub_token") return /^[a-f0-9]{32,}$/i.test(String(u[c] || "")) ? u[c] : bwRandomToken(24); if (c === "sub_token_strict") return Number(u[c]) === 1 ? 1 : 0; if (c === "sort_order") { const so = Number(u[c]); if (u[c] !== undefined && u[c] !== null && u[c] !== "" && Number.isFinite(so) && so >= 0) { restoreSortCursor = Math.max(restoreSortCursor, so); return so; } const kept = existingSortOrder.get(name.toLowerCase()); if (kept !== undefined && kept !== null && Number.isFinite(Number(kept))) return Number(kept); restoreSortCursor += 1000; return restoreSortCursor; } const v = c === "username" ? name : u[c]; return v === undefined ? null : v; });
+					const restoreFrag = bwValidateFragmentPair(u.frag_len, u.frag_int); const restoreLastFrag = bwValidateFragmentPair(u.last_frag_len, u.last_frag_int); const restoreAdvFrag = bwValidateAdvancedFrag(u.advanced_frag);
+					const vals = USER_COLS.map((c) => { if (c === "frag_len") return restoreFrag.ok ? restoreFrag.len : ""; if (c === "frag_int") return restoreFrag.ok ? restoreFrag.int : ""; if (c === "last_frag_len") return restoreLastFrag.ok && restoreLastFrag.len ? restoreLastFrag.len : null; if (c === "last_frag_int") return restoreLastFrag.ok && restoreLastFrag.int ? restoreLastFrag.int : null; if (c === "advanced_frag") return restoreAdvFrag.ok ? restoreAdvFrag.value : null; if (c === "ips") return restoreCleanList.length ? restoreCleanList.join("\n") : null; if (c === "auto_rotate_ip") return 0; if (c === "ip_count") return restoreCleanList.length; if (c === "sub_token") return /^[a-f0-9]{32,}$/i.test(String(u[c] || "")) ? u[c] : bwRandomToken(24); if (c === "sub_token_strict") return Number(u[c]) === 1 ? 1 : 0; if (c === "sort_order") { const so = Number(u[c]); if (u[c] !== undefined && u[c] !== null && u[c] !== "" && Number.isFinite(so) && so >= 0) { restoreSortCursor = Math.max(restoreSortCursor, so); return so; } const kept = existingSortOrder.get(name.toLowerCase()); if (kept !== undefined && kept !== null && Number.isFinite(Number(kept))) return Number(kept); restoreSortCursor += 1000; return restoreSortCursor; } const v = c === "username" ? name : u[c]; return v === undefined ? null : v; });
 					const updates = USER_COLS.filter((c) => c !== "username").map((c) => c + " = excluded." + c).join(", ");
 					stmts.push(env.DB.prepare("INSERT INTO users (" + USER_COLS.join(", ") + ") VALUES (" + USER_COLS.map(() => "?").join(", ") + ") ON CONFLICT(username) DO UPDATE SET " + updates).bind(...vals));
 					report.users_restored++;
@@ -3672,7 +3673,7 @@ const Router = {
 					const presets = { mci: ["10-30", "2-5"], irancell: ["100-200", "5-10"], rightel: ["50-100", "2-5"], tci: ["50-200", "1-3"], gaming: ["200-3000", "1-2"] };
 					if (body.iphone_mode === true) { if (qUser.frag_len && qUser.frag_int) { setField("last_frag_len", qUser.frag_len); setField("last_frag_int", qUser.frag_int); } setField("frag_len", ""); setField("frag_int", ""); setField("fingerprint", "safari"); }
 					if (body.fragment !== undefined) {
-						if (body.fragment) { setField("frag_len", qUser.frag_len || qUser.last_frag_len || "200-3000"); setField("frag_int", qUser.frag_int || qUser.last_frag_int || "1-2"); }
+						if (body.fragment) { const restoredFrag = bwValidateFragmentPair(qUser.frag_len || qUser.last_frag_len, qUser.frag_int || qUser.last_frag_int); setField("frag_len", restoredFrag.ok && restoredFrag.len ? restoredFrag.len : "200-3000"); setField("frag_int", restoredFrag.ok && restoredFrag.int ? restoredFrag.int : "1-2"); }
 						else { if (qUser.frag_len && qUser.frag_int) { setField("last_frag_len", qUser.frag_len); setField("last_frag_int", qUser.frag_int); } setField("frag_len", ""); setField("frag_int", ""); }
 					}
 					if (body.frag_preset !== undefined) {
@@ -3684,9 +3685,9 @@ const Router = {
 					if (body.frag_len !== undefined || body.frag_int !== undefined) {
 						const fl = String(body.frag_len !== undefined ? body.frag_len : (qUser.frag_len || "")).trim();
 						const fi = String(body.frag_int !== undefined ? body.frag_int : (qUser.frag_int || "")).trim();
-						if ((fl && !/^\d+-\d+$/.test(fl)) || (fi && !/^\d+-\d+$/.test(fi))) return bad("فرمت فرگمنت نامعتبر است");
-						if (!fl && !fi && qUser.frag_len && qUser.frag_int) { setField("last_frag_len", qUser.frag_len); setField("last_frag_int", qUser.frag_int); }
-						setField("frag_len", fl); setField("frag_int", fi);
+						const validFrag = bwValidateFragmentPair(fl, fi); if (!validFrag.ok) return bad(validFrag.error);
+						if (!validFrag.len && qUser.frag_len && qUser.frag_int) { setField("last_frag_len", qUser.frag_len); setField("last_frag_int", qUser.frag_int); }
+						setField("frag_len", validFrag.len); setField("frag_int", validFrag.int);
 					}
 					if (body.fingerprint !== undefined && body.iphone_mode !== true) {
 						if (!["chrome", "safari", "firefox", "edge", "android", "ios"].includes(String(body.fingerprint))) return bad("فینگرپرینت نامعتبر است");
@@ -3779,6 +3780,7 @@ const Router = {
 						return new Response(JSON.stringify({ success: true, propagation }), { headers: { "Content-Type": "application/json" } });
 					} else {
 						const { username: new_username, limit_gb, expiry_days, limit_req, ips, tls, port, fingerprint, ip_limit, block_porn, block_ads, frag_len, frag_int, advanced_frag, cipher_suites, tls_mask, ech, user_proxy_iata, user_socks5, user_proxy_ip, auto_reset_vol_days, auto_reset_req_days, auto_rotate_ip, rotate_time, ip_operator, ip_count, auto_rotate_user_proxy, start_on_first_connect, enable_direct, connection_type, protocols } = body;
+						const effFrag = bwValidateFragmentPair(frag_len !== undefined ? frag_len : "200-3000", frag_int !== undefined ? frag_int : "1-2"); if (!effFrag.ok) return new Response(JSON.stringify({ success: false, error: effFrag.error }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } }); const effAdvFrag = bwValidateAdvancedFrag(advanced_frag); if (!effAdvFrag.ok) return new Response(JSON.stringify({ success: false, error: effAdvFrag.error }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } });
 						const existingUser = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first();
 						// v1.21.0 mirror lock (server): Sanaei is master for
 						// name/quota/expiry/start-on-first-connect of managed
@@ -3819,12 +3821,12 @@ const Router = {
 							finalConnType = protocols.join(",");
 						} else if (connection_type) { finalConnType = connection_type; }
 						const trojanHash = existingUser && existingUser.uuid ? sha224Pure(existingUser.uuid) : null;
-					const effLastFragLen = (!frag_len && existingUser && existingUser.frag_len && existingUser.frag_int) ? existingUser.frag_len : (existingUser ? (existingUser.last_frag_len || null) : null);
-					const effLastFragInt = (!frag_int && existingUser && existingUser.frag_len && existingUser.frag_int) ? existingUser.frag_int : (existingUser ? (existingUser.last_frag_int || null) : null);
+					const effLastFragLen = (!effFrag.len && existingUser && existingUser.frag_len && existingUser.frag_int) ? existingUser.frag_len : (existingUser ? (existingUser.last_frag_len || null) : null);
+					const effLastFragInt = (!effFrag.int && existingUser && existingUser.frag_len && existingUser.frag_int) ? existingUser.frag_int : (existingUser ? (existingUser.last_frag_int || null) : null);
 					const effLastEch = (!ech && existingUser && existingUser.ech) ? existingUser.ech : (existingUser ? (existingUser.last_ech || null) : null);
 						const _globalCleanIps = await bwGlobalCleanIps(env);
 					const _putUserStmt = env.DB.prepare("UPDATE users SET username = ?, limit_gb = ?, expiry_days = ?, limit_req = ?, ips = ?, tls = ?, port = ?, fingerprint = ?, max_connections = ?, ip_limit = ?, block_porn = ?, block_ads = ?, frag_len = ?, frag_int = ?, advanced_frag = ?, cipher_suites = ?, tls_mask = ?, ech = ?, user_proxy_iata = ?, user_socks5 = ?, user_proxy_ip = ?, auto_reset_vol_days = ?, auto_reset_req_days = ?, auto_rotate_ip = ?, rotate_time = ?, ip_operator = ?, ip_count = ?, auto_rotate_user_proxy = ?, start_on_first_connect = ?, enable_direct = ?, connection_type = CASE WHEN ? IS NOT NULL THEN ? ELSE connection_type END, trojan_hash = COALESCE(trojan_hash, ?), last_frag_len = ?, last_frag_int = ?, last_ech = ? WHERE username = ?")
-							.bind(effNewUsername || username, effLimitGb, effExpiryDays, limit_req ? parseInt(limit_req) : null, _globalCleanIps.length ? _globalCleanIps.join("\n") : null, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, block_porn ? 1 : 0, block_ads ? 1 : 0, frag_len !== undefined ? frag_len : "200-3000", frag_int !== undefined ? frag_int : "1-2", advanced_frag || null, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, effUserProxyIp || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, 0, effRotateTime || 0, ip_operator || "all", _globalCleanIps.length, auto_rotate_user_proxy ? 1 : 0, effStartFirst, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, finalConnType !== undefined ? finalConnType : null, finalConnType !== undefined ? finalConnType : null, trojanHash, effLastFragLen, effLastFragInt, effLastEch, username);
+							.bind(effNewUsername || username, effLimitGb, effExpiryDays, limit_req ? parseInt(limit_req) : null, _globalCleanIps.length ? _globalCleanIps.join("\n") : null, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, block_porn ? 1 : 0, block_ads ? 1 : 0, effFrag.len, effFrag.int, effAdvFrag.value, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, effUserProxyIp || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, 0, effRotateTime || 0, ip_operator || "all", _globalCleanIps.length, auto_rotate_user_proxy ? 1 : 0, effStartFirst, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, finalConnType !== undefined ? finalConnType : null, finalConnType !== undefined ? finalConnType : null, trojanHash, effLastFragLen, effLastFragInt, effLastEch, username);
 						// Transactional rename: user + links land together.
 						await XuiService.dbBatch(env, [_putUserStmt,
 							(effNewUsername && effNewUsername !== username) ? env.DB.prepare("UPDATE xui_links SET username = ? WHERE username = ?").bind(effNewUsername, username) : null]);
@@ -4032,6 +4034,7 @@ const Router = {
 					if (!/^[a-zA-Z0-9_@-]+$/.test(username)) {
 						return new Response(JSON.stringify({ error: "نام کاربری غیرمجاز است (فقط حروف، اعداد، خط تیره، آندرلاین و @)" }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } });
 					}
+					const effFrag = bwValidateFragmentPair(frag_len !== undefined ? frag_len : "200-3000", frag_int !== undefined ? frag_int : "1-2"); if (!effFrag.ok) return new Response(JSON.stringify({ success: false, error: effFrag.error }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } }); const effAdvFrag = bwValidateAdvancedFrag(advanced_frag); if (!effAdvFrag.ok) return new Response(JSON.stringify({ success: false, error: effAdvFrag.error }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } });
 					let finalUuid = uuid;
 					if (!finalUuid) finalUuid = crypto.randomUUID(); // v1.20.0: full 122-bit uuid for new users (existing unchanged)
 					const parsedUsedGb = parseFloat(used_gb);
@@ -4060,7 +4063,7 @@ const Router = {
 						const maxSortRow = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS max_sort_order FROM users").first();
 						const newSortOrder = (Number(maxSortRow && maxSortRow.max_sort_order) || 0) + 1000;
 						await env.DB.prepare("INSERT INTO users (username, uuid, limit_gb, expiry_days, limit_req, ips, connection_type, tls, port, fingerprint, max_connections, ip_limit, used_gb, local_used_gb, xui_used_gb, used_req, created_at, is_active, block_porn, block_ads, frag_len, frag_int, advanced_frag, cipher_suites, tls_mask, ech, user_proxy_iata, user_socks5, user_proxy_ip, auto_reset_vol_days, auto_reset_req_days, last_reset_vol_time, last_reset_req_time, auto_rotate_ip, rotate_time, ip_operator, ip_count, last_rotate_time, auto_rotate_user_proxy, start_on_first_connect, first_connection_time, trojan_hash, enable_direct, sub_token, sub_token_strict, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-							.bind(username, finalUuid, limit_gb ? parseFloat(limit_gb) : null, expiry_days ? parseInt(expiry_days) : null, limit_req ? parseInt(limit_req) : null, (await bwGlobalCleanIps(env)).join("\n") || null, finalConnType, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, finalUsedGb, finalLocalUsedGb, finalXuiUsedGb, finalUsedReq, finalCreatedAt, finalIsActive, block_porn ? 1 : 0, block_ads ? 1 : 0, frag_len !== undefined ? frag_len : "200-3000", frag_int !== undefined ? frag_int : "1-2", advanced_frag || null, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, user_proxy_ip || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, todayUtc, todayUtc, 0, rotate_time || 0, ip_operator || "all", (await bwGlobalCleanIps(env)).length, nowTime, auto_rotate_user_proxy ? 1 : 0, start_on_first_connect ? 1 : 0, null, trojanHash, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, bwRandomToken(24), 0, newSortOrder)
+							.bind(username, finalUuid, limit_gb ? parseFloat(limit_gb) : null, expiry_days ? parseInt(expiry_days) : null, limit_req ? parseInt(limit_req) : null, (await bwGlobalCleanIps(env)).join("\n") || null, finalConnType, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, finalUsedGb, finalLocalUsedGb, finalXuiUsedGb, finalUsedReq, finalCreatedAt, finalIsActive, block_porn ? 1 : 0, block_ads ? 1 : 0, effFrag.len, effFrag.int, effAdvFrag.value, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, user_proxy_ip || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, todayUtc, todayUtc, 0, rotate_time || 0, ip_operator || "all", (await bwGlobalCleanIps(env)).length, nowTime, auto_rotate_user_proxy ? 1 : 0, start_on_first_connect ? 1 : 0, null, trojanHash, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, bwRandomToken(24), 0, newSortOrder)
 							.run();
 						return new Response(JSON.stringify({ success: true }), { headers: { "Content-Type": "application/json" } });
 					} catch (err) {
@@ -8460,6 +8463,74 @@ function bwEchQueryName(echItem) {
 	return /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(first) ? first : "";
 }
 
+// v1.44.0: fragment compatibility. v2rayNG/PattNG/PattN read
+// FinalMask from fm=, not legacy fragment=. Keep legacy for clients
+// that read it, generate fm for VLESS/Trojan TLS, and let a valid
+// advanced_frag take precedence without a second fragment layer.
+function bwParseFragRange(value, min, max) {
+	if (typeof value === "number") value = String(value);
+	const m = String(value === undefined || value === null ? "" : value).trim().match(/^(\d+)(?:-(\d+))?$/);
+	if (!m) return null;
+	const lo = Number(m[1]), hi = m[2] === undefined ? lo : Number(m[2]);
+	if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || lo < min || hi > max || lo > hi) return null;
+	return lo === hi ? String(lo) : lo + "-" + hi;
+}
+function bwValidateFragmentPair(fragLen, fragInt) {
+	const lenRaw = String(fragLen === undefined || fragLen === null ? "" : fragLen).trim();
+	const intRaw = String(fragInt === undefined || fragInt === null ? "" : fragInt).trim();
+	if (!lenRaw && !intRaw) return { ok: true, len: "", int: "" };
+	if (!lenRaw || !intRaw) return { ok: false, error: "طول و فاصله فرگمنت باید هر دو وارد شوند" };
+	const len = bwParseFragRange(lenRaw, 1, 100000);
+	const int = bwParseFragRange(intRaw, 0, 10000);
+	if (!len || !int) return { ok: false, error: "بازه فرگمنت نامعتبر است؛ طول ۱ تا ۱۰۰۰۰۰ و فاصله ۰ تا ۱۰۰۰۰، به شکل عدد یا بازه صعودی" };
+	return { ok: true, len, int };
+}
+function bwValidateAdvancedFrag(value) {
+	const raw = String(value === undefined || value === null ? "" : value).trim();
+	if (!raw) return { ok: true, value: null };
+	if (raw.length > 4000) return { ok: false, error: "Advanced Fragment بیش از حد طولانی است" };
+	let parsed;
+	try { parsed = JSON.parse(raw); } catch (_) { return { ok: false, error: "Advanced Fragment باید JSON معتبر FinalMask باشد" }; }
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false, error: "Advanced Fragment باید شیء JSON FinalMask باشد" };
+	const keys = Object.keys(parsed);
+	if (!keys.length || keys.some((k) => k !== "tcp" && k !== "udp")) return { ok: false, error: "Advanced Fragment فقط کلیدهای tcp و udp را می‌پذیرد" };
+	let masks = 0;
+	for (const key of keys) {
+		const list = parsed[key];
+		if (!Array.isArray(list) || list.length > 10) return { ok: false, error: "فهرست ماسک‌های Advanced Fragment نامعتبر است" };
+		for (const mask of list) {
+			masks++;
+			if (!mask || typeof mask !== "object" || Array.isArray(mask) || !/^[a-z][a-z0-9_-]*$/i.test(String(mask.type || ""))) return { ok: false, error: "نوع ماسک Advanced Fragment نامعتبر است" };
+			const settings = mask.settings === undefined ? {} : mask.settings;
+			if (!settings || typeof settings !== "object" || Array.isArray(settings)) return { ok: false, error: "تنظیمات ماسک Advanced Fragment نامعتبر است" };
+			if (String(mask.type).toLowerCase() === "fragment") {
+				if (settings.packets !== undefined && settings.packets !== "tlshello" && !bwParseFragRange(settings.packets, 1, 100)) return { ok: false, error: "packets در Advanced Fragment نامعتبر است" };
+				for (const field of ["lengths", "delays"]) {
+					if (settings[field] === undefined) continue;
+					if (!Array.isArray(settings[field]) || !settings[field].length || settings[field].length > 20) return { ok: false, error: field + " در Advanced Fragment نامعتبر است" };
+					const max = field === "lengths" ? 100000 : 10000;
+					if (settings[field].some((v) => !bwParseFragRange(v, 0, max))) return { ok: false, error: field + " در Advanced Fragment نامعتبر است" };
+				}
+				if (settings.maxSplit !== undefined && !bwParseFragRange(settings.maxSplit, 0, 1000)) return { ok: false, error: "maxSplit در Advanced Fragment نامعتبر است" };
+			}
+		}
+	}
+	if (!masks) return { ok: false, error: "Advanced Fragment هیچ ماسکی ندارد" };
+	return { ok: true, value: JSON.stringify(parsed) };
+}
+function bwFragmentParams(user, isTls, allowFinalMask = true) {
+	const advanced = bwValidateAdvancedFrag(user && user.advanced_frag);
+	const simple = bwValidateFragmentPair(user && user.frag_len, user && user.frag_int);
+	if (advanced.ok && advanced.value && allowFinalMask) return "&fm=" + encodeURIComponent(advanced.value);
+	if (!simple.ok || !simple.len) return "";
+	let out = "&fragment=" + encodeURIComponent(simple.len + "," + simple.int + (isTls ? ",tlshello" : ""));
+	if (isTls && allowFinalMask) {
+		const fm = JSON.stringify({ tcp: [{ type: "fragment", settings: { packets: "tlshello", lengths: [simple.len], delays: [simple.int], maxSplit: "0" } }] });
+		out += "&fm=" + encodeURIComponent(fm);
+	}
+	return out;
+}
+
 const SubscriptionService = {
 	async generateText(user, host, env = null, subCtx = null) {
 		const blockedReason = subBlockedReason(user);
@@ -8534,12 +8605,11 @@ const SubscriptionService = {
 					let protoCounts = { UDP: 0, TCP: 0, DOH: 0, UNK: 0 };
 					echList.forEach((echItem, echIdx) => {
 						if (!isTlsPort && echIdx > 0) return;
-						let userFrag = "";
-						if (user.frag_len && user.frag_int) userFrag += "&fragment=" + encodeURIComponent(user.frag_len + "," + user.frag_int + (isTlsPort ? ",tlshello" : ""));
-						if (user.advanced_frag) userFrag += "&fm=" + encodeURIComponent(user.advanced_frag);
-						if (isTlsPort && user.cipher_suites) userFrag += "&cs=" + encodeURIComponent(user.cipher_suites);
-						if (user.tls_mask) userFrag += "&mask=" + encodeURIComponent(user.tls_mask);
-						if (isTlsPort && echItem) userFrag += "&ech=" + encodeURIComponent(echItem);
+						let userFrag = bwFragmentParams(user, isTlsPort, true);
+						let ssFrag = bwFragmentParams(user, isTlsPort, false);
+						if (isTlsPort && user.cipher_suites) { userFrag += "&cs=" + encodeURIComponent(user.cipher_suites); ssFrag += "&cs=" + encodeURIComponent(user.cipher_suites); }
+						if (user.tls_mask) { userFrag += "&mask=" + encodeURIComponent(user.tls_mask); ssFrag += "&mask=" + encodeURIComponent(user.tls_mask); }
+						if (isTlsPort && echItem) { userFrag += "&ech=" + encodeURIComponent(echItem); ssFrag += "&ech=" + encodeURIComponent(echItem); }
 						const tlsParams = isTlsPort ? ("&insecure=0&fp=" + fp + "&alpn=http/1.1&allowInsecure=0&sni=" + host) : "";
 						let echSuffix = "";
 						if (echList.length > 1 && echItem) {
@@ -8564,7 +8634,7 @@ const SubscriptionService = {
 							let pluginOpts = "v2ray-plugin;mode=websocket;mux=0;host=" + host + ";path=" + decodeURIComponent(proxy.currentDynPath) + (isTlsPort ? ";tls" : "");
 							let pluginStr = encodeURIComponent(pluginOpts);
 							const ssTls = isTlsPort ? "&sni=" + host + "&alpn=http%2F1.1&fp=" + fp : "";
-							links.push("ss://" + methodPass + "@" + safeIp + ":" + portStr + "/?plugin=" + pluginStr + ssTls + userFrag + "#" + encodeURIComponent(ssRemark));
+							links.push("ss://" + methodPass + "@" + safeIp + ":" + portStr + "/?plugin=" + pluginStr + ssTls + ssFrag + "#" + encodeURIComponent(ssRemark));
 						}
 					});
 				});
@@ -11373,6 +11443,24 @@ const COMMON_SHARED_FUNCS_JS = `
 				: (window.statusUser || null);
 			if (!user) return '';
 			const host = window.location.hostname || window.location.host;
+			// v1.44.0: same fragment rules as server subscription.
+			function bwClientFragRange(value, min, max) { if (typeof value === 'number') value = String(value); const m = String(value == null ? '' : value).trim().match(/^(\d+)(?:-(\d+))?$/); if (!m) return null; const lo = Number(m[1]), hi = m[2] === undefined ? lo : Number(m[2]); if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || lo < min || hi > max || lo > hi) return null; return lo === hi ? String(lo) : lo + '-' + hi; }
+			function bwClientFragmentParams(u, isTls, allowFm) {
+				let advanced = null;
+				try { const parsed = JSON.parse(String(u.advanced_frag || '').trim()); const keys = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? Object.keys(parsed) : []; let masks = 0, valid = keys.length > 0 && keys.every(function(k) { return k === 'tcp' || k === 'udp'; });
+					for (const k of keys) { if (!Array.isArray(parsed[k]) || parsed[k].length > 10) valid = false; else for (const mask of parsed[k]) { masks++; const st = mask && mask.settings !== undefined ? mask.settings : {}; if (!mask || typeof mask !== 'object' || Array.isArray(mask) || !/^[a-z][a-z0-9_-]*$/i.test(String(mask.type || '')) || !st || typeof st !== 'object' || Array.isArray(st)) valid = false; else if (String(mask.type).toLowerCase() === 'fragment') { if (st.packets !== undefined && st.packets !== 'tlshello' && !bwClientFragRange(st.packets, 1, 100)) valid = false; for (const f of ['lengths','delays']) if (st[f] !== undefined && (!Array.isArray(st[f]) || !st[f].length || st[f].length > 20 || st[f].some(function(v) { return !bwClientFragRange(v, 0, f === 'lengths' ? 100000 : 10000); }))) valid = false; if (st.maxSplit !== undefined && !bwClientFragRange(st.maxSplit, 0, 1000)) valid = false; } } }
+					if (valid && masks) advanced = JSON.stringify(parsed);
+				} catch (e) {}
+				if (advanced && allowFm) return '&fm=' + encodeURIComponent(advanced);
+				const lenRaw = String(u.frag_len == null ? '' : u.frag_len).trim(), intRaw = String(u.frag_int == null ? '' : u.frag_int).trim();
+				if (!lenRaw || !intRaw) return '';
+				const len = bwClientFragRange(lenRaw, 1, 100000), int = bwClientFragRange(intRaw, 0, 10000);
+				if (!len || !int) return '';
+				let out = '&fragment=' + encodeURIComponent(len + ',' + int + (isTls ? ',tlshello' : ''));
+				if (isTls && allowFm) out += '&fm=' + encodeURIComponent(JSON.stringify({ tcp: [{ type: 'fragment', settings: { packets: 'tlshello', lengths: [len], delays: [int], maxSplit: '0' } }] }));
+				return out;
+			}
+
 			var ips = [host];
 			if (user.ips) {
 				const parsedIps = user.ips.split('\\n').map(function(ip) { return ip.trim(); }).filter(function(ip) { return ip.length > 0; });
@@ -11445,12 +11533,11 @@ links.push('vle' + 'ss://' + (user.uuid || '') + '@0.0.0.0:1?encryption=none&sec
 						let protoCounts = { UDP: 0, TCP: 0, DOH: 0, UNK: 0 };
 						echList.forEach((echItem, echIdx) => {
 							if (!isTlsPort && echIdx > 0) return;
-							let userFrag = "";
-							if (user.frag_len && user.frag_int) userFrag += "&fragment=" + encodeURIComponent(user.frag_len + "," + user.frag_int + (isTlsPort ? ",tlshello" : ""));
-							if (user.advanced_frag) userFrag += "&fm=" + encodeURIComponent(user.advanced_frag);
-							if (isTlsPort && user.cipher_suites) userFrag += "&cs=" + encodeURIComponent(user.cipher_suites);
-							if (user.tls_mask) userFrag += "&mask=" + encodeURIComponent(user.tls_mask);
-							if (isTlsPort && echItem) userFrag += "&ech=" + encodeURIComponent(echItem);
+							let userFrag = bwClientFragmentParams(user, isTlsPort, true);
+							let ssFrag = bwClientFragmentParams(user, isTlsPort, false);
+							if (isTlsPort && user.cipher_suites) { userFrag += "&cs=" + encodeURIComponent(user.cipher_suites); ssFrag += "&cs=" + encodeURIComponent(user.cipher_suites); }
+							if (user.tls_mask) { userFrag += "&mask=" + encodeURIComponent(user.tls_mask); ssFrag += "&mask=" + encodeURIComponent(user.tls_mask); }
+							if (isTlsPort && echItem) { userFrag += "&ech=" + encodeURIComponent(echItem); ssFrag += "&ech=" + encodeURIComponent(echItem); }
 							const tlsParams = isTlsPort ? ("&insecure=0&fp=" + fp + "&alpn=http/1.1&allowInsecure=0&sni=" + host) : "";
 							let echSuffix = "";
 							if (echList.length > 1 && echItem) {
@@ -11475,7 +11562,7 @@ links.push('vle' + 'ss://' + (user.uuid || '') + '@0.0.0.0:1?encryption=none&sec
 								let pluginOpts = "v2ray-plugin;mode=websocket;mux=0;host=" + host + ";path=" + decodeURIComponent(proxy.currentDynPath) + (isTlsPort ? ";tls" : "");
 							let pluginStr = encodeURIComponent(pluginOpts);
 								const ssTls = isTlsPort ? "&sni=" + host + "&alpn=http%2F1.1&fp=" + fp : "";
-								links.push("ss://" + methodPass + "@" + safeIp + ":" + portStr + "/?plugin=" + pluginStr + ssTls + userFrag + "#" + encodeURIComponent(ssRemark));
+								links.push("ss://" + methodPass + "@" + safeIp + ":" + portStr + "/?plugin=" + pluginStr + ssTls + ssFrag + "#" + encodeURIComponent(ssRemark));
 							}
 						});
 					});
@@ -14507,7 +14594,7 @@ const HTML_TEMPLATES = {
 								</div>
 								<div id="advanced-settings-container" class="hidden opacity-50 pointer-events-none transition-opacity duration-300 p-4 border-t border-zinc-100 dark:border-amoled-border space-y-3 bg-white dark:bg-zinc-900">
 									<div>
-										<label class="block text-[10px] font-bold text-gray-500 dark:text-zinc-400 mb-1">Advanced Fragment (fm JSON)</label>
+										<label class="block text-[10px] font-bold text-gray-500 dark:text-zinc-400 mb-1">Advanced Fragment (fm JSON) — در صورت معتبر بودن اولویت دارد و فرگمنت ساده دوباره اضافه نمی‌شود</label>
 										<input type="text" id="input-advanced-frag" placeholder="{&quot;tcp&quot;: [{&quot;type&quot;: &quot;fragment&quot;..." dir="ltr" class="w-full px-3 py-2 bg-gray-50 dark:bg-amoled-input border border-gray-200 dark:border-amoled-border rounded-lg focus:outline-none focus:ring-1 focus:ring-zinc-500 text-[10px] font-mono text-gray-800 dark:text-zinc-100 placeholder-gray-400">
 									</div>
 									<div>
@@ -22528,8 +22615,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.43.0';
+		const CURRENT_VERSION = '1.44.0';
 		const CHANGELOG = {
+			'1.44.0': 'فرگمنت واقعی برای v2rayNG و PattNG و PattN: از طول و فاصله فرگمنت ساده برای VLESS و Trojan روی TLS پارامتر fm با FinalMask معتبر ساخته می‌شود و فرگمنت قدیمی برای کلاینت‌های سازگار می‌ماند؛ Advanced Fragment معتبر اولویت دارد و فرگمنت ساده دوباره اضافه نمی‌شود تا دوبار اعمال نشود، بازه‌ها و JSON پیشرفته در سرور اعتبارسنجی و مقدار نامعتبر رد یا از کانفیگ حذف می‌شود، تولید ساب و کپی و تست یکی شد و روی پورت غیر TLS فرگمنت ساخته‌شده اضافه نمی‌شود؛ ثنایی فقط‌خواندنی ماند',
 			'1.43.0': 'لیست آی‌پی تمیز واحد شد؛ فقط در تغییر کاربر کلی ویرایش و روی همه کاربران لوکال اعمال می‌شود، تنظیمات و ساخت و ویرایش و تنظیم سریع فقط تعداد و میانبر دارند، اسکنر ادمین نتیجه را به تغییر کلی می‌فرستد و کاربر جدید و آینه همان لیست را می‌گیرند',
 			'1.42.0': 'صفحه عمومی اسکنر آی‌پی تمیز برای مشتری در مسیر /scanner بدون ورود و بدون دسترسی به پنل و تنظیمات و ثنایی و بدون اعمال روی تنظیمات؛ لیست آی‌پی قبل از تست دیده و کپی و دانلود می‌شود، تعداد و بازه و پورت و آی‌پی دلخواه قابل تغییر است و تست کامل از مرورگر و اینترنت مشتری بدون هیچ درخواست به ورکر هنگام اسکن اجرا می‌شود و نتیجه انتخاب و کپی و دانلود دارد؛ دکمه کپی لینک اسکنر مشتری در پنل ادمین آمد و اسکنر ادمین و روش قدیمی ماندند',
 			'1.41.1': 'اجازه @ در نام کاربر لوکال در ساخت و ویرایش و تغییر نام؛ لینک ساب و وضعیت و انتشار خارجی نام را کدگذاری‌شده می‌برند تا کاربرهای موجود و جدید هر دو سالم کار کنند و ثنایی فقط‌خواندنی ماند',
