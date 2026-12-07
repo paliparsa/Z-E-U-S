@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.37.0";
+const BLUE_WORKER_VERSION = "1.37.1";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -11938,26 +11938,38 @@ const HTML_TEMPLATES = {
 			.bw-new-user{padding:0 .75rem}
 			.bw-new-user .bw-new-user-text{display:none}
 		}
-		.bw-dash-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem;margin-top:.5rem}
-		.bw-dash-card{min-width:0;background:#fff;border:1px solid #e4e4e7;border-radius:16px;padding:.65rem .75rem;box-sizing:border-box;color:#09090b;font-family:inherit;text-align:start}
+		.bw-dash-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem;margin-top:.6rem;align-items:stretch}
+		.bw-dash-card{display:flex;flex-direction:column;gap:.3rem;min-width:0;min-height:7rem;height:100%;background:#fff;border:1px solid #e4e4e7;border-radius:16px;padding:.8rem .9rem;box-sizing:border-box;color:#09090b;font-family:inherit;text-align:start;animation:bwDashIn .45s ease both}
+		.bw-dash-grid>.bw-dash-card:nth-child(2){animation-delay:.05s}.bw-dash-grid>.bw-dash-card:nth-child(3){animation-delay:.1s}.bw-dash-grid>.bw-dash-card:nth-child(4){animation-delay:.15s}
+		@keyframes bwDashIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 		html.dark .bw-dash-card{background:#000;border-color:#27272a;color:#fff}
-		button.bw-dash-card{cursor:pointer}button.bw-dash-card:hover{background:#f4f4f5}html.dark button.bw-dash-card:hover{background:#141414}
-		.bw-dash-label{display:flex;align-items:center;gap:.45rem;font-size:.68rem;font-weight:900;color:#71717a;min-height:24px}
+		button.bw-dash-card{cursor:pointer;transition:transform .18s ease,background .18s ease,border-color .18s ease}button.bw-dash-card:hover{background:#f4f4f5;transform:translateY(-2px)}button.bw-dash-card:active{transform:scale(.985)}html.dark button.bw-dash-card:hover{background:#141414}
+		.bw-dash-label{display:flex;align-items:center;gap:.45rem;font-size:.72rem;font-weight:900;color:#71717a;min-height:24px}
 		.bw-dash-label svg{width:18px;height:18px;flex:0 0 18px}
-		.bw-dash-value{font-size:1.05rem;font-weight:900;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-		.bw-dash-sub{font-size:.68rem;font-weight:700;color:#a1a1aa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-live-dot{width:8px;height:8px;border-radius:9999px;background:#16a34a;flex:0 0 8px;animation:bwLivePulse 1.8s ease-in-out infinite}
+		@keyframes bwLivePulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.8)}}
+		.bw-dash-value{display:block;font-size:1.25rem;font-weight:900;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;unicode-bidi:isolate}
+		.bw-dash-sub{display:block;font-size:.72rem;font-weight:700;line-height:1.5;color:#a1a1aa;overflow-wrap:anywhere}
 		.bw-dash-wide{grid-column:span 2}
-		.bw-dash-events{display:flex;flex-direction:column;gap:.35rem;margin-top:.35rem}
-		.bw-dash-event{display:flex;gap:.5rem;align-items:baseline;font-size:.72rem;font-weight:700;min-width:0}
-		.bw-dash-event time{color:#a1a1aa;white-space:nowrap}.bw-dash-event span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-dash-events{display:flex;flex-direction:column;gap:.45rem;margin-top:.35rem}
+		.bw-dash-event{display:flex;gap:.5rem;align-items:flex-start;font-size:.75rem;font-weight:700;line-height:1.6;min-width:0;width:100%;background:none;border:0;padding:.15rem 0;color:inherit;font-family:inherit;text-align:start;cursor:pointer}
+		.bw-dash-event time{color:#a1a1aa;white-space:nowrap;flex:0 0 auto}.bw-dash-event span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-dash-event.is-open span{white-space:normal;overflow-wrap:anywhere}
 		.bw-dash-event.is-error{color:#dc2626}html.dark .bw-dash-event.is-error{color:#f87171}
-		.bw-dash-quick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin-top:.5rem}
+		.bw-dash-quick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem;margin-top:.6rem}
+		.bw-dash-quick-btn{display:flex;align-items:center;gap:.65rem;min-height:4.2rem;padding:.7rem .85rem;border-radius:16px;border:1px solid #e4e4e7;background:#fff;color:#09090b;font-family:inherit;text-align:start;cursor:pointer;transition:transform .18s ease,background .18s ease;animation:bwDashIn .45s ease both}
+		.bw-dash-quick-btn:hover{background:#f4f4f5;transform:translateY(-2px)}.bw-dash-quick-btn:active{transform:scale(.985)}
+		html.dark .bw-dash-quick-btn{background:#000;border-color:#27272a;color:#fff}html.dark .bw-dash-quick-btn:hover{background:#141414}
+		.bw-dash-quick-btn svg{width:22px;height:22px;flex:0 0 22px}
+		.bw-dash-quick-btn b{display:block;font-size:.85rem}.bw-dash-quick-btn small{display:block;font-size:.68rem;font-weight:700;color:#a1a1aa;line-height:1.5}
+		.bw-stats-refresh[aria-busy="true"] svg{animation:bwSpin .8s linear infinite}
+		@keyframes bwSpin{to{transform:rotate(360deg)}}
 		.bw-dash-warn{display:none;margin-top:.5rem;border:1px solid #fca5a5;background:#fef2f2;color:#991b1b;border-radius:14px;padding:.6rem .8rem;font-size:.75rem;font-weight:900}
 		html.dark .bw-dash-warn{background:rgba(153,27,27,.25);color:#fca5a5;border-color:rgba(248,113,113,.45)}
 		.bw-dash-warn.is-on{display:block}
-		@media (max-width:1024px){.bw-dash-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.bw-dash-quick{grid-template-columns:repeat(2,minmax(0,1fr))}}
+		@media (max-width:1280px){.bw-dash-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.bw-dash-quick{grid-template-columns:repeat(2,minmax(0,1fr))}}
 		@media (max-width:640px){.bw-dash-grid{grid-template-columns:minmax(0,1fr)}.bw-dash-wide{grid-column:span 1}.bw-dash-quick{grid-template-columns:minmax(0,1fr)}}
-		@media (prefers-reduced-motion:reduce){.bw-topbar *,.bw-stats-section *{transition:none!important;animation:none!important}}
+		@media (prefers-reduced-motion:reduce){.bw-topbar *,.bw-stats-section *,.bw-dash-card,.bw-dash-quick-btn,.bw-live-dot,.bw-stats-refresh svg{transition:none!important;animation:none!important}}
 
 
 		/* v1.36.0 sidebar layout (Sanaei-style): fixed left menu,
@@ -13103,7 +13115,7 @@ const HTML_TEMPLATES = {
 			</div>
 			<div class="bw-dash-grid" aria-label="وضعیت سیستم">
 				<button type="button" class="bw-dash-card" onclick="bwOpenSettingsTab('system')"><span class="bw-dash-label"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/></svg>وضعیت پنل</span><span class="bw-dash-value" dir="ltr">v${BLUE_WORKER_VERSION}</span><span class="bw-dash-sub" id="dash-update-state">بررسی آپدیت دستی است</span></button>
-				<button type="button" class="bw-dash-card" onclick="bwOpenSettingsTab('xui')"><span class="bw-dash-label"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>اتصال ثنایی</span><span class="bw-dash-value" id="dash-xui-status">در حال بررسی</span><span class="bw-dash-sub">تنظیمات ثنایی و همگام‌سازی</span></button>
+				<button type="button" class="bw-dash-card" onclick="bwOpenSettingsTab('xui')"><span class="bw-dash-label"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg><span class="bw-live-dot" aria-hidden="true"></span>اتصال ثنایی</span><span class="bw-dash-value" id="dash-xui-status">در حال بررسی</span><span class="bw-dash-sub">تنظیمات ثنایی و همگام‌سازی</span></button>
 				<button type="button" class="bw-dash-card" onclick="openPlacementModal()"><span class="bw-dash-label"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0zM3 12h18"/></svg>ریجن فعلی</span><span class="bw-dash-value" id="dash-region" dir="ltr">—</span><span class="bw-dash-sub">تغییر ریجن پنل</span></button>
 				<button type="button" class="bw-dash-card" onclick="bwOpenSettingsTab('system')"><span class="bw-dash-label"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>توکن کلودفلر</span><span class="bw-dash-value" id="dash-token-status">در حال بررسی</span><span class="bw-dash-sub">تنظیمات سیستم</span></button>
 			</div>
@@ -13115,16 +13127,16 @@ const HTML_TEMPLATES = {
 			</div>
 			<div id="dash-warnings" class="bw-dash-warn" role="alert"></div>
 			<div class="bw-dash-grid" aria-label="همگام‌سازی و رویدادها">
-				<button type="button" class="bw-dash-card bw-dash-wide" onclick="bwShowSection('sync')"><span class="bw-dash-label">وضعیت همگام‌سازی</span><span class="bw-dash-value" id="dash-sync-status">کاری در حال اجرا نیست</span><span class="bw-dash-sub">همگام‌سازی کلی و لینک‌های ساب</span></button>
+				<button type="button" class="bw-dash-card bw-dash-wide" onclick="bwShowSection('sync')"><span class="bw-dash-label"><span class="bw-live-dot" aria-hidden="true"></span>وضعیت همگام‌سازی</span><span class="bw-dash-value" id="dash-sync-status">کاری در حال اجرا نیست</span><span class="bw-dash-sub">همگام‌سازی کلی و لینک‌های ساب</span></button>
 				<div class="bw-dash-card bw-dash-wide"><span class="bw-dash-label">آخرین رویدادها</span><div class="bw-dash-events" id="dash-events"><span class="bw-dash-sub">رویدادی ثبت نشده است</span></div></div>
 			</div>
 			<div class="bw-dash-quick" aria-label="دسترسی سریع">
-				<button type="button" class="bw-section-btn" onclick="bwShowSection('create')">ساخت کاربر</button>
-				<button type="button" class="bw-section-btn" onclick="syncXuiLocalNow()">همگام‌سازی کلی</button>
-				<button type="button" class="bw-section-btn" onclick="syncExternalLinksNow()">همگام‌سازی لینک‌های ساب</button>
-				<button type="button" class="bw-section-btn" onclick="openTgProxyModal()">پروکسی تلگرام</button>
-				<button type="button" class="bw-section-btn" onclick="openPlacementModal()">تغییر ریجن</button>
-				<button type="button" class="bw-section-btn" onclick="bwOpenSettingsTab('xui')">تنظیمات ثنایی</button>
+				<button type="button" class="bw-dash-quick-btn" onclick="bwShowSection('create')"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span><b>ساخت کاربر</b><small>مستقیم، تک‌مکانه یا چندمکانه</small></span></button>
+				<button type="button" class="bw-dash-quick-btn" onclick="syncXuiLocalNow()"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg><span><b>همگام‌سازی کلی</b><small>کاربران و مصرف ثنایی</small></span></button>
+				<button type="button" class="bw-dash-quick-btn" onclick="syncExternalLinksNow()"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg><span><b>همگام‌سازی لینک‌های ساب</b><small>لینک اکسترنال مشتری‌ها</small></span></button>
+				<button type="button" class="bw-dash-quick-btn" onclick="openTgProxyModal()"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg><span><b>پروکسی تلگرام</b><small>ساخت و مدیریت پروکسی</small></span></button>
+				<button type="button" class="bw-dash-quick-btn" onclick="openPlacementModal()"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0zM3 12h18"/></svg><span><b>تغییر ریجن</b><small>محل اجرای پنل</small></span></button>
+				<button type="button" class="bw-dash-quick-btn" onclick="bwOpenSettingsTab('xui')"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/></svg><span><b>تنظیمات ثنایی</b><small>اتصال و همگام‌سازی</small></span></button>
 			</div>
 		</div>
 	</section>
@@ -17583,7 +17595,7 @@ async function executeRocketCreate() {
 			const d = data && data.dashboard;
 			if (d) {
 				window.bwDashData = d;
-				const set = function(id, v) { const el = document.getElementById(id); if (el) el.textContent = v; };
+				const set = function(id, v) { const el = document.getElementById(id); if (!el) return; const num = Number(v); if (!Number.isFinite(num) || window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof requestAnimationFrame !== 'function') { el.textContent = v; return; } const from = Number(el.dataset.bwCount || 0); el.dataset.bwCount = num; const t0 = performance.now(); const tick = function(t) { const p = Math.min(1, (t - t0) / 600); el.textContent = Math.round(from + (num - from) * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(tick); }; requestAnimationFrame(tick); };
 				set('dash-active-users', d.activeUsers); set('dash-expired-users', d.expiredUsers); set('dash-inactive-users', d.inactiveUsers);
 				set('dash-online-users', data.onlineTotal || 0); set('dash-xui-clients', d.xuiClients); set('dash-xui-linked', d.xuiLinkedClients);
 				const fmt = function(gb) { return gb < 1 ? Math.round(gb * 1024) + ' MB' : gb.toFixed(2) + ' GB'; };
@@ -17591,7 +17603,7 @@ async function executeRocketCreate() {
 				const box = document.getElementById('dash-events');
 				if (box) {
 					const esc = function(v) { return String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
-					box.innerHTML = (d.events && d.events.length) ? d.events.map(function(ev) { return '<div class="bw-dash-event' + (ev.level === 'error' ? ' is-error' : '') + '"><time>' + esc(ev.ts ? new Date(ev.ts).toLocaleTimeString('fa-IR') : '') + '</time><span>' + esc(ev.message || ev.event || '') + '</span></div>'; }).join('') : '<span class="bw-dash-sub">رویدادی ثبت نشده است</span>';
+					box.innerHTML = (d.events && d.events.length) ? d.events.map(function(ev) { return '<button type="button" class="bw-dash-event' + (ev.level === 'error' ? ' is-error' : '') + '" onclick="this.classList.toggle(&#39;is-open&#39;)" aria-label="نمایش کامل رویداد"><time>' + esc(ev.ts ? new Date(ev.ts).toLocaleTimeString('fa-IR') : '') + '</time><span>' + esc(ev.message || ev.event || '') + '</span></button>'; }).join('') : '<span class="bw-dash-sub">رویدادی ثبت نشده است</span>';
 				}
 			}
 			const warns = [];
@@ -22174,8 +22186,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.37.0';
+		const CURRENT_VERSION = '1.37.1';
 		const CHANGELOG = {
+			'1.37.1': 'اصلاح و انیمیشن داشبورد: کارت‌های سه‌ردیفه بدون هم‌پوشانی متن و عدد، تبلت دو ستونه، رویدادهای خوانا و قابل بازشدن، کارت همگام‌سازی هم‌قد، دسترسی سریع با آیکون و توضیح و انیمیشن سبک ورود و شمارش و نوار سهمیه با احترام به کاهش حرکت؛ هیچ منطق یا درخواست اضافه‌ای ساخته نشد',
 			'1.37.0': 'داشبورد شبیه ثنایی با دیزاین سیاه‌وسفید و آیکون SVG خودمان: وضعیت سیستم و نسخه و ثنایی و ریجن و توکن، سهمیه واقعی درخواست و D1 با نوار پیشرفت، آمار اصلی قابل کلیک با فیلتر آماده، وضعیت همگام‌سازی و آخرین رویدادها و دسترسی سریع و هشدارهای واقعی؛ داده از همان آمار موجود بدون درخواست اضافه به ثنایی یا کلودفلر و بدون عدد ساختگی CPU و RAM؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',
 			'1.36.3': 'فیکس کامل بستن منو: منوی بسته در همه بخش‌ها و همه پلتفرم‌ها کاملاً از صفحه خارج می‌شود و هیچ فضایی از محتوا نمی‌گیرد؛ نوار باریک باقی‌مانده حذف شد، تبلت و گوشی کشوی بسته پیش‌فرض و دسکتاپ بستن کامل با حفظ وضعیت دارند و بازکردن با دکمه منوی هدر است؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',
 			'1.36.2': 'فیکس واکنش‌گرایی تبلت و گوشی: در تبلت افقی محتوا کنار منوی باریک می‌نشیند و بریده نمی‌شود و کارت‌ها تا عرض دسکتاپ حداکثر دو ستونه‌اند، کپسول ثنایی در منوی باریک فقط نقطه وضعیت است، سربرگ کشو هم‌پوشانی ندارد و ایموجی تبلیغات SVG شد؛ گوشی عمودی و افقی کشوی بسته پیش‌فرض با کارت تک‌ستونه یا حداکثر دو ستونه دارد؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',

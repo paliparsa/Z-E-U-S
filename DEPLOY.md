@@ -346,6 +346,7 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.37.1 Dashboard polish + light animation (no overlap, tablet 2-col, expandable events).
 1.37.0 Sanaei-like dashboard (own monochrome/SVG design).
 System status cards (panel version/update, Sanaei connection,
 region, Cloudflare token), real Cloudflare request and D1 quota
