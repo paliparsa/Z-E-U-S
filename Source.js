@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.36.1";
+const BLUE_WORKER_VERSION = "1.36.2";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -11960,7 +11960,8 @@ const HTML_TEMPLATES = {
 		.bw-sidebar-foot{margin-top:auto;padding-top:.7rem;border-top:1px solid #e4e4e7;display:flex;flex-direction:column;gap:.25rem}
 		html.dark .bw-sidebar-foot{border-top-color:#27272a}
 		.bw-sidebar-foot .bw-nav-item svg{width:20px;height:20px}
-		#bw-topbar,.bw-stats-section,#panel-ads-banner{margin-left:15.5rem}
+		#bw-topbar,.bw-stats-section{margin-left:15.5rem;width:calc(100% - 15.5rem);box-sizing:border-box}
+		#panel-ads-banner{margin-left:15.5rem;max-width:calc(100% - 15.5rem);box-sizing:border-box}
 		main.max-w-6xl{margin-left:calc(15.5rem + max(0px,(100% - 15.5rem - 72rem)/2));margin-right:auto}
 		.bw-page-title{font-size:1.05rem;font-weight:900;color:#09090b;margin:0;white-space:nowrap}
 		html.dark .bw-page-title{color:#fff}
@@ -11977,8 +11978,12 @@ const HTML_TEMPLATES = {
 		body.bw-sidebar-rail .bw-nav-item{flex-direction:column;gap:.2rem;font-size:.62rem;padding:.45rem .2rem;text-align:center}
 		body.bw-sidebar-rail .bw-nav-sub{padding-inline-start:.2rem;font-size:.6rem}
 		body.bw-sidebar-rail .bw-nav-count{margin:0}
-		body.bw-sidebar-rail .bw-sidebar .bw-xui-capsule{font-size:.6rem;padding:.25rem .2rem}
-		body.bw-sidebar-rail #bw-topbar,body.bw-sidebar-rail .bw-stats-section,body.bw-sidebar-rail #panel-ads-banner{margin-left:5rem}
+		body.bw-sidebar-rail .bw-sidebar .bw-xui-capsule{font-size:.6rem;padding:.25rem .2rem;min-height:44px}
+		body.bw-sidebar-rail #bw-xui-status-text{display:none}
+		.bw-brand-text{min-width:0;flex:1 1 auto;overflow:hidden}
+		.bw-brand-name,.bw-brand-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		body.bw-sidebar-rail #bw-topbar,body.bw-sidebar-rail .bw-stats-section{margin-left:5rem;width:calc(100% - 5rem)}
+		body.bw-sidebar-rail #panel-ads-banner{margin-left:5rem;max-width:calc(100% - 5rem)}
 		body.bw-sidebar-rail main.max-w-6xl{margin-left:calc(5rem + max(0px,(100% - 5rem - 72rem)/2))}
 		.bw-sidebar{transition:width .2s ease,transform .2s ease}
 		.bw-sidebar-scrim{display:none}
@@ -11998,19 +12003,29 @@ const HTML_TEMPLATES = {
 		html.dark .bw-sidebar :focus-visible,html.dark .bw-section-panel :focus-visible{outline-color:#fff}
 		@media (min-width:641px) and (max-width:1279px){
 			.bw-sidebar{width:5rem;padding:.8rem .45rem}
-			#bw-topbar,.bw-stats-section,#panel-ads-banner{margin-left:5rem}
-			main.max-w-6xl{margin-left:5rem;margin-right:0;max-width:none}
+			#bw-topbar,.bw-stats-section{margin-left:5rem;width:calc(100% - 5rem)}
+			#panel-ads-banner{margin-left:5rem;max-width:calc(100% - 5rem)}
+			main.max-w-6xl{margin-left:5rem;margin-right:0;max-width:none;width:calc(100% - 5rem);box-sizing:border-box}
 			body.bw-sidebar-open .bw-sidebar{width:min(17rem,85vw);padding:.8rem .7rem calc(.8rem + env(safe-area-inset-bottom));z-index:80}
 			body.bw-sidebar-open .bw-sidebar-scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:70}
+			body.bw-sidebar-open .bw-sidebar-toggle{display:none}
+			.bw-xui-scope .bw-xui-grid,.bw-xui-skeleton{grid-template-columns:repeat(2,minmax(0,1fr))}
+			.bw-users-list,.bw-skeleton{grid-template-columns:repeat(2,minmax(0,1fr))}
 		}
-		@media (max-width:640px){
+		@media (max-width:640px),(max-height:500px) and (orientation:landscape) and (max-width:1024px){
 			.bw-sidebar,body.bw-sidebar-rail .bw-sidebar{width:min(17rem,85vw);padding:.8rem .7rem calc(.8rem + env(safe-area-inset-bottom));transform:translateX(-105%);z-index:80}
 			body.bw-sidebar-open .bw-sidebar{transform:translateX(0)}
 			.bw-sidebar-scrim{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:70;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s ease,visibility .2s}
 			body.bw-sidebar-open .bw-sidebar-scrim{display:block;opacity:1;visibility:visible;pointer-events:auto}
 			#bw-topbar,.bw-stats-section,#panel-ads-banner,body.bw-sidebar-rail #bw-topbar,body.bw-sidebar-rail .bw-stats-section,body.bw-sidebar-rail #panel-ads-banner{margin-left:0}
-			main.max-w-6xl,body.bw-sidebar-rail main.max-w-6xl{margin-left:auto;margin-right:auto}
+			main.max-w-6xl,body.bw-sidebar-rail main.max-w-6xl{margin-left:auto;margin-right:auto;width:100%;box-sizing:border-box}
+			#bw-topbar,.bw-stats-section{width:100%}
+			#panel-ads-banner{max-width:100%}
+			.bw-sidebar-toggle{display:none}
+			.bw-sidebar-brand{gap:.45rem}
+			.bw-version{flex:0 1 auto;min-width:0}
 		}
+		@media (max-height:500px) and (orientation:landscape) and (min-width:641px) and (max-width:1024px){.bw-xui-scope .bw-xui-grid,.bw-xui-skeleton,.bw-users-list,.bw-skeleton{grid-template-columns:repeat(2,minmax(0,1fr))}html{font-size:14.5px}}
 		@media (prefers-reduced-motion:reduce){.bw-sidebar,.bw-sidebar-scrim{transition:none!important}}
 
 		/* v1.14.0 user lists: unified glass cards, login/topbar language */
@@ -12420,11 +12435,11 @@ const HTML_TEMPLATES = {
 		.bw-bulk-bar .bw-bulk-btn.bw-danger{color:#f87171;border-color:#f87171;background:transparent}
 		html.dark .bw-bulk-bar .bw-bulk-btn.bw-danger{color:#dc2626;border-color:#dc2626}
 		.bw-bulk-bar #bulk-selected-count{color:inherit!important}
-		@media (min-width:640px) and (max-width:1024px){
+		@media (min-width:640px) and (max-width:1279px){
 			.bw-users-list{grid-template-columns:repeat(2,minmax(0,1fr))}
 			.bw-skeleton{grid-template-columns:repeat(2,minmax(0,1fr))}
 		}
-		@media (min-width:1025px){
+		@media (min-width:1280px){
 			.bw-local-frame .bw-user-card{grid-template-columns:3.2rem minmax(11rem,1fr) minmax(0,2.4fr);grid-template-areas:"rail identity metrics" "rail meta footer";grid-template-rows:auto 1fr;min-height:282px}
 			.bw-card-rail{flex-direction:column;justify-content:flex-start}
 			.bw-card-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -12586,7 +12601,7 @@ const HTML_TEMPLATES = {
 			.bw-xui-scope .bw-xui-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 			.bw-xui-skeleton{grid-template-columns:repeat(2,minmax(0,1fr))}
 		}
-		@media (min-width:1025px){
+		@media (min-width:1280px){
 			.bw-xui-scope .bw-xui-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 			.bw-xui-skeleton{grid-template-columns:repeat(3,minmax(0,1fr))}
 		}
@@ -19660,7 +19675,7 @@ function downloadBlueWorkerSource() {
 				const html = await res.text();
 				const trimmed = html.trim();
 				if (trimmed.length > 0 && !trimmed.startsWith('<!DOCTYPE') && !trimmed.toLowerCase().includes('<title>404')) {
-					content.innerHTML = sanitizeRemoteHtml(trimmed);
+					content.innerHTML = sanitizeRemoteHtml(trimmed).replace(/\u{1F4E3}|\u{1F4E2}/gu, '<svg class="bw-ads-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block;vertical-align:-4px"><path d="M3 11l14-6v14L3 13v-2z"/><path d="M7 13v5a2 2 0 004 0v-3"/></svg>');
 					banner.classList.remove('hidden');
 					return;
 				}
@@ -21601,7 +21616,7 @@ window.fillPatternihaValues = function() {
 			} finally { if (el) { el.disabled = false; el.innerText = oldText || 'تلاش دوباره اکسترنال ساب'; } }
 		}
 
-		function bwSidebarWidth() { return (typeof window !== 'undefined' && window.innerWidth) || 1280; }
+		function bwSidebarWidth() { const w = (typeof window !== 'undefined' && window.innerWidth) || 1280; const h = (typeof window !== 'undefined' && window.innerHeight) || 800; return (h <= 500 && w > h && w <= 1024) ? 640 : w; }
 		function bwSidebarCollapsedPref() { try { return localStorage.getItem('blue_worker_sidebar_collapsed') === '1'; } catch (e) { return false; } }
 		function bwApplySidebar(openOverlay) {
 			const w = bwSidebarWidth();
@@ -22074,8 +22089,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.36.1';
+		const CURRENT_VERSION = '1.36.2';
 		const CHANGELOG = {
+			'1.36.2': 'فیکس واکنش‌گرایی تبلت و گوشی: در تبلت افقی محتوا کنار منوی باریک می‌نشیند و بریده نمی‌شود و کارت‌ها تا عرض دسکتاپ حداکثر دو ستونه‌اند، کپسول ثنایی در منوی باریک فقط نقطه وضعیت است، سربرگ کشو هم‌پوشانی ندارد و ایموجی تبلیغات SVG شد؛ گوشی عمودی و افقی کشوی بسته پیش‌فرض با کارت تک‌ستونه یا حداکثر دو ستونه دارد؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',
 			'1.36.1': 'بستن و جمع‌کردن منو و بهینه‌سازی پلتفرم‌ها: دسکتاپ منو به نوار باریک آیکونی جمع و وضعیتش بعد از رفرش حفظ می‌شود، موبایل کشو با دکمه بستن و انتخاب بخش و لمس بیرون و Escape و کشیدن به چپ بسته می‌شود و لایه‌ای روی صفحه نمی‌ماند، تبلت و لپ‌تاپ باریک منوی باریک پیش‌فرض با بازشدن روی محتوا دارند و چرخش و تغییر اندازه پنجره چیدمان را بدون رفرش درست می‌کند و ایموجی‌های رابط پنل تا حد ممکن با آیکون SVG جایگزین شدند و همه آیتم‌های منو آیکون SVG دارند، پرچم کشورها و ریمارک ساب ماندند؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.36.0': 'چیدمان سایدبار مثل پنل ثنایی: منوی ثابت سمت چپ از بالا تا پایین با بخش‌های جدا داشبورد، کاربران لوکال، کلاینت‌های ثنایی، ساخت کاربر، همگام‌سازی، ابزارها و زیربخش‌های تنظیمات؛ موارد هدر در منو دسته‌بندی شدند و هدر فقط عنوان بخش و نشانگر همگام‌سازی ماند؛ بخش فعلی در آدرس صفحه حفظ می‌شود، وضعیت لیست‌ها هنگام جابه‌جایی می‌ماند، موبایل منوی کشویی و تبلت منوی باریک دارد؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.35.1': 'رفع خواندن سنگین D1 در هر اتصال: جستجوی کاربر رله با uuid و COLLATE NOCASE به‌خاطر ناهماهنگی کالیشن با ایندکس یکتای uuid کل جدول کاربران را اسکن می‌کرد و ۸۸ درصد خواندن‌های D1 را می‌ساخت؛ ایندکس uuid با همان کالیشن با اسکیما یازده اضافه شد تا هر اتصال فقط یک ردیف بخواند؛ جستجوی نام کاربری از قبل ایندکس هم‌کالیشن داشت و قانون فقط‌خواندنی ثنایی بدون تغییر',

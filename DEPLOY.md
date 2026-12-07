@@ -346,6 +346,17 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.36.2 responsive fix (tablet/phone).
+Tablet landscape keeps the narrow rail with content offset by the
+rail width (no clipping/overflow) and cards capped at two columns
+until desktop width; Sanaei capsule is dot-only in the rail;
+drawer header no longer overlaps and the collapse button is hidden
+in the mobile drawer; ads megaphone emoji renders as SVG. Phone
+portrait and short-height landscape use the closed-by-default
+drawer, one column portrait and at most two landscape. Desktop
+unchanged. No sync/quota/Sanaei logic change; Sanaei read-only
+rules unchanged.
+
 1.36.1 menu close + platform optimization.
 Desktop sidebar collapses to an icon rail (persisted across
 refresh); mobile drawer closes via its close button, section
