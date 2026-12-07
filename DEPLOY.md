@@ -346,6 +346,16 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.36.0 sidebar layout (Sanaei-style).
+Fixed left full-height menu with separate sections: dashboard,
+local users, Sanaei clients, create user, sync, tools and the
+four settings subsections; header items categorized into the
+menu, header keeps only the section title and sync indicator.
+Active section persists in the URL hash, list state survives
+section switches, mobile gets a left drawer and tablet a narrow
+icon menu. Popups and all sync/quota/Sanaei logic unchanged;
+Sanaei read-only rules unchanged.
+
 1.35.1 uuid NOCASE index (D1 read fix).
 Relay user lookup uses uuid = ? COLLATE NOCASE, which the binary
 unique uuid index cannot serve, so every connection full-scanned
