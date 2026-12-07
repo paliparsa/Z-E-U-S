@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.39.0";
+const BLUE_WORKER_VERSION = "1.40.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -12024,6 +12024,35 @@ const HTML_TEMPLATES = {
 		.bw-sidebar-scrim{display:none}
 		.bw-section-panel{background:#fff;border:1px solid #e4e4e7;border-radius:18px;padding:1rem;box-sizing:border-box}
 		html.dark .bw-section-panel{background:#000;border-color:#27272a}
+
+		.bw-create-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.8rem}
+		.bw-create-card{display:flex;flex-direction:column;gap:.55rem;align-items:flex-start;text-align:start;padding:1.1rem;border-radius:18px;border:1px solid #e4e4e7;background:#fff;color:#09090b;cursor:pointer;font-family:inherit;animation:bwCreateIn .45s ease both}
+		.bw-create-card:nth-child(2){animation-delay:.06s}.bw-create-card:nth-child(3){animation-delay:.12s}.bw-create-card:nth-child(4){animation-delay:.18s}
+		@keyframes bwCreateIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+		.bw-create-card:hover{transform:translateY(-2px);border-color:#09090b}
+		.bw-create-card svg{width:28px;height:28px}.bw-create-card b{font-size:1rem}.bw-create-card small{color:#71717a;line-height:1.9;font-weight:700}
+		.bw-create-card .bw-create-def{font-size:.72rem;border:1px solid #e4e4e7;border-radius:999px;padding:.2rem .55rem;font-weight:800}
+		html.dark .bw-create-card{background:#0a0a0a;color:#fff;border-color:#262626}html.dark .bw-create-card small{color:#a1a1aa}html.dark .bw-create-card .bw-create-def{border-color:#333}
+		#bw-create-modal .bwcr-card{width:min(58rem,96vw);max-height:94dvh;overflow:auto;background:#fff;color:#09090b;border:1px solid #e4e4e7;border-radius:20px;padding:1.1rem}
+		html.dark #bw-create-modal .bwcr-card{background:#000;color:#fff;border-color:#262626}
+		.bwcr-head{display:flex;justify-content:space-between;align-items:center;gap:1rem}.bwcr-close{min-width:44px;min-height:44px;border-radius:12px;border:1px solid #d4d4d8;background:transparent;color:inherit;cursor:pointer}
+		.bwcr-preview{border:1px solid #09090b;border-radius:16px;padding:.9rem;margin:.9rem 0;background:#fafafa}
+		html.dark .bwcr-preview{background:#0a0a0a;border-color:#fff}
+		.bwcr-preview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.5rem;font-size:.78rem;font-weight:800}
+		.bwcr-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.7rem}
+		.bwcr-field{display:flex;flex-direction:column;gap:.3rem;font-size:.75rem;font-weight:900}
+		.bwcr-field input,.bwcr-field select,.bwcr-field textarea{min-height:44px;border:1px solid #d4d4d8;border-radius:12px;padding:.55rem;background:transparent;color:inherit;font-family:inherit}
+		html.dark .bwcr-field input,html.dark .bwcr-field select,html.dark .bwcr-field textarea{border-color:#333}
+		.bwcr-countries{display:flex;flex-wrap:wrap;gap:.45rem;margin:.6rem 0}
+		.bwcr-country{min-height:44px;border:1px solid #d4d4d8;background:transparent;color:inherit;border-radius:999px;padding:.4rem .7rem;font-weight:900;cursor:pointer;font-family:inherit}
+		.bwcr-country[aria-pressed="true"]{background:#000;color:#fff;border-color:#000}
+		html.dark .bwcr-country{border-color:#333}html.dark .bwcr-country[aria-pressed="true"]{background:#fff;color:#000}
+		.bwcr-status{min-height:1.4rem;font-weight:900;margin:.7rem 0}.bwcr-error{color:#dc2626}.bwcr-ok{color:#16a34a}
+		.bwcr-actions{display:flex;gap:.6rem;flex-wrap:wrap}.bwcr-primary{min-height:48px;flex:1;border-radius:14px;border:1px solid #000;background:#000;color:#fff;font-weight:1000;cursor:pointer;font-family:inherit}
+		html.dark .bwcr-primary{background:#fff;color:#000;border-color:#fff}.bwcr-primary:disabled{opacity:.45}
+		.bwcr-ghost{min-height:48px;border-radius:14px;border:1px solid #d4d4d8;background:transparent;color:inherit;font-weight:900;cursor:pointer;font-family:inherit;padding:0 1rem}
+		@media(max-width:640px){.bw-create-grid{grid-template-columns:1fr}#bw-create-modal{align-items:flex-end!important;padding:0!important}#bw-create-modal .bwcr-card{width:100vw;border-radius:20px 20px 0 0}}
+		@media(prefers-reduced-motion:reduce){.bw-create-card{animation:none;transition:none}}
 		.bw-section-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:.6rem}
 		.bw-section-btn{display:flex;align-items:center;gap:.6rem;min-height:52px;padding:.6rem .9rem;border-radius:14px;border:1px solid #e4e4e7;background:#fff;color:#27272a;font-size:.85rem;font-weight:900;cursor:pointer;font-family:inherit;text-align:start}
 		.bw-section-btn svg{width:20px;height:20px;flex:0 0 20px}
@@ -13256,12 +13285,11 @@ const HTML_TEMPLATES = {
 </div>
 </div>
 
-		<section id="bw-section-create" class="bw-section-panel hidden" aria-label="ساخت کاربر"><div class="bw-section-grid">
-			<button type="button" onclick="createDirectUser(this)" class="bw-section-btn"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zM2 12h20"/></svg><span>مستقیم</span></button>
-			<button type="button" onclick="openPlacementModal()" class="bw-section-btn"><span id="placement-flag-emoji" aria-hidden="true"></span><span>لوکیشن</span></button>
-			<button type="button" onclick="openRocketModal(this)" class="bw-section-btn"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15c5-3 7-8 7-13-5 0-10 2-13 7l-3 7 7-3z"/></svg><span>تک‌لوکیشن</span></button>
-			<button type="button" onclick="quickCreateUser(this)" class="bw-section-btn"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg><span>مولتی‌لوکیشن</span></button>
-			<button type="button" id="bw-new-user-btn" onclick="openCreateModal()" class="bw-section-btn bw-section-primary"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="bw-new-user-text">افزودن دستی</span></button>
+		<section id="bw-section-create" class="bw-section-panel hidden" aria-label="ساخت کاربر"><div class="bw-create-grid">
+			<button type="button" onclick="bwOpenCreateWizard('direct')" class="bw-create-card"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 010 20"/></svg><b>مستقیم</b><small>بدون پروکسی، مستقیم روشن و ریجن فعلی پنل</small><span class="bw-create-def">نامحدود · VLESS · مستقیم روشن</span></button>
+			<button type="button" onclick="bwOpenCreateWizard('single')" class="bw-create-card"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-5.5-7-11a7 7 0 1114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="3"/></svg><b>تک‌مکانه</b><small>یک کشور و بهترین پروکسی اسکن‌شده همان کشور</small><span class="bw-create-def">نامحدود · یک کشور · مسدودسازی تبلیغات</span></button>
+			<button type="button" onclick="bwOpenCreateWizard('multi')" class="bw-create-card"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg><b>چندمکانه</b><small>چند کشور با بهترین پروکسی‌ها و مستقیم روشن</small><span class="bw-create-def">نامحدود · تا ۵ کشور · مستقیم روشن</span></button>
+			<button type="button" id="bw-new-user-btn" onclick="bwOpenCreateWizard('manual')" class="bw-create-card"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>دستی</b><small>فرم کامل با همه تنظیمات و پیش‌نمایش زنده</small><span class="bw-create-def">سفارشی کامل</span></button>
 		</div></section>
 		<section id="bw-section-sync" class="bw-section-panel hidden" aria-label="همگام‌سازی"><div class="bw-section-grid">
 			<button type="button" onclick="syncXuiLocalNow()" class="bw-section-btn bw-section-primary"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg><span>همگام‌سازی کلی</span></button>
@@ -13331,7 +13359,7 @@ const HTML_TEMPLATES = {
 				</div>
 				<div class="bw-tools" aria-label="ابزارهای ساخت کاربر">
 					<span class="bw-tool-group">
-						<button type="button" onclick="createDirectUser(this)" title="افزودن کاربر مستقیم (بدون پروکسی)" class="bw-tool-btn">
+						<button type="button" onclick="bwOpenCreateWizard('direct')" title="افزودن کاربر مستقیم (بدون پروکسی)" class="bw-tool-btn">
 							<svg id="direct-add-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path><path d="M2 12h20"></path></svg>
 							<span>مستقیم</span>
 						</button>
@@ -13340,11 +13368,11 @@ const HTML_TEMPLATES = {
 							<span>لوکیشن</span>
 						</button>
 					</span>
-					<button type="button" onclick="openRocketModal(this)" title="افزودن کاربر تک لوکیشن" class="bw-tool-btn">
+					<button type="button" onclick="bwOpenCreateWizard('single')" title="افزودن کاربر تک لوکیشن" class="bw-tool-btn">
 						<svg id="rocket-add-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"></path><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"></path></svg>
 						<span>تک‌لوکیشن</span>
 					</button>
-					<button type="button" onclick="quickCreateUser(this)" title="افزودن کاربر مولتی لوکیشن" class="bw-tool-btn">
+					<button type="button" onclick="bwOpenCreateWizard('multi')" title="افزودن کاربر مولتی لوکیشن" class="bw-tool-btn">
 						<svg id="quick-add-icon" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
 						<span>مولتی‌لوکیشن</span>
 					</button>
@@ -13353,7 +13381,7 @@ const HTML_TEMPLATES = {
 						<span>پروکسی تلگرام</span>
 						<span class="hidden" aria-hidden="true"></span>
 					</button>
-					<button type="button" onclick="openCreateModal()" title="افزودن کاربر" class="bw-tool-btn bw-tool-primary">
+					<button type="button" onclick="bwOpenCreateWizard('manual')" title="افزودن کاربر" class="bw-tool-btn bw-tool-primary">
 						<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
 						<span>افزودن کاربر</span>
 					</button>
@@ -15262,6 +15290,39 @@ ${COMMON_TOAST_HTML}
 		</div>
 	</div>
 </div>
+
+<div id="bw-create-modal" class="fixed inset-0 z-[130] flex items-center justify-center p-3 bg-black/70 opacity-0 pointer-events-none transition-opacity duration-200" role="dialog" aria-modal="true" aria-labelledby="bwcr-title">
+ <div class="bwcr-card">
+  <div class="bwcr-head"><div><h3 id="bwcr-title">ساخت کاربر</h3><small id="bwcr-subtitle"></small></div><button type="button" class="bwcr-close" onclick="bwCloseCreateWizard()" aria-label="بستن">×</button></div>
+  <div class="bwcr-preview" aria-live="polite"><b>چی ساخته می‌شود</b><div id="bwcr-preview" class="bwcr-preview-grid"></div></div>
+  <div id="bwcr-country-wrap">
+    <label class="bwcr-field">جست‌وجوی کشور<input id="bwcr-country-search" type="search" oninput="bwRenderCreateCountries()" placeholder="مثل DE یا آلمان"></label>
+    <div id="bwcr-countries" class="bwcr-countries"></div>
+    <label class="bwcr-field">پروکسی از هر کشور<input id="bwcr-per-country" type="number" min="1" max="5" value="1"></label>
+  </div>
+  <div id="bwcr-region-wrap" class="bwcr-actions"><span id="bwcr-region">ریجن فعلی: —</span><button type="button" class="bwcr-ghost" onclick="openPlacementModal()">تغییر ریجن</button></div>
+  <div class="bwcr-form">
+    <label class="bwcr-field">نام کاربری<input id="bwcr-username" dir="ltr"></label>
+    <label class="bwcr-field">حجم GB (خالی=نامحدود)<input id="bwcr-limit-gb" type="number" min="0" step="any"></label>
+    <label class="bwcr-field">زمان روز (خالی=نامحدود)<input id="bwcr-expiry" type="number" min="0"></label>
+    <label class="bwcr-field">درخواست (خالی=نامحدود)<input id="bwcr-limit-req" type="number" min="0"></label>
+    <label class="bwcr-field">محدودیت IP (خالی=نامحدود)<input id="bwcr-ip-limit" type="number" min="0"></label>
+    <label class="bwcr-field">پروتکل<select id="bwcr-protocol"><option value="vless">VLESS</option><option value="trojan">Trojan</option><option value="shadowsocks">Shadowsocks</option></select></label>
+    <label class="bwcr-field">پورت<input id="bwcr-port" dir="ltr"></label>
+    <label class="bwcr-field">فینگرپرینت<select id="bwcr-fingerprint"><option>chrome</option><option>safari</option><option>firefox</option><option>edge</option><option>android</option><option>ios</option></select></label>
+    <label class="bwcr-field">پریست فرگمنت<select id="bwcr-frag-preset"><option value="">خاموش</option><option value="mci">همراه اول</option><option value="irancell">ایرانسل</option><option value="rightel">رایتل</option><option value="tci">مخابرات</option><option value="gaming">پینگ پایین</option></select></label>
+    <label class="bwcr-field">کلین‌آی‌پی سفارشی<textarea id="bwcr-clean-ips" rows="2" dir="ltr" placeholder="هر خط یک IP؛ خالی=خودکار"></textarea></label>
+    <label class="bwcr-field"><span>مستقیم</span><input id="bwcr-direct" type="checkbox"></label>
+    <label class="bwcr-field"><span>ECH</span><input id="bwcr-ech" type="checkbox"></label>
+    <label class="bwcr-field"><span>حالت آیفون</span><input id="bwcr-iphone" type="checkbox"></label>
+    <label class="bwcr-field"><span>مسدودسازی تبلیغات</span><input id="bwcr-block-ads" type="checkbox"></label>
+    <label class="bwcr-field"><span>مسدودسازی پورن</span><input id="bwcr-block-porn" type="checkbox"></label>
+  </div>
+  <div id="bwcr-status" class="bwcr-status" aria-live="polite"></div>
+  <div id="bwcr-result" class="bwcr-actions hidden"></div>
+  <div class="bwcr-actions"><button type="button" id="bwcr-submit" class="bwcr-primary" onclick="bwSubmitCreateWizard()">ساخت کاربر</button><button type="button" class="bwcr-ghost" onclick="bwRandomCreateName()">نام تصادفی</button><button type="button" class="bwcr-ghost" onclick="bwCloseCreateWizard()">انصراف</button></div>
+ </div>
+</div>
 <div id="rocket-modal" class="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 opacity-0 pointer-events-none transition-all duration-300 ease-out">
 	<div class="w-full max-w-md bg-white dark:bg-amoled-card border border-zinc-500/50 rounded-2xl shadow-2xl p-6 transform transition-all scale-95 opacity-0 duration-200">
 		<div class="flex justify-between items-center mb-4">
@@ -16489,6 +16550,100 @@ ${COMMON_TOAST_HTML}
 			if (show && version) document.getElementById('update-modal-text').innerHTML = 'نسخه جدید (<b>v' + version + '</b>) در دسترس است.<br>اگر آپدیت خودکار عمل نکرد لطفا از ربات استفاده کنید.';
 			if (show) { const cl = document.getElementById('update-changelog'); if (cl && typeof CHANGELOG !== 'undefined') cl.innerHTML = Object.entries(CHANGELOG).map(([v, note]) => '<div><b dir="ltr">v' + v + '</b> — ' + note + '</div>').join(''); }
 			setModalState('update-modal', show);
+		}
+
+		// v1.40.0 create wizard: preview + customize before creating.
+		window.bwCreateType = 'direct'; window.bwCreateCountries = new Set(); window.bwCreateAbort = null;
+		function bwRandomCreateName(){ const c='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'; let n=''; for(let i=0;i<8;i++) n+=c[Math.floor(Math.random()*c.length)]; const el=document.getElementById('bwcr-username'); if(el) el.value=n; bwUpdateCreatePreview(); return n; }
+		function bwCreateDefaults(type){ return {direct:{title:'ساخت کاربر مستقیم',sub:'بدون پروکسی؛ مستقیم روشن',direct:true,ads:false,port:'443,80',countries:0},single:{title:'ساخت کاربر تک‌مکانه',sub:'یک کشور؛ بهترین پروکسی اسکن می‌شود',direct:false,ads:true,port:'443',countries:1},multi:{title:'ساخت کاربر چندمکانه',sub:'چند کشور؛ مستقیم روشن',direct:true,ads:false,port:'443',countries:5}}[type]; }
+		async function bwOpenCreateWizard(type){
+			if(type==='manual'){ openCreateModal(); bwManualCreatePreview(); return; }
+			window.bwCreateType=type; window.bwCreateCountries=new Set();
+			const d=bwCreateDefaults(type);
+			document.getElementById('bwcr-title').textContent=d.title;
+			document.getElementById('bwcr-subtitle').textContent=d.sub;
+			['bwcr-limit-gb','bwcr-expiry','bwcr-limit-req','bwcr-ip-limit','bwcr-clean-ips','bwcr-country-search'].forEach(id=>{const e=document.getElementById(id); if(e)e.value='';});
+			document.getElementById('bwcr-protocol').value='vless'; document.getElementById('bwcr-port').value=d.port;
+			document.getElementById('bwcr-fingerprint').value='chrome'; document.getElementById('bwcr-frag-preset').value='';
+			document.getElementById('bwcr-direct').checked=d.direct; document.getElementById('bwcr-block-ads').checked=d.ads;
+			document.getElementById('bwcr-block-porn').checked=false; document.getElementById('bwcr-ech').checked=false; document.getElementById('bwcr-iphone').checked=false;
+			document.getElementById('bwcr-per-country').value='1';
+			document.getElementById('bwcr-country-wrap').classList.toggle('hidden',type==='direct');
+			document.getElementById('bwcr-region-wrap').classList.toggle('hidden',type!=='direct');
+			document.getElementById('bwcr-status').textContent=''; document.getElementById('bwcr-result').classList.add('hidden');
+			bwRandomCreateName(); setModalState('bw-create-modal',true); bwUpdateCreatePreview();
+			if(type==='direct'){ try{const r=await fetch('/api/placement-status'); const j=r.ok?await r.json():{}; document.getElementById('bwcr-region').textContent='ریجن فعلی: '+(j.placement||'smart');}catch(e){} }
+			else { if(!cachedVipList||!cachedVipList.length) await initVipCache(); bwRenderCreateCountries(); bwUpdateCreatePreview(); }
+		}
+		function bwCloseCreateWizard(){ if(window.bwCreateAbort) window.bwCreateAbort.abort(); setModalState('bw-create-modal',false); }
+		function bwRenderCreateCountries(){
+			const wrap=document.getElementById('bwcr-countries'); if(!wrap) return;
+			const q=(document.getElementById('bwcr-country-search').value||'').trim().toLowerCase();
+			const list=(cachedVipList||[]).filter(c=>!q||c.toLowerCase().includes(q));
+			wrap.innerHTML=list.length?list.map(c=>'<button type="button" class="bwcr-country" aria-pressed="'+window.bwCreateCountries.has(c)+'" onclick="bwToggleCreateCountry(\\''+c+'\\')">'+(typeof getFlagEmoji==='function'?getFlagEmoji(c):'')+' '+c+' · '+((cachedVipProxies[c]||[]).length)+' پروکسی</button>').join(''):'<span>کشوری پیدا نشد یا مخزن پروکسی در دسترس نیست</span>';
+		}
+		function bwToggleCreateCountry(c){ if(window.bwCreateType==='single'){window.bwCreateCountries=new Set([c]);}else if(window.bwCreateCountries.has(c)){window.bwCreateCountries.delete(c);}else{window.bwCreateCountries.add(c);} bwRenderCreateCountries(); bwUpdateCreatePreview(); }
+		function bwCreateValues(){
+			const v=id=>document.getElementById(id).value.trim(); const num=id=>v(id)===''?null:Number(v(id));
+			return {username:v('bwcr-username'),limit_gb:num('bwcr-limit-gb'),expiry_days:num('bwcr-expiry'),limit_req:num('bwcr-limit-req'),ip_limit:num('bwcr-ip-limit'),protocol:v('bwcr-protocol'),port:v('bwcr-port')||'443',fingerprint:v('bwcr-fingerprint'),fragPreset:v('bwcr-frag-preset'),cleanIps:v('bwcr-clean-ips'),direct:document.getElementById('bwcr-direct').checked,ech:document.getElementById('bwcr-ech').checked,iphone:document.getElementById('bwcr-iphone').checked,ads:document.getElementById('bwcr-block-ads').checked,porn:document.getElementById('bwcr-block-porn').checked,perCountry:Math.max(1,Math.min(5,Number(v('bwcr-per-country'))||1)),countries:[...window.bwCreateCountries]};
+		}
+		function bwUpdateCreatePreview(){
+			const el=document.getElementById('bwcr-preview'); if(!el||!document.getElementById('bwcr-username')) return;
+			const x=bwCreateValues(); const type=window.bwCreateType;
+			const countries=type==='direct'?'بدون پروکسی':(x.countries.length?x.countries.join('، '):(type==='single'?'کشور انتخاب نشده':'خودکار تا ۵ کشور'));
+			const rows=[['نام',x.username||'—'],['نوع',{direct:'مستقیم',single:'تک‌مکانه',multi:'چندمکانه'}[type]],['کشورها',countries],['مستقیم',x.direct?'روشن':'خاموش'],['حجم',x.limit_gb==null?'نامحدود':x.limit_gb+' GB'],['زمان',x.expiry_days==null?'نامحدود':x.expiry_days+' روز'],['درخواست',x.limit_req==null?'نامحدود':x.limit_req],['IP',x.ip_limit==null?'نامحدود':x.ip_limit],['پروتکل و پورت',x.protocol.toUpperCase()+' · '+x.port],['فرگمنت',x.fragPreset||'خاموش'],['ECH',x.ech?'روشن':'خاموش'],['فینگرپرینت',x.iphone?'آیفون':x.fingerprint],['کلین‌آی‌پی',x.cleanIps?x.cleanIps.split(String.fromCharCode(10)).filter(Boolean).length+' سفارشی':'خودکار'],['مسدودسازی',(x.ads?'تبلیغات ':'')+(x.porn?'پورن':'')||'ندارد']];
+			el.innerHTML=rows.map(r=>'<span>'+r[0]+': <b>'+String(r[1]).replace(/[<>&"]/g,'')+'</b></span>').join('');
+			const submit=document.getElementById('bwcr-submit'); if(submit) submit.disabled=(type==='single'&&!x.countries.length)||!x.username;
+		}
+		document.addEventListener('input',e=>{if(e.target&&e.target.closest&&e.target.closest('#bw-create-modal'))bwUpdateCreatePreview();});
+		document.addEventListener('change',e=>{if(e.target&&e.target.closest&&e.target.closest('#bw-create-modal'))bwUpdateCreatePreview();});
+		async function bwCreateCleanIps(x,count){
+			if(x.cleanIps) return x.cleanIps;
+			await ensureIpsCache(); await ensureDomainsCache();
+			let ips=[]; Object.values(cachedIpsData||{}).forEach(a=>ips=ips.concat(a)); ips=[...new Set(ips)];
+			let doms=[...new Set(cachedDomainsData||[])];
+			let picked=pickRandom([...ips,...doms],Math.min(count,ips.length+doms.length));
+			if(window.location.hostname&&!picked.includes(window.location.hostname)) picked.unshift(window.location.hostname);
+			return picked.join('\\n');
+		}
+		async function bwScanCreateProxies(x){
+			let countries=x.countries;
+			if(window.bwCreateType==='multi'&&!countries.length){ countries=[...(cachedVipList||[])].sort(()=>Math.random()-.5).slice(0,12); }
+			const status=document.getElementById('bwcr-status'); const found=[];
+			for(const country of countries){
+				const lines=(cachedVipProxies[country]||[]).slice(0,50); const ok=[];
+				status.textContent='در حال اسکن '+country+' · '+lines.length+' پروکسی…';
+				await Promise.all(lines.map(async proxy=>{ try{const r=await fetch('/api/test-proxy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proxy:proxy,skip_country:true}),signal:window.bwCreateAbort.signal}); const j=await r.json(); if(j.success) ok.push({proxy:proxy,country:country,ping:j.ping||9999});}catch(e){} }));
+				ok.sort((a,b)=>a.ping-b.ping); found.push(...ok.slice(0,x.perCountry));
+				status.textContent='اسکن '+country+' تمام شد · سالم: '+ok.length+(ok.length?' · بهترین پینگ '+ok[0].ping:'');
+				if(window.bwCreateType==='multi'&&!x.countries.length&&found.length>=5) break;
+			}
+			return found.slice(0,window.bwCreateType==='single'?x.perCountry:10);
+		}
+		async function bwSubmitCreateWizard(){
+			const x=bwCreateValues(); const status=document.getElementById('bwcr-status'); const submit=document.getElementById('bwcr-submit');
+			if(!x.username){status.textContent='نام کاربری لازم است';status.className='bwcr-status bwcr-error';return;}
+			submit.disabled=true; submit.textContent='در حال ساخت…'; status.className='bwcr-status'; window.bwCreateAbort=new AbortController();
+			try{
+				let proxies=[];
+				if(window.bwCreateType!=='direct'){ proxies=await bwScanCreateProxies(x); if(!proxies.length) throw new Error('هیچ پروکسی سالمی پیدا نشد؛ دوباره تلاش کنید'); }
+				status.textContent='در حال ساخت کاربر…';
+				const frag=(typeof QUICK_FRAG_PRESETS!=='undefined'&&QUICK_FRAG_PRESETS[x.fragPreset])?QUICK_FRAG_PRESETS[x.fragPreset]:['',''];
+				const payload={username:x.username,limit_gb:x.limit_gb,expiry_days:x.expiry_days,limit_req:x.limit_req,ip_limit:x.ip_limit,auto_reset_vol_days:0,auto_reset_req_days:0,frag_len:x.iphone?'':frag[0],frag_int:x.iphone?'':frag[1],fingerprint:x.iphone?'safari':x.fingerprint,block_ads:x.ads?1:0,block_porn:x.porn?1:0,port:x.port,tls:'on',ips:await bwCreateCleanIps(x,window.bwCreateType==='multi'?5:30),ip_operator:'all|mixed',ip_count:window.bwCreateType==='multi'?10:30,auto_rotate_ip:1,rotate_time:5,user_socks5:proxies.length?JSON.stringify(proxies.map(p=>({proxy:p.proxy,country:p.country}))):null,user_proxy_iata:null,auto_rotate_user_proxy:proxies.length?1:0,connection_type:x.protocol,enable_direct:x.direct,ech:x.ech?'cloudflare-ech.com+udp://1.1.1.1':''};
+				const r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+				const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||'ساخت کاربر ناموفق بود');
+				status.textContent='کاربر '+x.username+' ساخته شد'; status.className='bwcr-status bwcr-ok';
+				const enc=encodeURIComponent(x.username); const res=document.getElementById('bwcr-result'); res.classList.remove('hidden');
+				res.innerHTML='<button type="button" class="bwcr-ghost" onclick="copySubLink(\\''+enc+'\\')">کپی ساب</button><button type="button" class="bwcr-ghost" onclick="showSubQr(\\''+enc+'\\')">QR</button><button type="button" class="bwcr-ghost" onclick="bwCloseCreateWizard();openQuickSettings(\\''+enc+'\\')">تنظیم سریع</button><button type="button" class="bwcr-ghost" onclick="bwCloseCreateWizard();bwShowSection(\\'local\\')">رفتن به کاربران لوکال</button>';
+				await loadUsers(true);
+			}catch(e){ status.textContent='خطا: '+(e.message||e)+' — دوباره تلاش کنید'; status.className='bwcr-status bwcr-error'; }
+			finally{ submit.disabled=false; submit.textContent='ساخت کاربر'; bwUpdateCreatePreview(); }
+		}
+		function bwManualCreatePreview(){
+			let el=document.getElementById('bw-manual-preview');
+			if(!el){ el=document.createElement('div'); el.id='bw-manual-preview'; el.className='bwcr-preview'; const form=document.getElementById('create-user-form'); if(form) form.prepend(el); }
+			const update=()=>{ const name=(document.getElementById('input-name')||{}).value||'نام هنوز وارد نشده'; el.innerHTML='<b>چی ساخته می‌شود</b><div class="bwcr-preview-grid"><span>نوع: <b>دستی</b></span><span>نام: <b>'+String(name).replace(/[<>&"]/g,'')+'</b></span><span>پیش‌نمایش با تغییر فرم به‌روز می‌شود</span></div>'; };
+			update(); const form=document.getElementById('create-user-form'); if(form&&!form.dataset.bwPreview){form.dataset.bwPreview='1';form.addEventListener('input',update);form.addEventListener('change',update);}
 		}
 		async function createDirectUser(btn) {
 			if (window.isQuickCreateLocked) { showToast('⏳ لطفاً ۵ ثانیه صبر کنید...', 'error'); return; }
@@ -19667,6 +19822,7 @@ window.removeProxyFieldUI = function(idx) {
 			if (modalId === 'qr-modal') { toggleQrModal(false); return true; }
 			if (modalId === 'token-modal') { toggleTokenModal(false); return true; }
 			if (modalId === 'tg-proxy-modal') { toggleTgProxyModal(false); return true; }
+			if (modalId === 'bw-create-modal') { bwCloseCreateWizard(); return true; }
 			if (modalId === 'rocket-modal') { toggleRocketModal(false); return true; }
 			if (modalId === 'placement-modal') { togglePlacementModal(false); return true; }
 			if (modalId === 'pwa-install-modal') { togglePwaModal(false); return true; }
@@ -22332,8 +22488,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.39.0';
+		const CURRENT_VERSION = '1.40.0';
 		const CHANGELOG = {
+			'1.40.0': 'صفحه ساخت کاربر با کارت مستقیم و تک‌مکانه و چندمکانه و دستی؛ هر گزینه پاپ‌آپ پیش‌نمایش زنده و سفارشی‌سازی کامل دارد، کشور و ریجن و اسکن و خطا و نتیجه داخل همان پاپ‌آپ است و پیش‌فرض‌ها حفظ شدند؛ فقط کاربر لوکال ساخته می‌شود و ثنایی دست نمی‌خورد',
 			'1.39.0': 'کلاینت‌های ثنایی خطی و کارتی: نمای خطی کوچک پیش‌فرض و سوییچ ماندگار خطی/کارتی، دسته‌بندی وضعیت گسترده با شمارش هر دسته، و برای کلاینت وصل به لوکال نمایش جدا مصرف ثنایی و لوکال و مجموع و باقی‌مانده بدون دوبارشماری؛ جست‌وجو و مرتب‌سازی و صفحه‌بندی و پاپ‌آپ و همگام‌سازی حفظ شد و ثنایی فقط‌خواندنی ماند',
 			'1.38.1': 'رفع کانفیگ مستقیم و شمارنده آن: مستقیم روشن در ساب متنی و YAML اول و با ریمارک صریح و یکتا می‌آید تا ادغام ساب ثنایی و برنامه‌ها آن را به‌خاطر نام تکراری حذف نکنند، کپی کانفیگ هم مستقیم را اول و نام‌دار می‌دهد و شمارنده تعداد کانفیگ‌ها مستقیم را جدا از پروکسی‌ها می‌شمارد؛ قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.38.0': 'کاربران لوکال خطی و کارتی: نمای خطی کوچک شبیه ثنایی پیش‌فرض در دسکتاپ و تبلت و گوشی، سوییچ ماندگار خطی/کارتی و کارت بزرگ اصلاح‌شده، حفظ همه عملیات و انتخاب گروهی و درگ و فیلتر و صفحه‌بندی، سربرگ جمع‌وجور و انیمیشن سبک با احترام به کاهش حرکت؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',
@@ -23052,7 +23209,8 @@ if (selectedItems.length === 0) { alert('موردی در مخزن انتخاب �
 				if (window._modalMouseDownTarget && window._modalMouseDownTarget !== e.target) return;
 				if (e.target.id === 'user-modal') bwRequestCloseModal('user-modal');
 				if (e.target.id === 'tg-proxy-modal') toggleTgProxyModal(false);
-				if (e.target.id === 'rocket-modal') toggleRocketModal(false);
+				if (e.target.id === 'bw-create-modal') bwCloseCreateWizard();
+			if (e.target.id === 'rocket-modal') toggleRocketModal(false);
 				if (e.target.id === 'ip-selector-modal') toggleIpSelectorModal(false);
 				if (e.target.id === 'ip-scanner-modal') toggleIpScannerModal(false);
 				if (e.target.id === 'placement-modal') togglePlacementModal(false);

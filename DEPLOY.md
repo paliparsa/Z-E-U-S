@@ -999,3 +999,5 @@ switch, expanded status categories with real counts, and
 linked clients show Sanaei usage, local delta usage, total
 and remaining without double counting. Sanaei read-only
 rules unchanged.
+
+- v1.40.0: create-user preview/customize popup.
