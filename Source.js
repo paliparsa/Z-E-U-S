@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.37.1";
+const BLUE_WORKER_VERSION = "1.38.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -12489,6 +12489,63 @@ const HTML_TEMPLATES = {
 			.bw-local-frame .bw-tool-group .bw-tool-btn{flex:1 1 auto}
 		}
 		@media (prefers-reduced-motion:reduce){.bw-skeleton-line,.bw-metric-fill{animation:none!important;transition:none!important}}
+		/* v1.38.0 local users: compact linear rows by default
+		   (Sanaei-like), polished large cards on toggle. Same DOM
+		   and handlers in both views; choice persists. */
+		.bw-view-switch{display:inline-flex;align-items:center;gap:.25rem;border:1px solid var(--bw-border);border-radius:9999px;padding:.2rem;background:var(--bw-surface-2)}
+		.bw-view-switch button{display:inline-flex;align-items:center;gap:.35rem;min-height:44px;padding:0 .8rem;border:0;border-radius:9999px;background:transparent;color:var(--bw-muted);font-size:.75rem;font-weight:900;cursor:pointer;transition:background .2s ease,color .2s ease,transform .15s ease}
+		.bw-view-switch button svg{width:16px;height:16px}
+		.bw-view-switch button.is-on{background:var(--bw-invert);color:var(--bw-invert-text)}
+		.bw-view-switch button:active{transform:scale(.97)}
+		.bw-local-frame .bw-tabs{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+		.bw-local-frame .bw-sync-all{min-height:44px;padding:0 .8rem;border-radius:9999px;font-size:.75rem;font-weight:900;cursor:pointer}
+		#panel-ads-banner{font-size:.82rem}
+		@keyframes bwUserIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+		.bw-users-list .bw-user-card{animation:bwUserIn .35s ease both;transition:border-color .2s ease,background .2s ease,transform .2s ease}
+		.bw-users-list .bw-user-card:nth-child(2){animation-delay:.04s}.bw-users-list .bw-user-card:nth-child(3){animation-delay:.08s}.bw-users-list .bw-user-card:nth-child(4){animation-delay:.12s}.bw-users-list .bw-user-card:nth-child(5){animation-delay:.16s}.bw-users-list .bw-user-card:nth-child(n+6){animation-delay:.2s}
+		.bw-users-list .bw-user-card:hover{border-color:var(--bw-muted)}
+		.bw-status-dot.bw-on{animation:bwDotPulse 1.8s ease-in-out infinite}
+		@keyframes bwDotPulse{0%,100%{box-shadow:0 0 0 0 rgba(22,163,74,.45)}50%{box-shadow:0 0 0 5px rgba(22,163,74,0)}}
+		.bw-users-list.bw-view-row{grid-template-columns:minmax(0,1fr)!important;gap:.45rem}
+		.bw-view-row .bw-user-card{grid-template-columns:3rem minmax(10rem,1.1fr) minmax(0,2.2fr) auto;grid-template-areas:"rail identity metrics footer" "rail meta meta meta";grid-template-rows:auto auto;min-height:0!important;height:auto;padding:.55rem .7rem;gap:.35rem .7rem;border-radius:16px}
+		.bw-view-row .bw-card-rail{flex-direction:column;justify-content:center;gap:.15rem}
+		.bw-view-row .bw-drag-handle{min-width:36px;min-height:36px}
+		.bw-view-row .bw-card-identity{gap:.2rem;justify-content:center}
+		.bw-view-row .bw-flags-slot{min-height:0}
+		.bw-view-row .bw-sync-state{min-height:0}
+		.bw-view-row .bw-card-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:.4rem;align-items:center}
+		.bw-view-row .bw-metric{border:0;background:transparent;padding:.25rem;gap:.2rem}
+		.bw-view-row .bw-metric-head{min-height:0}
+		.bw-view-row .bw-metric-reset{min-width:0;min-height:32px;padding:0 .45rem;font-size:.65rem}
+		.bw-view-row .bw-warn-btn{min-width:32px;min-height:32px}
+		.bw-view-row .bw-metric-value{font-size:.82rem}
+		.bw-view-row .bw-metric-sub,.bw-view-row .bw-split-rows{display:none}
+		.bw-view-row .bw-card-meta{border-top:1px solid var(--bw-border);padding-top:.35rem;min-height:0;flex-wrap:nowrap;overflow:hidden;white-space:nowrap}
+		.bw-view-row .bw-card-footer{border-top:0;padding-top:0;margin-top:0;flex-direction:row;align-items:center;gap:.4rem}
+		.bw-view-row .bw-footer-main{grid-template-columns:minmax(0,1fr);gap:.3rem}
+		.bw-view-row .bw-footer-main .bw-card-btn{min-height:44px;padding:0 .7rem;white-space:nowrap}
+		.bw-view-row .bw-last-sync{display:none}
+		.bw-view-row .bw-sync-slot{display:none}
+		.bw-view-row .bw-sub-group{grid-template-columns:repeat(4,44px);gap:.3rem}
+		.bw-view-row .bw-sub-btn{font-size:0;min-width:44px;min-height:44px;padding:0;justify-content:center}
+		.bw-view-row .bw-sub-btn svg{width:18px;height:18px}
+		.bw-view-row .bw-icon-group{flex-wrap:nowrap;gap:.3rem}
+		.bw-view-row .bw-icon-action{min-width:44px;min-height:44px}
+		.bw-view-card .bw-user-card{min-height:0}
+		@media (min-width:1280px){.bw-view-card .bw-user-card{min-height:248px}}
+		@media (max-width:1279px){
+			.bw-view-row .bw-user-card{grid-template-columns:3rem minmax(0,1fr) auto;grid-template-areas:"rail identity footer" "rail metrics metrics" "rail meta meta"}
+			.bw-view-row .bw-card-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+		}
+		@media (max-width:639px){
+			.bw-view-row .bw-user-card{grid-template-columns:2.6rem minmax(0,1fr);grid-template-areas:"rail identity" "rail metrics" "rail meta" "rail footer";padding:.5rem}
+			.bw-view-row .bw-card-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+			.bw-view-row .bw-card-footer{flex-wrap:wrap}
+			.bw-view-row .bw-footer-main{flex:1 1 100%}
+			.bw-view-switch{margin-inline-start:auto}
+		}
+		@media (prefers-reduced-motion:reduce){.bw-users-list .bw-user-card,.bw-status-dot.bw-on{animation:none!important;transition:none!important}.bw-view-switch button{transition:none!important}}
+
 
 		/* v1.27.0 redesign step 2: local edit popup. Same flat
 		   black/white tokens as step 1, scoped to #user-modal so
@@ -13238,6 +13295,7 @@ const HTML_TEMPLATES = {
 						<span id="local-filter-chips"></span>
 						<span id="local-manual-hint" class="bw-manual-hint">با دسته، کارت را جابه‌جا کنید</span>
 						<span id="local-updating" class="bw-updating" aria-live="polite">در حال به‌روزرسانی…</span>
+						<span class="bw-view-switch" role="group" aria-label="نمای لیست کاربران"><button type="button" id="bw-view-row-btn" onclick="bwSetLocalView('row')" aria-pressed="true"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>خطی</button><button type="button" id="bw-view-card-btn" onclick="bwSetLocalView('card')" aria-pressed="false"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>کارتی</button></span>
 					</div>
 					<label class="bw-select-all" title="انتخاب همه کاربران این صفحه">
 						<input type="checkbox" id="select-all-users" onchange="toggleSelectAllUsers(this)" aria-label="انتخاب همه کاربران این صفحه">
@@ -17555,6 +17613,20 @@ async function executeRocketCreate() {
 				}));
 			} catch (e) {}
 		}
+		function bwLocalView() { try { return localStorage.getItem('blue_worker_local_view') === 'card' ? 'card' : 'row'; } catch (e) { return 'row'; } }
+		function bwApplyLocalView() {
+			const view = bwLocalView();
+			const list = document.getElementById('users-tbody');
+			if (list && list.classList && typeof list.classList.toggle === 'function') { list.classList.toggle('bw-view-row', view === 'row'); list.classList.toggle('bw-view-card', view === 'card'); }
+			const rb = document.getElementById('bw-view-row-btn'), cb = document.getElementById('bw-view-card-btn');
+			if (rb) { rb.setAttribute && rb.setAttribute('aria-pressed', view === 'row' ? 'true' : 'false'); if (rb.classList && typeof rb.classList.toggle === 'function') rb.classList.toggle('is-on', view === 'row'); }
+			if (cb) { cb.setAttribute && cb.setAttribute('aria-pressed', view === 'card' ? 'true' : 'false'); if (cb.classList && typeof cb.classList.toggle === 'function') cb.classList.toggle('is-on', view === 'card'); }
+			return view;
+		}
+		function bwSetLocalView(view) {
+			try { localStorage.setItem('blue_worker_local_view', view === 'card' ? 'card' : 'row'); } catch (e) {}
+			bwApplyLocalView();
+		}
 		function applyListUiState() {
 			const st = readListUiState();
 			const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
@@ -17563,6 +17635,7 @@ async function executeRocketCreate() {
 			window.usersPage = st.local.page;
 			window.xuiUsersPage = st.xui.page;
 			window._listUiReady = true;
+			bwApplyLocalView();
 			return st;
 		}
 		applyListUiState();
@@ -22186,8 +22259,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.37.1';
+		const CURRENT_VERSION = '1.38.0';
 		const CHANGELOG = {
+			'1.38.0': 'کاربران لوکال خطی و کارتی: نمای خطی کوچک شبیه ثنایی پیش‌فرض در دسکتاپ و تبلت و گوشی، سوییچ ماندگار خطی/کارتی و کارت بزرگ اصلاح‌شده، حفظ همه عملیات و انتخاب گروهی و درگ و فیلتر و صفحه‌بندی، سربرگ جمع‌وجور و انیمیشن سبک با احترام به کاهش حرکت؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',
 			'1.37.1': 'اصلاح و انیمیشن داشبورد: کارت‌های سه‌ردیفه بدون هم‌پوشانی متن و عدد، تبلت دو ستونه، رویدادهای خوانا و قابل بازشدن، کارت همگام‌سازی هم‌قد، دسترسی سریع با آیکون و توضیح و انیمیشن سبک ورود و شمارش و نوار سهمیه با احترام به کاهش حرکت؛ هیچ منطق یا درخواست اضافه‌ای ساخته نشد',
 			'1.37.0': 'داشبورد شبیه ثنایی با دیزاین سیاه‌وسفید و آیکون SVG خودمان: وضعیت سیستم و نسخه و ثنایی و ریجن و توکن، سهمیه واقعی درخواست و D1 با نوار پیشرفت، آمار اصلی قابل کلیک با فیلتر آماده، وضعیت همگام‌سازی و آخرین رویدادها و دسترسی سریع و هشدارهای واقعی؛ داده از همان آمار موجود بدون درخواست اضافه به ثنایی یا کلودفلر و بدون عدد ساختگی CPU و RAM؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',
 			'1.36.3': 'فیکس کامل بستن منو: منوی بسته در همه بخش‌ها و همه پلتفرم‌ها کاملاً از صفحه خارج می‌شود و هیچ فضایی از محتوا نمی‌گیرد؛ نوار باریک باقی‌مانده حذف شد، تبلت و گوشی کشوی بسته پیش‌فرض و دسکتاپ بستن کامل با حفظ وضعیت دارند و بازکردن با دکمه منوی هدر است؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',

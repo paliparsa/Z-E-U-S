@@ -346,6 +346,18 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.38.0 Local users linear rows + card toggle.
+Compact Sanaei-like linear rows are the default on desktop,
+tablet and phone (checkbox/drag, identity/status, Sanaei link,
+volume/time/request/online, protocol/port/features, quick
+settings, sync, subscription and icon actions); a persisted
+خطی/کارتی switch restores polished large cards. Same DOM and
+handlers, so bulk select, bulk change, manual drag, search,
+filter, sort and pagination work in both views. Header cleanup
+and light staggered/hover/live-dot animation with
+prefers-reduced-motion. No sync/quota/Sanaei logic change;
+Sanaei read-only rules unchanged.
+
 1.37.1 Dashboard polish + light animation (no overlap, tablet 2-col, expandable events).
 1.37.0 Sanaei-like dashboard (own monochrome/SVG design).
 System status cards (panel version/update, Sanaei connection,
