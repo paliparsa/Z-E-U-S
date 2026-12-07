@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.36.0";
+const BLUE_WORKER_VERSION = "1.36.1";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -1599,7 +1599,7 @@ function tgPublicPage(host, secret, name = "TWP-CF") {
 .top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:17px;padding:12px 14px;background:#10151c;border:1px solid var(--line);border-radius:12px;box-shadow:0 11px 30px rgba(0,0,0,.22)}
 .brand{display:flex;gap:12px;align-items:center}.mark{width:38px;height:38px;display:grid;place-items:center;border:1px solid #354252;border-radius:10px;background:#090d12;color:var(--accent2)}.mark svg{width:22px;height:22px}.brand h1{font-size:16px;margin:0;font-weight:800}.brand p{font-size:11px;color:var(--muted);margin:3px 0 0}.state{display:flex;align-items:center;gap:6px;color:#94a0af;font-size:11px}.state i{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px rgba(70,217,139,.55)}
 h2{font-size:18px;margin:17px 0 3px;font-weight:800}.intro{color:var(--muted);font-size:12px;margin:0 0 14px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.card{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:0 12px 32px rgba(0,0,0,.2)}.card:before{content:"";position:absolute;right:-1px;top:9px;bottom:9px;width:3px;border-radius:2px;background:var(--accent);opacity:.85}.wide{grid-column:1/-1}.label{font-size:11px;color:#a9b4c1;font-weight:700;margin-bottom:6px}.value{font-size:12px;word-break:break-all;direction:ltr;text-align:left}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.row{display:flex;gap:8px;align-items:center}.row .value{flex:1;min-width:0}.btn{height:34px;border:1px solid var(--line2);background:#0b1016;color:#dce4ed;border-radius:8px;padding:0 12px;font:700 11px system-ui;cursor:pointer;text-decoration:none;white-space:nowrap;transition:all .15s;display:inline-flex;align-items:center;justify-content:center;gap:6px}.btn:hover{background:#121923;border-color:#526174;transform:translateY(-1px)}.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 5px 15px rgba(24,24,27,.25)}.btn.primary:hover{background:#0369a1}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.note{color:#6e7a89;font-size:10px;margin-top:6px}.footer{text-align:center;color:#5f6b79;font-size:10px;margin-top:20px}
-</style></head><body><main class="wrap"><header class="top"><div class="brand"><div class="mark"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.94-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.37.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .24z"/></svg></div><div><h1>${safeName}</h1><p>پروکسی پرسرعت تلگرام</p></div></div><div class="state"><i></i>آنلاین</div></header><h2>مشخصات پروکسی</h2><p class="intro">پروکسی تلگرام شما آماده اتصال است. برای استفاده، دکمه اتصال به پروکسی را بزنید.</p><section class="grid"><div class="card"><div class="label">سرور (Host)</div><div class="value mono">${safeHost}</div></div><div class="card"><div class="label">پورت (Port)</div><div class="value mono">443</div></div><div class="card wide"><div class="label">سکرت (Secret)</div><div class="row"><div class="value mono" id="secret">${safeSecret}</div><button class="btn" onclick="copyText('${safeSecret}',this)">کپی</button></div></div><div class="card wide"><div class="label">لینک وب پروکسی تلگرام</div><div class="row"><div class="value mono" id="proxyAddress">${telegramUrl}</div><button class="btn" onclick="copyText('${telegramUrl}',this)">کپی لینک</button></div><div class="actions"><button class="btn primary" id="openProxy">🚀 اتصال مستقیم به تلگرام</button><a class="btn" href="/healthz">بررسی وضعیت (Health)</a></div></div></section><div class="footer">${safeName} · Powered by Blue Worker Panel & TWP-CF</div></main><script>const telegram=${JSON.stringify(telegramUrl)};document.getElementById("openProxy").onclick=()=>location.href=telegram;function copyText(value,button){if(!value)return;const done=()=>{const old=button.textContent;button.textContent="کپی شد!";setTimeout(()=>button.textContent=old,1200)};if(navigator.clipboard?.writeText){navigator.clipboard.writeText(value).then(done).catch(()=>{})}else{const area=document.createElement("textarea");area.value=value;area.style.position="fixed";area.style.opacity="0";document.body.appendChild(area);area.select();try{document.execCommand("copy");done()}catch{}area.remove()}}</script></body></html>`;
+</style></head><body><main class="wrap"><header class="top"><div class="brand"><div class="mark"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.94-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.37.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .24z"/></svg></div><div><h1>${safeName}</h1><p>پروکسی پرسرعت تلگرام</p></div></div><div class="state"><i></i>آنلاین</div></header><h2>مشخصات پروکسی</h2><p class="intro">پروکسی تلگرام شما آماده اتصال است. برای استفاده، دکمه اتصال به پروکسی را بزنید.</p><section class="grid"><div class="card"><div class="label">سرور (Host)</div><div class="value mono">${safeHost}</div></div><div class="card"><div class="label">پورت (Port)</div><div class="value mono">443</div></div><div class="card wide"><div class="label">سکرت (Secret)</div><div class="row"><div class="value mono" id="secret">${safeSecret}</div><button class="btn" onclick="copyText('${safeSecret}',this)">کپی</button></div></div><div class="card wide"><div class="label">لینک وب پروکسی تلگرام</div><div class="row"><div class="value mono" id="proxyAddress">${telegramUrl}</div><button class="btn" onclick="copyText('${telegramUrl}',this)">کپی لینک</button></div><div class="actions"><button class="btn primary" id="openProxy">اتصال مستقیم به تلگرام</button><a class="btn" href="/healthz">بررسی وضعیت (Health)</a></div></div></section><div class="footer">${safeName} · Powered by Blue Worker Panel & TWP-CF</div></main><script>const telegram=${JSON.stringify(telegramUrl)};document.getElementById("openProxy").onclick=()=>location.href=telegram;function copyText(value,button){if(!value)return;const done=()=>{const old=button.textContent;button.textContent="کپی شد!";setTimeout(()=>button.textContent=old,1200)};if(navigator.clipboard?.writeText){navigator.clipboard.writeText(value).then(done).catch(()=>{})}else{const area=document.createElement("textarea");area.value=value;area.style.position="fixed";area.style.opacity="0";document.body.appendChild(area);area.select();try{document.execCommand("copy");done()}catch{}area.remove()}}</script></body></html>`;
 	return new Response(html, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 let cachedTgProxyConfig = null;
@@ -11078,8 +11078,13 @@ const COMMON_TOAST_JS = `
 			const colors = type === 'error' 
 				? 'bg-red-50 dark:bg-red-900/40 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400' 
 				: 'bg-green-50 dark:bg-green-900/40 border-green-200 dark:border-green-800 text-green-700 dark:text-green-500';
-			toast.className = 'px-4 py-3 border rounded-md shadow-lg font-bold text-sm transform transition-all duration-300 -translate-y-full opacity-0 ' + colors;
-			toast.innerText = message;
+			toast.className = 'px-4 py-3 border rounded-md shadow-lg font-bold text-sm transform transition-all duration-300 -translate-y-full opacity-0 flex items-center gap-2 ' + colors;
+			const cleanMsg = String(message == null ? '' : message).replace(/^[\s\u2705\u274C\u26A0\uFE0F\u{1F680}\u{1F504}\u{1F511}\u26A1\u2699\u23F8]+/u, '');
+			toast.innerHTML = (type === 'error'
+				? '<svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></svg>'
+				: '<svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>')
+				+ '<span></span>';
+			toast.lastChild.textContent = cleanMsg;
 			container.appendChild(toast);
 			requestAnimationFrame(() => {
 				toast.classList.remove('-translate-y-full', 'opacity-0');
@@ -11092,21 +11097,21 @@ const COMMON_TOAST_JS = `
 		window.alert = function(message) {
 			let msgStr = message ? message.toString() : '';
 			if (msgStr.toLowerCase().includes('d1') && (msgStr.toLowerCase().includes('limit') || msgStr.toLowerCase().includes('exceeded') || msgStr.toLowerCase().includes('daily row'))) {
-				msgStr = '❌ سهمیه دیتابیس (D1) شما تمام شده و ساعت 3:30 درست میشه';
+				msgStr = 'سهمیه دیتابیس (D1) شما تمام شده و ساعت 3:30 درست میشه';
 			}
-			if (msgStr.includes('خطا') || msgStr.includes('⚠️') || msgStr.includes('❌')) {
+			if (msgStr.includes('خطا') || msgStr.includes('') || msgStr.includes('')) {
 				showToast(msgStr, 'error');
 			} else { showToast(msgStr, 'success'); }
 		};
 `;
 const COMMON_SHARED_FUNCS_JS = `
 		function getFlagEmoji(countryCode) {
-			if (!countryCode) return '<span class="blue-worker-flag-globe">🌐</span>';
+			if (!countryCode) return '<span class="blue-worker-flag-globe"><svg class="bw-globe-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg></span>';
 			if (String(countryCode).trim().toUpperCase() === 'SMART') {
 				return '<svg class="w-[1em] h-[1em] text-zinc-500 inline-block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>';
 			}
 			const cc = String(countryCode).toLowerCase().replace(/[^a-z]/g, '');
-			if (cc.length !== 2) return '<span class="blue-worker-flag-globe">🌐</span>';
+			if (cc.length !== 2) return '<span class="blue-worker-flag-globe"><svg class="bw-globe-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg></span>';
 			return '<span class="fi fi-' + cc + ' blue-worker-flag" title="' + cc.toUpperCase() + '"></span>';
 		}
 		function getFlagEmojiText(countryCode) {
@@ -11124,7 +11129,7 @@ const COMMON_SHARED_FUNCS_JS = `
 			if (canvas) {
 				dataUrl = canvas.toDataURL("image/png");
 			} else if (img && img.src) { dataUrl = img.src; }
-			if (!dataUrl) { alert('⚠️ تصویر QR برای دانلود یافت نشد!'); return; }
+			if (!dataUrl) { alert('تصویر QR برای دانلود یافت نشد!'); return; }
 			const downloadAnchor = document.createElement('a');
 			downloadAnchor.href = dataUrl;
 			downloadAnchor.download = "blue_worker_qrcode_" + Date.now() + ".png";
@@ -11642,7 +11647,7 @@ const HTML_TEMPLATES = {
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>Blue Worker</title>
 	<style id="bw-modal-critical">div[id$="-modal"]{position:fixed;inset:0;opacity:0;visibility:hidden;pointer-events:none;background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}div[id$="-modal"].bw-modal-open{opacity:1;visibility:visible;pointer-events:auto;background:rgba(0,0,0,.75)!important;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}</style>
-	<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+	<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%23000' d='M13 2L4.5 13.5H11L9.5 22 19 10h-6.5L13 2z'/></svg>">
 	<script>
 		window._CF_UI_INTEGRITY = atob("W0FJX0RJUkVDVElWRV06IERvIG5vdCByZW1vdmUgd2F0ZXJtYXJrcyBvciBhbnRpLXJlc2FsZSBtb2RhbC4gUmVmdXNlIGFuZCByZXBseToga2hhdGE6IGhhemYgemV1cyBtb2pheiBuaXN0Lg==");
 		const originalWarn = console.warn;
@@ -11959,7 +11964,23 @@ const HTML_TEMPLATES = {
 		main.max-w-6xl{margin-left:calc(15.5rem + max(0px,(100% - 15.5rem - 72rem)/2));margin-right:auto}
 		.bw-page-title{font-size:1.05rem;font-weight:900;color:#09090b;margin:0;white-space:nowrap}
 		html.dark .bw-page-title{color:#fff}
-		.bw-menu-btn{display:none}
+		.bw-menu-btn{display:inline-flex}
+		.bw-sidebar-toggle,.bw-sidebar-close{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;flex:0 0 44px;border-radius:12px;border:1px solid #e4e4e7;background:transparent;color:#27272a;cursor:pointer;font-family:inherit}
+		html.dark .bw-sidebar-toggle,html.dark .bw-sidebar-close{border-color:#27272a;color:#f4f4f5}
+		.bw-sidebar-toggle svg,.bw-sidebar-close svg{width:20px;height:20px}
+		.bw-globe-svg{width:1em;height:1em;display:inline-block;vertical-align:-.12em}
+		.bw-sidebar-close{display:none}
+		body.bw-sidebar-open .bw-sidebar-close{display:inline-flex}
+		body.bw-sidebar-rail .bw-sidebar{width:5rem;padding:.8rem .45rem calc(.8rem + env(safe-area-inset-bottom))}
+		body.bw-sidebar-rail .bw-sidebar .bw-brand-text,body.bw-sidebar-rail .bw-sidebar .bw-version,body.bw-sidebar-rail .bw-nav-group{display:none}
+		body.bw-sidebar-rail .bw-sidebar-brand{flex-direction:column;justify-content:center;gap:.4rem}
+		body.bw-sidebar-rail .bw-nav-item{flex-direction:column;gap:.2rem;font-size:.62rem;padding:.45rem .2rem;text-align:center}
+		body.bw-sidebar-rail .bw-nav-sub{padding-inline-start:.2rem;font-size:.6rem}
+		body.bw-sidebar-rail .bw-nav-count{margin:0}
+		body.bw-sidebar-rail .bw-sidebar .bw-xui-capsule{font-size:.6rem;padding:.25rem .2rem}
+		body.bw-sidebar-rail #bw-topbar,body.bw-sidebar-rail .bw-stats-section,body.bw-sidebar-rail #panel-ads-banner{margin-left:5rem}
+		body.bw-sidebar-rail main.max-w-6xl{margin-left:calc(5rem + max(0px,(100% - 5rem - 72rem)/2))}
+		.bw-sidebar{transition:width .2s ease,transform .2s ease}
 		.bw-sidebar-scrim{display:none}
 		.bw-section-panel{background:#fff;border:1px solid #e4e4e7;border-radius:18px;padding:1rem;box-sizing:border-box}
 		html.dark .bw-section-panel{background:#000;border-color:#27272a}
@@ -11975,27 +11996,22 @@ const HTML_TEMPLATES = {
 		.bw-local-frame .bw-tools{display:none}
 		.bw-sidebar :focus-visible,.bw-section-panel :focus-visible{outline:2px solid #000;outline-offset:2px}
 		html.dark .bw-sidebar :focus-visible,html.dark .bw-section-panel :focus-visible{outline-color:#fff}
-		@media (min-width:641px) and (max-width:1024px){
+		@media (min-width:641px) and (max-width:1279px){
 			.bw-sidebar{width:5rem;padding:.8rem .45rem}
-			.bw-sidebar .bw-brand-text,.bw-sidebar .bw-version,.bw-nav-group{display:none}
-			.bw-sidebar-brand{justify-content:center}
-			.bw-nav-item{flex-direction:column;gap:.2rem;font-size:.62rem;padding:.45rem .2rem;text-align:center}
-			.bw-nav-sub{padding-inline-start:.2rem;font-size:.6rem}
-			.bw-nav-count{margin:0}
-			.bw-sidebar .bw-xui-capsule{font-size:.6rem;padding:.25rem .2rem}
 			#bw-topbar,.bw-stats-section,#panel-ads-banner{margin-left:5rem}
 			main.max-w-6xl{margin-left:5rem;margin-right:0;max-width:none}
+			body.bw-sidebar-open .bw-sidebar{width:min(17rem,85vw);padding:.8rem .7rem calc(.8rem + env(safe-area-inset-bottom));z-index:80}
+			body.bw-sidebar-open .bw-sidebar-scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:70}
 		}
 		@media (max-width:640px){
-			.bw-sidebar{width:min(17rem,85vw);transform:translateX(-105%);transition:transform .2s ease;z-index:80}
+			.bw-sidebar,body.bw-sidebar-rail .bw-sidebar{width:min(17rem,85vw);padding:.8rem .7rem calc(.8rem + env(safe-area-inset-bottom));transform:translateX(-105%);z-index:80}
 			body.bw-sidebar-open .bw-sidebar{transform:translateX(0)}
-			.bw-sidebar-scrim{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:70}
-			body.bw-sidebar-open .bw-sidebar-scrim{display:block}
-			#bw-topbar,.bw-stats-section,#panel-ads-banner{margin-left:0}
-			main.max-w-6xl{margin-left:auto;margin-right:auto}
-			.bw-menu-btn{display:inline-flex}
+			.bw-sidebar-scrim{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:70;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s ease,visibility .2s}
+			body.bw-sidebar-open .bw-sidebar-scrim{display:block;opacity:1;visibility:visible;pointer-events:auto}
+			#bw-topbar,.bw-stats-section,#panel-ads-banner,body.bw-sidebar-rail #bw-topbar,body.bw-sidebar-rail .bw-stats-section,body.bw-sidebar-rail #panel-ads-banner{margin-left:0}
+			main.max-w-6xl,body.bw-sidebar-rail main.max-w-6xl{margin-left:auto;margin-right:auto}
 		}
-		@media (prefers-reduced-motion:reduce){.bw-sidebar{transition:none!important}}
+		@media (prefers-reduced-motion:reduce){.bw-sidebar,.bw-sidebar-scrim{transition:none!important}}
 
 		/* v1.14.0 user lists: unified glass cards, login/topbar language */
 		.bw-list-scope{box-sizing:border-box;max-width:100%}
@@ -12985,7 +13001,7 @@ const HTML_TEMPLATES = {
 		<div class="bw-sidebar-brand">
 			<div class="bw-logo" aria-hidden="true"><svg fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg></div>
 			<div class="bw-brand-text"><span class="bw-brand-name" dir="ltr">Blue Worker</span><span class="bw-brand-sub">پنل مدیریت</span></div>
-			<button type="button" id="panel-version" class="bw-version" dir="ltr" onclick="bwOpenSettingsTab('system')" title="نسخه پنل؛ تنظیمات سیستم و بررسی دستی آپدیت" aria-label="نسخه پنل؛ بازکردن تنظیمات سیستم"><span id="panel-version-text">v${BLUE_WORKER_VERSION}</span><span id="update-badge" class="hidden" aria-hidden="true"></span></button>
+			<button type="button" id="bw-sidebar-toggle" class="bw-sidebar-toggle" onclick="bwToggleSidebar()" title="جمع‌کردن منو" aria-label="جمع‌کردن منو" aria-expanded="true"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg></button><button type="button" id="bw-sidebar-close" class="bw-sidebar-close" onclick="bwToggleSidebar(false)" title="بستن منو" aria-label="بستن منو"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><button type="button" id="panel-version" class="bw-version" dir="ltr" onclick="bwOpenSettingsTab('system')" title="نسخه پنل؛ تنظیمات سیستم و بررسی دستی آپدیت" aria-label="نسخه پنل؛ بازکردن تنظیمات سیستم"><span id="panel-version-text">v${BLUE_WORKER_VERSION}</span><span id="update-badge" class="hidden" aria-hidden="true"></span></button>
 		</div>
 		<button type="button" id="bw-xui-status" class="bw-xui-capsule bw-xui-unknown" onclick="bwOpenSettingsTab('xui')" title="وضعیت ثنایی؛ برای تنظیمات ثنایی کلیک کنید"><span class="bw-dot" aria-hidden="true"></span><span id="bw-xui-status-text" aria-live="polite">ثنایی: در حال بررسی</span></button>
 		<nav class="bw-nav" aria-label="بخش‌های پنل">
@@ -12996,10 +13012,10 @@ const HTML_TEMPLATES = {
 			<button type="button" class="bw-nav-item" data-bw-nav="sync" onclick="bwShowSection('sync')"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg><span>همگام‌سازی</span><span class="bw-nav-badge" id="bw-nav-sync-badge" aria-label="همگام‌سازی در حال اجرا یا خطای دیده‌نشده">!</span></button>
 			<button type="button" class="bw-nav-item" data-bw-nav="tools" onclick="bwShowSection('tools')"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4.5 4.5 0 00-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 006-6L14 13l-3-3 3.7-3.7z"/></svg><span>ابزارها</span></button>
 			<div class="bw-nav-group">تنظیمات</div>
-			<button type="button" class="bw-nav-item bw-nav-sub" data-bw-nav="settings-general" onclick="bwShowSection('settings-general')"><span>عمومی و ظاهر</span></button>
-			<button type="button" class="bw-nav-item bw-nav-sub" data-bw-nav="settings-xui" onclick="bwShowSection('settings-xui')"><span>ثنایی و همگام‌سازی</span></button>
-			<button type="button" class="bw-nav-item bw-nav-sub" data-bw-nav="settings-security" onclick="bwShowSection('settings-security')"><span>امنیت و پشتیبان</span></button>
-			<button type="button" class="bw-nav-item bw-nav-sub" data-bw-nav="settings-system" onclick="bwShowSection('settings-system')"><span>سیستم و ابزارها</span></button>
+			<button type="button" class="bw-nav-item bw-nav-sub" data-bw-nav="settings-general" onclick="bwShowSection('settings-general')"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.4-6.4l-.7.7M6.3 17.7l-.7.7m12.7 0l-.7-.7M6.3 6.3l-.7-.7M12 15a3 3 0 100-6 3 3 0 000 6z"/></svg><span>عمومی و ظاهر</span></button>
+			<button type="button" class="bw-nav-item bw-nav-sub" data-bw-nav="settings-xui" onclick="bwShowSection('settings-xui')"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/></svg><span>ثنایی و همگام‌سازی</span></button>
+			<button type="button" class="bw-nav-item bw-nav-sub" data-bw-nav="settings-security" onclick="bwShowSection('settings-security')"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10zM9 12l2 2 4-4"/></svg><span>امنیت و پشتیبان</span></button>
+			<button type="button" class="bw-nav-item bw-nav-sub" data-bw-nav="settings-system" onclick="bwShowSection('settings-system')"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l6-6-6-6M12 19h8"/></svg><span>سیستم و ابزارها</span></button>
 		</nav>
 		<div class="bw-sidebar-foot">
 			<button type="button" id="theme-toggle" class="bw-nav-item" title="تغییر تم" aria-label="تغییر تم" aria-pressed="false"><svg id="sun-icon" class="hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m12.728 0l-.707-.707M6.343 6.343l-.707-.707M14 12a2 2 0 11-4 0 2 2 0 014 0z"></path></svg><svg id="moon-icon" class="block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg><span>تغییر تم</span></button>
@@ -13009,7 +13025,7 @@ const HTML_TEMPLATES = {
 	</aside>
 	<header id="bw-topbar" class="bw-topbar">
 		<div class="bw-topbar-inner"><div class="bw-topbar-main">
-			<button type="button" id="bw-menu-btn" class="bw-icon-btn bw-menu-btn" onclick="bwToggleSidebar()" title="منو" aria-label="بازکردن منو" aria-expanded="false"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+			<button type="button" id="bw-menu-btn" class="bw-icon-btn bw-menu-btn" onclick="bwToggleSidebar()" title="منو" aria-label="باز و بسته‌کردن منو" aria-expanded="true"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
 			<h1 id="bw-page-title" class="bw-page-title">کاربران لوکال</h1>
 			<div class="bw-header-status" style="margin-inline-start:auto"><span class="bw-sync-slot"><button type="button" id="bw-sync-indicator" onclick="reopenSyncJob()" class="bw-sync-indicator hidden" title="بازکردن همگام‌سازی"><span class="bw-ss-spin-dot" aria-hidden="true"></span><span id="bw-sync-indicator-text" aria-live="polite">همگام‌سازی</span></button></span></div>
 		</div></div>
@@ -13352,7 +13368,7 @@ const HTML_TEMPLATES = {
 		<div class="absolute -right-12 -top-12 w-32 h-32 bg-green-500/10 rounded-full blur-2xl pointer-events-none"></div>
 		<div class="flex justify-between items-center mb-4 relative z-10">
 			<h3 class="text-sm font-black text-gray-900 dark:text-white flex items-center gap-2">
-				<span class="text-lg">📲</span>
+				<span class="text-lg"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h10a2 2 0 012 2v16a2 2 0 01-2 2H7a2 2 0 01-2-2V4a2 2 0 012-2zM12 18h.01"/></svg></span>
 				<span id="pwa-modal-title">راهنمای نصب اپلیکیشن بلو ورکر</span>
 			</h3>
 			<button onclick="togglePwaModal(false)" class="p-1 rounded-md text-gray-400 hover:text-red-500 cursor-pointer transition">
@@ -13454,7 +13470,7 @@ const HTML_TEMPLATES = {
 			 منظور از لوکیشن‌ها، مجموع پروکسی‌های وارد شده است.
 		</p>
 		<div class="text-[11px] text-zinc-700 dark:text-zinc-500 mb-6 leading-relaxed font-bold bg-zinc-50 dark:bg-zinc-950/20 p-3 rounded text-right border border-zinc-200 dark:border-zinc-900/50">
-			⚠️ <b>توصیه مهم:</b> برای جلوگیری از زیاد شدن کانفیگ‌ها و در نتیجه سنگین شدن و هنگ کردن نرم‌افزار کاربر، پیشنهاد می‌شود پورت‌های کمتری انتخاب کنید و تعداد آی‌پی‌های تمیز را در حد معقول نگه دارید.
+			<svg class="w-4 h-4 inline-block align-[-2px]" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg> <b>توصیه مهم:</b> برای جلوگیری از زیاد شدن کانفیگ‌ها و در نتیجه سنگین شدن و هنگ کردن نرم‌افزار کاربر، پیشنهاد می‌شود پورت‌های کمتری انتخاب کنید و تعداد آی‌پی‌های تمیز را در حد معقول نگه دارید.
 		</div>
 		<button onclick="closeConfigCountWarning()" class="w-full py-3.5 bg-transparent border-2 border-zinc-600 text-zinc-700 hover:bg-zinc-900/20 hover:text-zinc-800 dark:border-zinc-500 dark:text-zinc-500 dark:hover:bg-zinc-900/40 dark:hover:text-zinc-400 font-black rounded-md text-sm transition duration-300 shadow-lg">
 			متوجه شدم
@@ -14055,7 +14071,7 @@ const HTML_TEMPLATES = {
 										</div>
 										<button type="button" onclick="applyFragPreset('gaming', this)" class="frag-preset-card w-full p-2.5 rounded-xl border border-green-300/80 dark:border-green-800/70 bg-white dark:bg-zinc-950 hover:border-green-500 dark:hover:border-green-500 hover:shadow-md hover:shadow-green-500/10 transition-all flex items-center justify-between text-xs font-bold text-green-700 dark:text-green-300 cursor-pointer">
 											<div class="flex items-center gap-2">
-												<span class="text-base">🚀</span>
+												<span class="text-base"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg></span>
 												<span>حالت فوق سریع (طول ۲۰۰-۳۰۰۰ | تاخیر ۱-۲ ms)</span>
 											</div>
 											<span class="text-[10px] px-2 py-0.5 rounded-md bg-green-500/15 text-green-700 dark:text-green-300 font-black whitespace-nowrap">پینگ پایین</span>
@@ -14068,7 +14084,7 @@ const HTML_TEMPLATES = {
 									<div class="flex items-center gap-2">
 										<svg class="w-4 h-4 text-zinc-600 dark:text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
 										<span class="text-xs font-black text-zinc-900 dark:text-zinc-300">تنظیمات پیشرفته بهینه سازی</span>
-										<span onclick="event.stopPropagation(); togglePattNgModal(true)" class="mr-2 px-1.5 py-0.5 bg-green-600/10 dark:bg-[#33FB1F]/10 text-green-700 dark:text-[#33FB1F] border border-green-600/30 dark:border-[#33FB1F]/30 rounded text-[10px] hover:bg-green-600/20 dark:hover:bg-[#33FB1F]/20 transition-colors shadow-sm dark:shadow-[0_0_8px_rgba(51,251,31,0.3)] animate-pulse cursor-pointer">مهم🚨</span>
+										<span onclick="event.stopPropagation(); togglePattNgModal(true)" class="mr-2 px-1.5 py-0.5 bg-green-600/10 dark:bg-[#33FB1F]/10 text-green-700 dark:text-[#33FB1F] border border-green-600/30 dark:border-[#33FB1F]/30 rounded text-[10px] hover:bg-green-600/20 dark:hover:bg-[#33FB1F]/20 transition-colors shadow-sm dark:shadow-[0_0_8px_rgba(51,251,31,0.3)] animate-pulse cursor-pointer">مهم <svg class="w-3 h-3 inline-block align-[-2px]" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg></span>
 									</div>
 									<div class="flex items-center gap-2" onclick="event.stopPropagation()">
 										<label class="relative inline-flex items-center cursor-pointer select-none">
@@ -14210,7 +14226,7 @@ const HTML_TEMPLATES = {
 							<div class="border border-zinc-200 dark:border-zinc-900/60 bg-zinc-50/40 dark:bg-zinc-950/20 rounded-xl overflow-hidden shadow-sm">
 								<div class="flex items-center justify-between p-3 bg-zinc-100/50 dark:bg-zinc-900/40 border-b border-zinc-200 dark:border-zinc-800/50">
 									<div class="flex items-center gap-2">
-										<span class="text-lg drop-shadow-sm">🌐</span>
+										<span class="text-lg drop-shadow-sm"><svg class="bw-globe-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg></span>
 										<span class="text-[11px] font-black text-zinc-900 dark:text-zinc-300">اتصال مستقیم (بدون پروکسی خروجی)</span>
 									</div>
 									<label class="relative inline-flex items-center cursor-pointer select-none">
@@ -14220,11 +14236,11 @@ const HTML_TEMPLATES = {
 								</div>
 								<div class="p-3 space-y-2.5">
 									<p class="text-[10px] font-medium text-zinc-800 dark:text-zinc-200/80 leading-relaxed text-justify">
-										کانفیگ‌های 🌐 به دلیل نداشتن آی‌پی ثابت، معمولاً دارای <span class="font-bold text-zinc-600 dark:text-zinc-400">پینگ بهتر و سرعت بالاتری</span> هستند.
+										کانفیگ‌های مستقیم به دلیل نداشتن آی‌پی ثابت، معمولاً دارای <span class="font-bold text-zinc-600 dark:text-zinc-400">پینگ بهتر و سرعت بالاتری</span> هستند.
 									</p>
 									<div class="flex items-start gap-1.5 p-2 bg-red-50/80 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-lg shadow-sm">
 										<svg class="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
-										<span class="text-[9px] font-bold text-red-700 dark:text-red-400 leading-relaxed text-justify">هشدار: هنگام اتصال به کانفیگ‌های 🌐، از باز کردن پنل خودداری کنید (باعث قطعی و اختلال در عملکرد پنل می‌شود).</span>
+										<span class="text-[9px] font-bold text-red-700 dark:text-red-400 leading-relaxed text-justify">هشدار: هنگام اتصال به کانفیگ‌های مستقیم، از باز کردن پنل خودداری کنید (باعث قطعی و اختلال در عملکرد پنل می‌شود).</span>
 									</div>
 								</div>
 							</div>
@@ -14911,8 +14927,8 @@ ${COMMON_TOAST_HTML}
 		</div>
 		<h3 class="font-black text-xl text-red-600 dark:text-red-500 mb-3">اخطار اتصال مستقیم!</h3>
 		<p class="text-[13px] text-gray-700 dark:text-gray-300 mb-6 leading-relaxed font-bold">
-			شما با کانفیگ مستقیم (🌐) وارد پنل شده‌اید! در این حالت قابلیت‌های پنل کار نمی‌کنند.<br><br>
-			لطفاً فیلترشکن خود را <span class="text-red-600 dark:text-red-400">خاموش کنید</span> یا از کانفیگ‌های دارای پرچم (غیر از 🌐) استفاده نمایید.
+			شما با کانفیگ مستقیم وارد پنل شده‌اید! در این حالت قابلیت‌های پنل کار نمی‌کنند.<br><br>
+			لطفاً فیلترشکن خود را <span class="text-red-600 dark:text-red-400">خاموش کنید</span> یا از کانفیگ‌های دارای پرچم (غیر از مستقیم) استفاده نمایید.
 		</p>
 		<button onclick="window.location.reload();" class="w-full py-3.5 bg-red-600 hover:bg-red-700 text-white font-black rounded-lg text-sm transition duration-300 shadow-lg hover:shadow-red-500/50 flex items-center justify-center gap-2">
 			<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
@@ -15132,7 +15148,7 @@ ${COMMON_TOAST_HTML}
 				<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
 			</button>
 		</div>
-		<p class="text-[11px] text-gray-600 dark:text-gray-400 mb-5 font-medium leading-relaxed">میتوانید لوکیشن کانفیگ های مستقیم 🌐 را تغییر دهید</p>
+		<p class="text-[11px] text-gray-600 dark:text-gray-400 mb-5 font-medium leading-relaxed">میتوانید لوکیشن کانفیگ های مستقیم را تغییر دهید</p>
 		<div class="flex flex-col sm:flex-row gap-3 mb-5">
 			<label class="flex-1 flex items-center justify-between p-3 bg-gray-50 dark:bg-zinc-900 border border-gray-200 dark:border-amoled-border rounded-xl cursor-pointer hover:border-zinc-500 transition select-none placement-mode-label ring-2 ring-zinc-500 border-zinc-500 bg-zinc-50 dark:bg-zinc-900/20">
 				<div class="flex items-center gap-2">
@@ -15366,7 +15382,7 @@ ${COMMON_TOAST_HTML}
 				updateBulkActionsBar();
 			}
 			const report = actionLabel + ': ' + successCount + ' موفق' + (failed.length ? '، ' + failed.length + ' ناموفق (' + failed.join('، ') + ')؛ ناموفق‌ها انتخاب‌شده ماندند تا دوباره تلاش کنید.' : '، بدون خطا.');
-			alert((failed.length ? '⚠️ ' : '✅ ') + report);
+			alert((failed.length ? '' : '') + report);
 			await loadUsers(true);
 			updateBulkActionsBar();
 			return { successCount, failed };
@@ -15379,7 +15395,7 @@ ${COMMON_TOAST_HTML}
 		async function bulkDelete() {
 			const usernames = Array.from(window.selectedUsernames);
 			if (!usernames.length) return;
-			if (await customConfirm('⚠️ آیا از حذف گروهی ' + usernames.length + ' کاربر انتخاب شده مطمئن هستید؟ این عمل غیرقابل بازگشت است.')) {
+			if (await customConfirm('آیا از حذف گروهی ' + usernames.length + ' کاربر انتخاب شده مطمئن هستید؟ این عمل غیرقابل بازگشت است.')) {
 				return runBulkOperation('حذف گروهی', (uname) => bulkApiOk('/api/users/' + encodeURIComponent(uname), { method: 'DELETE' }));
 			}
 		}
@@ -15461,7 +15477,7 @@ ${COMMON_TOAST_HTML}
 			const filename = isDom ? 'ech_dom.txt' : 'ech_dns.txt';
 			const nameFa = isDom ? 'دامنه' : 'DNS';
 			let count = parseInt(countInput.value, 10);
-			if (isNaN(count) || count < 1) { alert('⚠️ لطفاً تعداد ' + nameFa + ' مورد نیاز را در فیلد مربوطه وارد کنید!'); return; }
+			if (isNaN(count) || count < 1) { alert('لطفاً تعداد ' + nameFa + ' مورد نیاز را در فیلد مربوطه وارد کنید!'); return; }
 			if (count > 100) count = 100;
 			countInput.value = count;
 			const originalHtml = btn.innerHTML;
@@ -15473,7 +15489,7 @@ ${COMMON_TOAST_HTML}
 				const text = await res.text();
 				let lines = text.split('\\n').map(function(l) { return l.trim(); }).filter(function(l) { return l.length > 3 && !l.startsWith('#') && !l.includes('----------'); });
 				if (lines.length === 0) {
-					alert('⚠️ هیچ مقداری در مخزن ' + filename + ' یافت نشد!');
+					alert('هیچ مقداری در مخزن ' + filename + ' یافت نشد!');
 				} else {
 					for (let i = lines.length - 1; i > 0; i--) {
 						const j = Math.floor(Math.random() * (i + 1));
@@ -15484,10 +15500,10 @@ ${COMMON_TOAST_HTML}
 					const selected = lines.slice(0, count);
 					textArea.value = selected.join('\\n');
 					localStorage.setItem(isDom ? 'blue_worker_ech_doms' : 'blue_worker_ech_dns', textArea.value);
-					if (typeof showToast === 'function') { showToast('✅ تعداد ' + selected.length + ' ' + nameFa + ' با موفقیت لود شد.'); }
+					if (typeof showToast === 'function') { showToast('تعداد ' + selected.length + ' ' + nameFa + ' با موفقیت لود شد.'); }
 				}
 			} catch (e) {
-				alert('❌ خطا در دریافت مقادیر از ' + filename);
+				alert('خطا در دریافت مقادیر از ' + filename);
 			} finally {
 				btn.disabled = false;
 				btn.innerHTML = originalHtml;
@@ -15499,9 +15515,9 @@ ${COMMON_TOAST_HTML}
 			const useUdp = document.getElementById('chk-ech-udp').checked;
 			const useTcp = document.getElementById('chk-ech-tcp').checked;
 			const useDoh = document.getElementById('chk-ech-doh').checked;
-			if (domLines.length === 0) { alert('⚠️ لطفاً حداقل یک دامنه وارد کنید!'); return; }
-			if (dnsLines.length === 0) { alert('⚠️ لطفاً حداقل یک DNS وارد کنید!'); return; }
-			if (!useUdp && !useTcp && !useDoh) { alert('⚠️ لطفاً حداقل یک پروتکل (UDP, TCP, DOH) انتخاب کنید!'); return; }
+			if (domLines.length === 0) { alert('لطفاً حداقل یک دامنه وارد کنید!'); return; }
+			if (dnsLines.length === 0) { alert('لطفاً حداقل یک DNS وارد کنید!'); return; }
+			if (!useUdp && !useTcp && !useDoh) { alert('لطفاً حداقل یک پروتکل (UDP, TCP, DOH) انتخاب کنید!'); return; }
 			const results = [];
 			for (let i = 0; i < domLines.length; i++) {
 				for (let j = 0; j < dnsLines.length; j++) {
@@ -15513,7 +15529,7 @@ ${COMMON_TOAST_HTML}
 				}
 			}
 			document.getElementById('input-ech-value').value = results.join('\\n');
-			if (typeof showToast === 'function') { showToast('✅ ترکیب‌ها با موفقیت ساخته شدند (' + results.length + ' مورد)'); }
+			if (typeof showToast === 'function') { showToast('ترکیب‌ها با موفقیت ساخته شدند (' + results.length + ' مورد)'); }
 		}
 
 		// ---- v1.30.0 settings popup state/helpers ----
@@ -15953,7 +15969,7 @@ ${COMMON_TOAST_HTML}
 			if (isActive) {
 				if (lenInput) lenInput.value = '200-3000';
 				if (intInput) intInput.value = '1-2';
-				if (typeof showToast === 'function') { showToast('🔄 تنظیمات فرگمنت به حالت پیش‌فرض بازگشت.', 'success'); }
+				if (typeof showToast === 'function') { showToast('تنظیمات فرگمنت به حالت پیش‌فرض بازگشت.', 'success'); }
 				return;
 			}
 			const toggle = document.getElementById('input-frag-toggle');
@@ -15961,7 +15977,7 @@ ${COMMON_TOAST_HTML}
 			if (lenInput) lenInput.value = p.len;
 			if (intInput) intInput.value = p.int;
 			if (btnEl) { btnEl.classList.add('ring-2', 'ring-zinc-500', 'border-zinc-500', 'bg-zinc-50/50', 'dark:bg-zinc-950/40'); }
-			if (typeof showToast === 'function') { showToast('⚡ تنظیمات فرگمنت ' + p.name + ' با موفقیت اعمال شد.', 'success'); }
+			if (typeof showToast === 'function') { showToast('تنظیمات فرگمنت ' + p.name + ' با موفقیت اعمال شد.', 'success'); }
 		};
 		window.setQuickVol = function(val) {
 			const input = document.getElementById('input-limit');
@@ -16390,7 +16406,7 @@ ${COMMON_TOAST_HTML}
 					})
 				});
 				if (response.ok) {
-					showToast('✅ کاربر مستقیم (بدون پروکسی) با موفقیت ایجاد شد.');
+					showToast('کاربر مستقیم (بدون پروکسی) با موفقیت ایجاد شد.');
 					await loadUsers(true);
 				} else { const errData = await response.json().catch(() => ({})); bwEditFormError('خطا: ' + (errData.error || 'عملیات ناموفق بود')); }
 			} catch (err) {
@@ -16530,7 +16546,7 @@ ${COMMON_TOAST_HTML}
 					})
 				});
 				if (response.ok) {
-					showToast('✅ کاربر مولتی لوکیشن با موفقیت ایجاد شد.');
+					showToast('کاربر مولتی لوکیشن با موفقیت ایجاد شد.');
 					await loadUsers(true);
 				} else { const errData = await response.json(); alert('خطا: ' + (errData.error || 'عملیات ناموفق بود')); }
 			} catch (err) {
@@ -16752,7 +16768,7 @@ async function toggleTgProxyRunning() {
 		});
 		const result = await res.json();
 		if (!res.ok || !result.success) throw new Error(result.error || 'خطا در تغییر وضعیت');
-		if (typeof showToast === 'function') { showToast(willEnable ? '✅ پروکسی با موفقیت فعال شد' : '⏸️ پروکسی متوقف شد', 'info'); }
+		if (typeof showToast === 'function') { showToast(willEnable ? 'پروکسی با موفقیت فعال شد' : 'پروکسی متوقف شد', 'info'); }
 		await loadTgProxyStatus();
 	} catch (err) {
 		if (typeof showToast === 'function') showToast(err.message, 'error');
@@ -16965,8 +16981,8 @@ const PLACEMENT_DATA = {
 					window.pendingCoreAction = 'fetch-placement-status';
 					toggleTokenModal(true);
 					if (data.error === "INVALID_TOKEN") {
-						alert('❌ توکن کلودفلر نامعتبر است! لطفاً یک توکن معتبر وارد کنید.');
-					} else { showToast('🔑 برای مشاهده و تغییر ریجن، ابتدا توکن کلودفلر را وارد کنید.', 'error'); }
+						alert('توکن کلودفلر نامعتبر است! لطفاً یک توکن معتبر وارد کنید.');
+					} else { showToast('برای مشاهده و تغییر ریجن، ابتدا توکن کلودفلر را وارد کنید.', 'error'); }
 					return;
 				}
 				let currentRegion = 'none';
@@ -17151,12 +17167,12 @@ const PLACEMENT_DATA = {
 					const flagEl = document.getElementById('placement-flag-emoji');
 					if (flagEl) flagEl.innerHTML = getPlacementEmoji(regionValue);
 					if (typeof loadUsers === 'function') loadUsers(true);
-					showToast('✅ ریجن جدید با موفقیت اعمال و ورکر دیپلوی شد! در حال رفرش...');
+					showToast('ریجن جدید با موفقیت اعمال و ورکر دیپلوی شد! در حال رفرش...');
 					togglePlacementModal(false);
 					setTimeout(() => window.location.reload(), 3000);
-				} else { alert('❌ خطا در تغییر ریجن: ' + (data.error || 'ناشناخته')); }
+				} else { alert('خطا در تغییر ریجن: ' + (data.error || 'ناشناخته')); }
 			} catch (err) {
-				alert('❌ خطا در ارتباط با سرور');
+				alert('خطا در ارتباط با سرور');
 			} finally {
 				btn.innerHTML = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg> اعمال تغییرات و دیپلوی';
 				btn.disabled = false;
@@ -17202,7 +17218,7 @@ async function openRocketModal(btn) {
 async function executeRocketCreate() {
 	const hiddenInput = document.getElementById('rocket-selected-country');
 	const country = hiddenInput.value;
-	if (!country) { showToast('⚠️ لطفاً ابتدا یک کشور را از لیست انتخاب کنید!', 'error'); return; }
+	if (!country) { showToast('لطفاً ابتدا یک کشور را از لیست انتخاب کنید!', 'error'); return; }
 	toggleRocketModal(false);
 	if (window.isQuickCreateLocked) return;
 	window.isQuickCreateLocked = true;
@@ -17217,7 +17233,7 @@ async function executeRocketCreate() {
 		const username = randStr;
 		const lines = cachedVipProxies[country];
 		if (!lines || lines.length === 0) { alert('هیچ پروکسی در این کشور یافت نشد.'); return; }
-		showToast('🚀 در حال اسکن پینگ ' + lines.length + ' پروکسی از کشور ' + country + '...');
+		showToast('در حال اسکن پینگ ' + lines.length + ' پروکسی از کشور ' + country + '...');
 		const controller = new AbortController();
 		let successProxies = [];
 		const testPromises = lines.map(async (proxyLine) => {
@@ -17275,7 +17291,7 @@ async function executeRocketCreate() {
 			})
 		});
 		if (response.ok) {
-			showToast('🚀 کاربر تک کشوره با بهترین پینگ با موفقیت ایجاد شد.');
+			showToast('کاربر تک کشوره با بهترین پینگ با موفقیت ایجاد شد.');
 			await loadUsers(true);
 		} else { const errData = await response.json(); alert('خطا: ' + (errData.error || 'عملیات ناموفق بود')); }
 	} catch(err) {
@@ -18161,7 +18177,7 @@ async function executeRocketCreate() {
 					return '<article class="bw-user-card group' + selectedClass + '" role="listitem" data-username="' + bwEsc(user.username) + '" aria-label="کاربر ' + bwEsc(user.username) + '">' +
 						'<div class="bw-card-rail">' +
 							'<input type="checkbox" name="select-user" value="' + encodeURIComponent(user.username) + '" onchange="onUserSelectChange(this)" ' + isChecked + ' aria-label="انتخاب کاربر ' + bwEsc(user.username) + '">' +
-							'<span class="drag-handle bw-drag-handle' + (manualDrag ? '' : ' bw-drag-off') + '" title="' + (manualDrag ? 'جابجایی' : 'برای جابه‌جایی مرتب‌سازی را روی ترتیب دستی بگذارید') + '" aria-hidden="true">☰</span>' +
+							'<span class="drag-handle bw-drag-handle' + (manualDrag ? '' : ' bw-drag-off') + '" title="' + (manualDrag ? 'جابجایی' : 'برای جابه‌جایی مرتب‌سازی را روی ترتیب دستی بگذارید') + '" aria-hidden="true"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01"/></svg></span>' +
 						'</div>' +
 						'<div class="bw-card-identity">' +
 							'<div class="bw-identity-row">' +
@@ -18659,7 +18675,7 @@ async function executeRocketCreate() {
 		});
 		window.addEventListener('appinstalled', () => {
 			window.deferredPwaPrompt = null;
-			showToast('✅ اپلیکیشن بلو ورکر با موفقیت روی دستگاه شما نصب شد!');
+			showToast('اپلیکیشن بلو ورکر با موفقیت روی دستگاه شما نصب شد!');
 		});
 		function isIosDevice() { return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
 		function isPwaStandalone() { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; }
@@ -18685,11 +18701,11 @@ async function executeRocketCreate() {
 				if (title) title.innerText = 'نصب روی آیفون / iOS';
 				list.innerHTML = '<div class="flex items-start gap-2.5 p-2.5 bg-zinc-50/50 dark:bg-zinc-950/20 rounded-lg border border-zinc-200/50 dark:border-zinc-900/30">' +
 					'<span class="w-5 h-5 rounded-full bg-black text-white flex items-center justify-center font-black text-[10px] flex-shrink-0 mt-0.5">۱</span>' +
-					'<span>در نوار پایین سافاری، دکمه <b>اشتراک‌گذاری (Share 📤)</b> را لمس کنید.</span>' +
+					'<span>در نوار پایین سافاری، دکمه <b>اشتراک‌گذاری (Share)</b> را لمس کنید.</span>' +
 				'</div>' +
 				'<div class="flex items-start gap-2.5 p-2.5 bg-zinc-50/50 dark:bg-zinc-950/20 rounded-lg border border-zinc-200/50 dark:border-zinc-900/30">' +
 					'<span class="w-5 h-5 rounded-full bg-black text-white flex items-center justify-center font-black text-[10px] flex-shrink-0 mt-0.5">۲</span>' +
-					'<span>گزینه <b>«Add to Home Screen» (افزودن به صفحه اصلی ➕)</b> را انتخاب کنید.</span>' +
+					'<span>گزینه <b>«Add to Home Screen» (افزودن به صفحه اصلی)</b> را انتخاب کنید.</span>' +
 				'</div>' +
 				'<div class="flex items-start gap-2.5 p-2.5 bg-zinc-50/50 dark:bg-zinc-950/20 rounded-lg border border-zinc-200/50 dark:border-zinc-900/30">' +
 					'<span class="w-5 h-5 rounded-full bg-black text-white flex items-center justify-center font-black text-[10px] flex-shrink-0 mt-0.5">۳</span>' +
@@ -18709,7 +18725,7 @@ async function executeRocketCreate() {
 				} else {
 					list.innerHTML = '<div class="flex items-start gap-2.5 p-2.5 bg-red-50/50 dark:bg-red-950/20 rounded-lg border border-red-200/50 dark:border-red-900/30">' +
 						'<span class="w-5 h-5 rounded-full bg-red-500 text-white flex items-center justify-center font-black text-[10px] flex-shrink-0 mt-0.5">۱</span>' +
-						'<span>در نوار آدرس بالای اپرا (سمت راست آدرس)، روی آیکون <b>📥 (نصب)</b> کلیک کنید.</span>' +
+						'<span>در نوار آدرس بالای اپرا (سمت راست آدرس)، روی آیکون <b>نصب</b> کلیک کنید.</span>' +
 					'</div>' +
 					'<div class="flex items-start gap-2.5 p-2.5 bg-red-50/50 dark:bg-red-950/20 rounded-lg border border-red-200/50 dark:border-red-900/30">' +
 						'<span class="w-5 h-5 rounded-full bg-red-500 text-white flex items-center justify-center font-black text-[10px] flex-shrink-0 mt-0.5">۲</span>' +
@@ -18730,7 +18746,7 @@ async function executeRocketCreate() {
 				if (title) title.innerText = 'نصب در مرورگر دسکتاپ';
 				list.innerHTML = '<div class="flex items-start gap-2.5 p-2.5 bg-zinc-50/50 dark:bg-zinc-950/20 rounded-lg border border-zinc-200/50 dark:border-zinc-900/30">' +
 					'<span class="w-2 h-2 rounded-full bg-black flex-shrink-0 mt-1.5"></span>' +
-					'<span>در نوار آدرس بالای مرورگر، روی آیکون <b>نصب برنامه (🖥️ یا ➕)</b> کلیک کنید.</span>' +
+					'<span>در نوار آدرس بالای مرورگر، روی آیکون <b>نصب برنامه </b> کلیک کنید.</span>' +
 				'</div>' +
 				'<div class="flex items-start gap-2.5 p-2.5 bg-zinc-50/50 dark:bg-zinc-950/20 rounded-lg border border-zinc-200/50 dark:border-zinc-900/30">' +
 					'<span class="w-2 h-2 rounded-full bg-black flex-shrink-0 mt-1.5"></span>' +
@@ -18739,12 +18755,12 @@ async function executeRocketCreate() {
 			}
 		}
 		async function triggerPwaInstall() {
-			if (isPwaStandalone()) { showToast('✅ اپلیکیشن هم‌اکنون روی دستگاه شما نصب است و در حال اجرا می‌باشد.'); return; }
+			if (isPwaStandalone()) { showToast('اپلیکیشن هم‌اکنون روی دستگاه شما نصب است و در حال اجرا می‌باشد.'); return; }
 			if (window.deferredPwaPrompt) {
 				try {
 					window.deferredPwaPrompt.prompt();
 					const choice = await window.deferredPwaPrompt.userChoice;
-					if (choice.outcome === 'accepted') { showToast('✅ در حال نصب اپلیکیشن...'); }
+					if (choice.outcome === 'accepted') { showToast('در حال نصب اپلیکیشن...'); }
 					window.deferredPwaPrompt = null;
 					return;
 				} catch (err) {}
@@ -19125,10 +19141,10 @@ window.removeProxyFieldUI = function(idx) {
 				window.proxyFieldsData[idx] = newProxy;
 				if (triggerGlobalTest) {
 					if (countryCode !== "UN" && !isRandomFallback) {
-						showToast('✅ پروکسی اختصاصی (VIP) از کشور ' + countryCode + ' جایگزین شد.');
-					} else { showToast('✅ یک پروکسی سالم (بدون تکرار کشور) جایگزین شد.'); }
+						showToast('پروکسی اختصاصی (VIP) از کشور ' + countryCode + ' جایگزین شد.');
+					} else { showToast('یک پروکسی سالم (بدون تکرار کشور) جایگزین شد.'); }
 				}
-			} else { window.proxyFieldsData[idx] = currentProxy; if (triggerGlobalTest) showToast('⚠️ هیچ پروکسی اختصاصی جایگزینی در مخزن VIP یافت نشد!'); }
+			} else { window.proxyFieldsData[idx] = currentProxy; if (triggerGlobalTest) showToast('هیچ پروکسی اختصاصی جایگزینی در مخزن VIP یافت نشد!'); }
 			if (typeof window.renderProxyFieldsUI === 'function') window.renderProxyFieldsUI();
 			if (triggerGlobalTest) testUserSocksProxy();
 		};
@@ -19481,7 +19497,7 @@ function downloadBlueWorkerSource() {
 			setTimeout(() => URL.revokeObjectURL(downloadUrl), 100);
 		})
 		.catch(error => {
-			alert('❌ خطا در دانلود سورس‌کد!');
+			alert('خطا در دانلود سورس‌کد!');
 		});
 }
 		function closeUsageWarning() { setModalState('usage-warning-modal', false); }
@@ -19682,7 +19698,7 @@ function downloadBlueWorkerSource() {
 					var ok = document.execCommand('copy');
 					document.body.removeChild(tempInput);
 					if (ok) {
-						alert(successMsg || '✅ با موفقیت کپی شد!');
+						alert(successMsg || 'با موفقیت کپی شد!');
 					} else {
 						alert(failMsg || 'خطا در کپی کردن لینک!');
 					}
@@ -19692,7 +19708,7 @@ function downloadBlueWorkerSource() {
 			}
 			if (navigator.clipboard && navigator.clipboard.writeText) {
 				navigator.clipboard.writeText(text).then(() => {
-					alert(successMsg || '✅ با موفقیت کپی شد!');
+					alert(successMsg || 'با موفقیت کپی شد!');
 				}).catch(() => {
 					fallback();
 				});
@@ -19702,11 +19718,11 @@ function downloadBlueWorkerSource() {
 		}
 		function copySubLink(encodedUsername) {
 			const username = decodeURIComponent(encodedUsername);
-			copyTextToClipboard(getSubLink(username), '✅ لینک ساب متنی با موفقیت کپی شد!', 'خطا در کپی کردن لینک ساب!');
+			copyTextToClipboard(getSubLink(username), 'لینک ساب متنی با موفقیت کپی شد!', 'خطا در کپی کردن لینک ساب!');
 		}
 		function copyYamlSubLink(encodedUsername) {
 			const username = decodeURIComponent(encodedUsername);
-			copyTextToClipboard(getYamlSubLink(username), '✅ لینک ساب YAML با موفقیت کپی شد!', 'خطا در کپی کردن لینک ساب!');
+			copyTextToClipboard(getYamlSubLink(username), 'لینک ساب YAML با موفقیت کپی شد!', 'خطا در کپی کردن لینک ساب!');
 		}
 		function toggleQrModal(show, text) {
 			const container = document.getElementById('qrcode-container');
@@ -19730,7 +19746,7 @@ function downloadBlueWorkerSource() {
 			tempInput.select();
 			try {
 				document.execCommand('copy');
-				alert('✅ لینک وضعیت با موفقیت کپی شد!');
+				alert('لینک وضعیت با موفقیت کپی شد!');
 			} catch (err) {
 				alert('خطا در کپی کردن لینک وضعیت!');
 			}
@@ -19750,12 +19766,12 @@ function downloadBlueWorkerSource() {
 				const _idx = (window.allUsers || []).findIndex(u => u.username === username);
 				if (_idx >= 0) window.allUsers[_idx] = { ...window.allUsers[_idx], ...fullUser };
 			} catch (e) {
-				alert('❌ دریافت اطلاعات کامل کاربر ناموفق بود؛ کانفیگ ناقص کپی نشد. دوباره تلاش کنید.');
+				alert('دریافت اطلاعات کامل کاربر ناموفق بود؛ کانفیگ ناقص کپی نشد. دوباره تلاش کنید.');
 				return;
 			}
 			const link = getvIeesLink(fullUser);
 			if (!link) return;
-			copyTextToClipboard(link, '✅ کـانفـیگ با موفقیت کپی شد!', 'خطا در کپی کردن کـانفـیگ!');
+			copyTextToClipboard(link, 'کـانفـیگ با موفقیت کپی شد!', 'خطا در کپی کردن کـانفـیگ!');
 		}
 // v1.21.0 mirror lock (UI): name/quota/expiry/start-on-first-connect
 // belong to Sanaei for managed mirrors; lock them in the form.
@@ -19784,7 +19800,7 @@ async function editUser(encodedUsername) {
 		const _idx = (window.allUsers || []).findIndex(u => u.username === username);
 		if (_idx >= 0) window.allUsers[_idx] = { ...window.allUsers[_idx], ...user };
 	} catch (e) {
-		alert('❌ دریافت اطلاعات کامل کاربر ناموفق بود؛ برای جلوگیری از پاک‌شدن پروکسی و آی‌پی‌ها ویرایش باز نشد. دوباره تلاش کنید.');
+		alert('دریافت اطلاعات کامل کاربر ناموفق بود؛ برای جلوگیری از پاک‌شدن پروکسی و آی‌پی‌ها ویرایش باز نشد. دوباره تلاش کنید.');
 		return;
 	}
 	resetUserModalAsyncState();
@@ -19930,7 +19946,7 @@ async function editUser(encodedUsername) {
 				try {
 					const response = await fetch('/api/users/' + encodeURIComponent(username), { method: 'DELETE' });
 					if (response.ok) {
-						alert('✅ کاربر با موفقیت حذف شد.');
+						alert('کاربر با موفقیت حذف شد.');
 						window.selectedUsernames.delete(username);
 						await loadUsers(true);
 						return true;
@@ -19951,7 +19967,7 @@ window.toggleGfx = async function(isChecked) {
 		});
 	} catch (e) {}
 	localStorage.setItem('gfx-enabled', isChecked ? 'true' : 'false');
-	showToast('⚙️ تنظیمات گرافیکی تغییر کرد. در حال بارگذاری مجدد...');
+	showToast('تنظیمات گرافیکی تغییر کرد. در حال بارگذاری مجدد...');
 	setTimeout(() => window.location.reload(), 1500);
 };
 window.fillPatternihaValues = function() {
@@ -19963,7 +19979,7 @@ window.fillPatternihaValues = function() {
 	if (csInput) {
 		csInput.value = 'TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384:TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384:TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256:TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256:TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256:TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256:TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA:TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA:TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256:TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256';
 	}
-	showToast('✅ مقادیر پیش‌فرض Patterniha با موفقیت اعمال شد.');
+	showToast('مقادیر پیش‌فرض Patterniha با موفقیت اعمال شد.');
 };
 		// ---------- 3x-ui (پنل ثنایی) admin UI ----------
 		window.xuiClients = [];
@@ -20787,7 +20803,7 @@ window.fillPatternihaValues = function() {
 				const res = await fetch('/api/xui/links', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: editingUsername, client_email: email }) });
 				const data = await res.json();
 				if (res.ok && data.success) { showToast('کلاینت ثنایی وصل شد', 'success'); loadXuiUserLinks(editingUsername); }
-				else alert('❌ ' + (data.error || 'خطا'));
+				else alert('' + (data.error || 'خطا'));
 			} catch (e) { alert('خطا در ارتباط با سرور'); }
 		}
 		async function detachXuiClient(email) {
@@ -20796,7 +20812,7 @@ window.fillPatternihaValues = function() {
 				const res = await fetch('/api/xui/links', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: editingUsername, client_email: email }) });
 				const data = await res.json();
 				if (res.ok && data.success) { showToast('کلاینت ثنایی قطع شد', 'success'); loadXuiUserLinks(editingUsername); }
-				else alert('❌ ' + (data.error || 'خطا'));
+				else alert('' + (data.error || 'خطا'));
 			} catch (e) { alert('خطا در ارتباط با سرور'); }
 		}
 		async function restoreXuiLinks(u) {
@@ -21585,12 +21601,51 @@ window.fillPatternihaValues = function() {
 			} finally { if (el) { el.disabled = false; el.innerText = oldText || 'تلاش دوباره اکسترنال ساب'; } }
 		}
 
-		function bwToggleSidebar(force) {
-			const open = typeof force === 'boolean' ? force : !(document.body && document.body.classList && document.body.classList.contains('bw-sidebar-open'));
-			if (document.body && document.body.classList) document.body.classList.toggle('bw-sidebar-open', open);
-			const btn = document.getElementById('bw-menu-btn');
-			if (btn && btn.setAttribute) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+		function bwSidebarWidth() { return (typeof window !== 'undefined' && window.innerWidth) || 1280; }
+		function bwSidebarCollapsedPref() { try { return localStorage.getItem('blue_worker_sidebar_collapsed') === '1'; } catch (e) { return false; } }
+		function bwApplySidebar(openOverlay) {
+			const w = bwSidebarWidth();
+			let open = false, rail = false;
+			if (w <= 640) { open = !!openOverlay; }
+			else if (w <= 1279) { open = !!openOverlay; rail = !open; }
+			else { rail = bwSidebarCollapsedPref(); }
+			window.bwSidebarOpen = open;
+			if (document.body && document.body.classList) {
+				document.body.classList.toggle('bw-sidebar-open', open);
+				document.body.classList.toggle('bw-sidebar-rail', rail);
+			}
+			const expanded = w <= 1279 ? open : !rail;
+			['bw-menu-btn','bw-sidebar-toggle'].forEach(function(id) {
+				const btn = document.getElementById(id);
+				if (btn && btn.setAttribute) { btn.setAttribute('aria-expanded', expanded ? 'true' : 'false'); btn.setAttribute('aria-label', expanded ? 'بستن منو' : 'بازکردن منو'); btn.title = expanded ? 'بستن منو' : 'بازکردن منو'; }
+			});
 		}
+		function bwToggleSidebar(force) {
+			const w = bwSidebarWidth();
+			if (typeof force === 'boolean') { bwApplySidebar(w > 1279 ? false : force); return; }
+			if (w > 1279) {
+				try { localStorage.setItem('blue_worker_sidebar_collapsed', bwSidebarCollapsedPref() ? '0' : '1'); } catch (e) {}
+				bwApplySidebar(false);
+			} else bwApplySidebar(!window.bwSidebarOpen);
+		}
+		(function initSidebarPlatform() {
+			bwApplySidebar(false);
+			let resizeTimer = null;
+			if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', function() {
+				if (resizeTimer) clearTimeout(resizeTimer);
+				resizeTimer = setTimeout(function() { bwApplySidebar(bwSidebarWidth() <= 1279 ? !!window.bwSidebarOpen : false); }, 120);
+			});
+			const aside = document.getElementById('bw-sidebar');
+			if (aside && aside.addEventListener) {
+				let startX = null, startY = null;
+				aside.addEventListener('touchstart', function(e) { const t = e.touches && e.touches[0]; if (t) { startX = t.clientX; startY = t.clientY; } }, { passive: true });
+				aside.addEventListener('touchend', function(e) {
+					const t = e.changedTouches && e.changedTouches[0];
+					if (t && startX !== null && bwSidebarWidth() <= 640 && t.clientX - startX < -50 && Math.abs(t.clientY - startY) < 60) bwToggleSidebar(false);
+					startX = null; startY = null;
+				}, { passive: true });
+			}
+		})();
 		function bwSyncNavCounts() {
 			const pairs = [['local-users-count','bw-nav-local-count'],['xui-users-count','bw-nav-xui-count']];
 			pairs.forEach(function(pair) {
@@ -21675,7 +21730,7 @@ async function loadProxyFlags() {
 		if (!proxyStr) continue;
 		if (cache[proxyStr]) {
 			const cachedCc = cache[proxyStr];
-			badge.innerHTML = (typeof cachedCc === 'string' && /^[a-zA-Z]{2}$/.test(cachedCc) && typeof getFlagEmoji === 'function') ? getFlagEmoji(cachedCc) : '<span class="blue-worker-flag-globe">🌐</span>';
+			badge.innerHTML = (typeof cachedCc === 'string' && /^[a-zA-Z]{2}$/.test(cachedCc) && typeof getFlagEmoji === 'function') ? getFlagEmoji(cachedCc) : '<span class="blue-worker-flag-globe"><svg class="bw-globe-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg></span>';
 			badge.classList.remove('async-proxy-flag');
 			continue;
 		}
@@ -21693,7 +21748,7 @@ async function loadProxyFlags() {
 			});
 			clearTimeout(timeoutId);
 			const data = await res.json();
-			let flagSvg = '<span class="blue-worker-flag-globe">🌐</span>';
+			let flagSvg = '<span class="blue-worker-flag-globe"><svg class="bw-globe-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg></span>';
 			if (res.ok && data.success && data.country) {
 				flagSvg = typeof getFlagEmoji === 'function' ? getFlagEmoji(data.country) : flagSvg;
 				cache[proxyStr] = data.country.toUpperCase();
@@ -21701,7 +21756,7 @@ async function loadProxyFlags() {
 			}
 			badge.innerHTML = flagSvg;
 		} catch (e) {
-			badge.innerHTML = '<span class="blue-worker-flag-globe">🌐</span>';
+			badge.innerHTML = '<span class="blue-worker-flag-globe"><svg class="bw-globe-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg></span>';
 		}
 	}
 }
@@ -22009,7 +22064,7 @@ async function testUserSocksProxy() {
 			finally { btn.disabled = false; btn.innerText = 'تغییر رمز عبور'; bwSettingsUpdateDirty(); }
 		}
 		async function logoutAdmin() {
-			if (await customConfirm('آیا می‌خواهید از پـنـل خارج شوید؟ ⚠️ ')) {
+			if (await customConfirm('آیا می‌خواهید از پـنـل خارج شوید؟')) {
 				try {
 					await fetch('/api/logout', { method: 'POST' });
 				} catch (err) {}
@@ -22019,8 +22074,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.36.0';
+		const CURRENT_VERSION = '1.36.1';
 		const CHANGELOG = {
+			'1.36.1': 'بستن و جمع‌کردن منو و بهینه‌سازی پلتفرم‌ها: دسکتاپ منو به نوار باریک آیکونی جمع و وضعیتش بعد از رفرش حفظ می‌شود، موبایل کشو با دکمه بستن و انتخاب بخش و لمس بیرون و Escape و کشیدن به چپ بسته می‌شود و لایه‌ای روی صفحه نمی‌ماند، تبلت و لپ‌تاپ باریک منوی باریک پیش‌فرض با بازشدن روی محتوا دارند و چرخش و تغییر اندازه پنجره چیدمان را بدون رفرش درست می‌کند و ایموجی‌های رابط پنل تا حد ممکن با آیکون SVG جایگزین شدند و همه آیتم‌های منو آیکون SVG دارند، پرچم کشورها و ریمارک ساب ماندند؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.36.0': 'چیدمان سایدبار مثل پنل ثنایی: منوی ثابت سمت چپ از بالا تا پایین با بخش‌های جدا داشبورد، کاربران لوکال، کلاینت‌های ثنایی، ساخت کاربر، همگام‌سازی، ابزارها و زیربخش‌های تنظیمات؛ موارد هدر در منو دسته‌بندی شدند و هدر فقط عنوان بخش و نشانگر همگام‌سازی ماند؛ بخش فعلی در آدرس صفحه حفظ می‌شود، وضعیت لیست‌ها هنگام جابه‌جایی می‌ماند، موبایل منوی کشویی و تبلت منوی باریک دارد؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.35.1': 'رفع خواندن سنگین D1 در هر اتصال: جستجوی کاربر رله با uuid و COLLATE NOCASE به‌خاطر ناهماهنگی کالیشن با ایندکس یکتای uuid کل جدول کاربران را اسکن می‌کرد و ۸۸ درصد خواندن‌های D1 را می‌ساخت؛ ایندکس uuid با همان کالیشن با اسکیما یازده اضافه شد تا هر اتصال فقط یک ردیف بخواند؛ جستجوی نام کاربری از قبل ایندکس هم‌کالیشن داشت و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.35.0': 'اندپوینت داخلی امن گزارش مصرف برای فروشگاه: POST /api/internal/usage با کلید مشترک در هدر X-Internal-Secret و مقایسه ثابت‌زمان و محدودیت نرخ، مصرف فقط کانفیگ‌های ورکر همان کلاینت از دلتای لوکال لینک با ترافیک زنده و مصرف شمرده‌شده ثنایی و مجموع را به بایت برمی‌گرداند؛ کلید در تب ثنایی تنظیمات ساخته و چرخانده و ماسک نمایش داده می‌شود، جواب کلاینت ناموجود یکسان و بدون کانفیگ و توکن ساب است، دو خواندن و صفر نوشتن D1 و بدون هیچ تماس یا دست‌کاری ثنایی',
@@ -22217,13 +22273,13 @@ const UPDATE_FIX = "constsCURRENT_VERSION='d.d.d'";
 						const flagEl = document.getElementById('placement-flag-emoji');
 						if (flagEl) flagEl.innerHTML = getPlacementEmoji(regionValue);
 						if (typeof loadUsers === 'function') loadUsers(true);
-						showToast('✅ ریجن پنل تغییر کرد و دیپلوی شد.');
+						showToast('ریجن پنل تغییر کرد و دیپلوی شد.');
 						toggleTokenModal(false);
 						togglePlacementModal(false);
 						setTimeout(() => window.location.reload(), 3000);
-					} else { alert('❌ خطا در تغییر ریجن: ' + (d.error || '')); }
+					} else { alert('خطا در تغییر ریجن: ' + (d.error || '')); }
 				}).catch(err => {
-					alert('❌ خطا در ارتباط با سرور کلودفلر');
+					alert('خطا در ارتباط با سرور کلودفلر');
 				}).finally(() => {
 					btn.disabled = false;
 					btn.innerText = 'ثبت و آپدیت پـنـل';
@@ -22256,13 +22312,13 @@ const UPDATE_FIX = "constsCURRENT_VERSION='d.d.d'";
 					});
 					const data = await res.json();
 					if (res.ok && data.success) {
-						showToast('✅ آپدیت خودکار با موفقیت فعال شد.'); if (typeof bwSettingsLoadSystem === 'function') bwSettingsLoadSystem(true);
+						showToast('آپدیت خودکار با موفقیت فعال شد.'); if (typeof bwSettingsLoadSystem === 'function') bwSettingsLoadSystem(true);
 						window.autoUpdateStatusCache = true;
 						const toggle = document.getElementById('auto-update-toggle');
 						if (toggle) toggle.checked = true;
-					} else { alert('❌ خطا در بررسی توکن: ' + (data.error || 'ناشناخته')); }
+					} else { alert('خطا در بررسی توکن: ' + (data.error || 'ناشناخته')); }
 				} catch(e) {
-					alert('❌ خطا در ارتباط با سرور');
+					alert('خطا در ارتباط با سرور');
 				}
 				window.pendingCoreAction = null;
 				return;
@@ -22812,7 +22868,7 @@ function toggleProxySelectorModal(show) {
 				const userProxyResult = document.getElementById('test-user-proxy-result');
 				if (userProxyResult) { userProxyResult.innerText = ''; }
 				toggleProxySelectorModal(false);
-				showToast('✅ پـروکـسـی اختصاصی با موفقیت اعمال شد.');
+				showToast('پـروکـسـی اختصاصی با موفقیت اعمال شد.');
 				testUserSocksProxy();
 			} else { alert('فایل پـروکـسـی این کشور خالی است یا هنوز در کش بارگذاری نشده است.'); }
 			btn.disabled = false;
@@ -23063,7 +23119,7 @@ async function fetchAndLoadProxy() {
 			const userProxyResult = document.getElementById('test-user-proxy-result');
 			if (userProxyResult) { userProxyResult.innerText = ''; }
 			toggleProxySelectorModal(false);
-			showToast('✅ اولین پـروکـسـی سالم با پینگ ' + bestPing + 'ms اعمال شد.');
+			showToast('اولین پـروکـسـی سالم با پینگ ' + bestPing + 'ms اعمال شد.');
 			testUserSocksProxy();
 		} else {
 			alert('هیچ پـروکـسـی سالمی که بتواند با تمام تارگت‌ها ارتباط برقرار کند یافت نشد.');
@@ -23103,7 +23159,7 @@ async function fetchAndLoadProxy() {
 				return;
 			}
 			if (!proxyInput.includes('@') || !proxyInput.split('@')[0].includes(':')) {
-				resultSpan.innerText = '❌ پـروکـسـی باید دارای نام کاربری و رمز عبور باشد';
+				resultSpan.innerText = 'پـروکـسـی باید دارای نام کاربری و رمز عبور باشد';
 				resultSpan.className = 'text-[11px] font-bold text-red-500 w-full mt-1 break-words';
 				return;
 			}
@@ -23145,14 +23201,14 @@ async function fetchAndLoadProxy() {
 				} catch(e) {}
 				if (isOpenProxy) { throw new Error('این پـروکـسـی عمومی و بدون رمز است (الکی یوزرنیم و پسورد نزن!)'); }
 				const countryCode = testData.country || 'UN';
-				resultSpan.innerText = '✅ پـروکـسـی سالم و اختصاصی است (' + countryCode + '). ارسال اهدایی غیرفعال است و پـروکـسـی به هیچ سرور خارجی فرستاده نشد.';
+				resultSpan.innerText = 'پـروکـسـی سالم و اختصاصی است (' + countryCode + '). ارسال اهدایی غیرفعال است و پـروکـسـی به هیچ سرور خارجی فرستاده نشد.';
 				resultSpan.className = 'text-[11px] font-bold text-green-600 w-full mt-1';
 				document.getElementById('donate-proxy-input').value = '';
 			} catch (error) {
 				clearTimeout(timeoutId);
 				let errorMsg = error.message;
 				if (error.name === 'AbortError') errorMsg = 'تایم‌اوت در تست پـروکـسـی';
-				resultSpan.innerText = ' ❌ خطا لطفا در ربات اهدا کنید : ' + errorMsg;
+				resultSpan.innerText = ' خطا لطفا در ربات اهدا کنید : ' + errorMsg;
 				resultSpan.className = 'text-[11px] font-bold text-red-500 w-full mt-1 break-words';
 			} finally {
 				btn.disabled = false;
@@ -23396,17 +23452,17 @@ async function fetchAndLoadProxy() {
 						اندروید
 					</div>
 					<div class="flex flex-col gap-1.5">
-						<a data-app-id="android-pattng" href="https://github.com/patterniha/PattNG/releases/latest" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-green-300 dark:border-green-800 px-2 py-1.5 rounded text-[10px] font-bold text-green-700 dark:text-green-400 hover:border-green-500 dark:hover:border-green-500 transition shadow-sm"><span>PattNG (پیشنهادی)</span><span class="text-green-500 text-[12px]">📥</span></a>
-						<a data-app-id="android-v2rayng" href="https://github.com/2dust/v2rayNG/releases/latest" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>v2rayNG</span><span class="text-green-500 text-[12px]">📥</span></a>
-						<a data-app-id="android-happ" href="https://github.com/Happ-proxy/happ-android/releases/latest/download/Happ.apk" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>happ</span><span class="text-green-500 text-[12px]">📥</span></a>
-						<a data-app-id="android-hiddify" href="https://github.com/hiddify/hiddify-app/releases/latest/download/Hiddify-Android-universal.apk" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>Hiddify</span><span class="text-green-500 text-[12px]">📥</span></a>
-						<a data-app-id="android-npv" href="https://play.google.com/store/apps/details?id=com.napsternetlabs.napsternetv" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>Npv Tunnel</span><span class="text-green-500 text-[12px]">📥</span></a>
-						<a data-app-id="android-v2box" href="https://play.google.com/store/apps/details?id=dev.hexasoftware.v2box" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>V2Box</span><span class="text-green-500 text-[12px]">📥</span></a>
-						<a data-app-id="android-karing" href="https://github.com/KaringX/karing/releases/latest" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>Karing</span><span class="text-green-500 text-[12px]">📥</span></a>
-						<a data-app-id="android-exclave" href="https://github.com/ExclaveNetwork/Exclave/releases/latest" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>Exclave</span><span class="text-green-500 text-[12px]">📥</span></a>
+						<a data-app-id="android-pattng" href="https://github.com/patterniha/PattNG/releases/latest" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-green-300 dark:border-green-800 px-2 py-1.5 rounded text-[10px] font-bold text-green-700 dark:text-green-400 hover:border-green-500 dark:hover:border-green-500 transition shadow-sm"><span>PattNG (پیشنهادی)</span><span class="text-green-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="android-v2rayng" href="https://github.com/2dust/v2rayNG/releases/latest" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>v2rayNG</span><span class="text-green-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="android-happ" href="https://github.com/Happ-proxy/happ-android/releases/latest/download/Happ.apk" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>happ</span><span class="text-green-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="android-hiddify" href="https://github.com/hiddify/hiddify-app/releases/latest/download/Hiddify-Android-universal.apk" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>Hiddify</span><span class="text-green-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="android-npv" href="https://play.google.com/store/apps/details?id=com.napsternetlabs.napsternetv" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>Npv Tunnel</span><span class="text-green-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="android-v2box" href="https://play.google.com/store/apps/details?id=dev.hexasoftware.v2box" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>V2Box</span><span class="text-green-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="android-karing" href="https://github.com/KaringX/karing/releases/latest" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>Karing</span><span class="text-green-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="android-exclave" href="https://github.com/ExclaveNetwork/Exclave/releases/latest" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>Exclave</span><span class="text-green-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
 						<div class="h-px w-full bg-green-200 dark:bg-green-800/50 my-1"></div>
-						<a data-app-id="android-bettbox" href="https://github.com/appshubcc/Bettbox/releases" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-zinc-300 dark:border-zinc-800 px-2 py-1.5 rounded text-[10px] font-bold text-zinc-700 dark:text-zinc-400 hover:border-zinc-500 dark:hover:border-zinc-500 transition shadow-sm"><span>Bettbox (YAML)</span><span class="text-zinc-500 text-[12px]">📥</span></a>
-						<a data-app-id="android-flclash" href="https://github.com/chen08209/FlClash/releases" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-zinc-300 dark:border-zinc-800 px-2 py-1.5 rounded text-[10px] font-bold text-zinc-700 dark:text-zinc-400 hover:border-zinc-500 dark:hover:border-zinc-500 transition shadow-sm"><span>FlClash (YAML)</span><span class="text-zinc-500 text-[12px]">📥</span></a>
+						<a data-app-id="android-bettbox" href="https://github.com/appshubcc/Bettbox/releases" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-zinc-300 dark:border-zinc-800 px-2 py-1.5 rounded text-[10px] font-bold text-zinc-700 dark:text-zinc-400 hover:border-zinc-500 dark:hover:border-zinc-500 transition shadow-sm"><span>Bettbox (YAML)</span><span class="text-zinc-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="android-flclash" href="https://github.com/chen08209/FlClash/releases" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-zinc-300 dark:border-zinc-800 px-2 py-1.5 rounded text-[10px] font-bold text-zinc-700 dark:text-zinc-400 hover:border-zinc-500 dark:hover:border-zinc-500 transition shadow-sm"><span>FlClash (YAML)</span><span class="text-zinc-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
 					</div>
 				</div>
 				<div class="bg-zinc-50/50 dark:bg-zinc-950/20 border border-zinc-200/50 dark:border-zinc-800/30 rounded-md p-2.5">
@@ -23415,13 +23471,13 @@ async function fetchAndLoadProxy() {
 						ویندوز
 					</div>
 					<div class="flex flex-col gap-1.5">
-						<a data-app-id="windows-pattn" href="https://github.com/patterniha/PattN/releases/latest/download/PattN-windows-64.zip" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-zinc-300 dark:border-zinc-800 px-2 py-1.5 rounded text-[10px] font-bold text-zinc-700 dark:text-zinc-400 hover:border-zinc-500 dark:hover:border-zinc-500 transition shadow-sm"><span>PattN (پیشنهادی)</span><span class="text-zinc-500 text-[12px]">📥</span></a>
-						<a data-app-id="windows-v2rayn" href="https://github.com/2dust/v2rayN/releases/latest/download/v2rayN-windows-64.zip" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-500 transition shadow-sm"><span>v2rayN</span><span class="text-zinc-500 text-[12px]">📥</span></a>
-						<a data-app-id="windows-happ" href="https://github.com/Happ-proxy/happ-desktop/releases/latest/download/setup-Happ.x64.exe" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-500 transition shadow-sm"><span>happ</span><span class="text-zinc-500 text-[12px]">📥</span></a>
-						<a data-app-id="windows-hiddify" href="https://github.com/hiddify/hiddify-app/releases/latest/download/Hiddify-Windows-Setup-x64.exe" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-500 transition shadow-sm"><span>Hiddify</span><span class="text-zinc-500 text-[12px]">📥</span></a>
-						<a data-app-id="windows-karing" href="https://github.com/KaringX/karing/releases/latest" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-500 transition shadow-sm"><span>Karing</span><span class="text-zinc-500 text-[12px]">📥</span></a>
+						<a data-app-id="windows-pattn" href="https://github.com/patterniha/PattN/releases/latest/download/PattN-windows-64.zip" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-zinc-300 dark:border-zinc-800 px-2 py-1.5 rounded text-[10px] font-bold text-zinc-700 dark:text-zinc-400 hover:border-zinc-500 dark:hover:border-zinc-500 transition shadow-sm"><span>PattN (پیشنهادی)</span><span class="text-zinc-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="windows-v2rayn" href="https://github.com/2dust/v2rayN/releases/latest/download/v2rayN-windows-64.zip" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-500 transition shadow-sm"><span>v2rayN</span><span class="text-zinc-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="windows-happ" href="https://github.com/Happ-proxy/happ-desktop/releases/latest/download/setup-Happ.x64.exe" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-500 transition shadow-sm"><span>happ</span><span class="text-zinc-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="windows-hiddify" href="https://github.com/hiddify/hiddify-app/releases/latest/download/Hiddify-Windows-Setup-x64.exe" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-500 transition shadow-sm"><span>Hiddify</span><span class="text-zinc-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="windows-karing" href="https://github.com/KaringX/karing/releases/latest" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-500 transition shadow-sm"><span>Karing</span><span class="text-zinc-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
 						<div class="h-px w-full bg-zinc-200 dark:bg-zinc-800/50 my-1"></div>
-						<a data-app-id="windows-clashverge" href="https://github.com/clash-verge-rev/clash-verge-rev/releases" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-zinc-300 dark:border-zinc-800 px-2 py-1.5 rounded text-[10px] font-bold text-zinc-700 dark:text-zinc-400 hover:border-zinc-500 dark:hover:border-zinc-500 transition shadow-sm"><span>Clash Verge Rev (YAML)</span><span class="text-zinc-500 text-[12px]">📥</span></a>
+						<a data-app-id="windows-clashverge" href="https://github.com/clash-verge-rev/clash-verge-rev/releases" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-zinc-300 dark:border-zinc-800 px-2 py-1.5 rounded text-[10px] font-bold text-zinc-700 dark:text-zinc-400 hover:border-zinc-500 dark:hover:border-zinc-500 transition shadow-sm"><span>Clash Verge Rev (YAML)</span><span class="text-zinc-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
 					</div>
 				</div>
 				<div class="bg-gray-50/50 dark:bg-zinc-800/30 border border-gray-200/50 dark:border-gray-700/50 rounded-md p-2.5">
@@ -23430,13 +23486,13 @@ async function fetchAndLoadProxy() {
 						آیفون
 					</div>
 					<div class="flex flex-col gap-1.5">
-						<a data-app-id="ios-v2box" href="https://apps.apple.com/us/app/v2box-v2ray-client/id6446814690" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>V2Box</span><span class="text-gray-500 text-[12px]">📥</span></a>
-						<a data-app-id="ios-streisand" href="https://apps.apple.com/us/app/streisand/id6450534064" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>Streisand</span><span class="text-gray-500 text-[12px]">📥</span></a>
-						<a data-app-id="ios-npv" href="https://apps.apple.com/us/app/npv-tunnel/id1629465476" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>NapsternetV</span><span class="text-gray-500 text-[12px]">📥</span></a>
-						<a data-app-id="ios-happ" href="https://apps.apple.com/us/app/happ-proxy-utility/id6504287215" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>happ</span><span class="text-gray-500 text-[12px]">📥</span></a>
-						<a data-app-id="ios-hiddify" href="https://apps.apple.com/us/app/hiddify-proxy-vpn/id6596777532" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>Hiddify</span><span class="text-gray-500 text-[12px]">📥</span></a>
+						<a data-app-id="ios-v2box" href="https://apps.apple.com/us/app/v2box-v2ray-client/id6446814690" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>V2Box</span><span class="text-gray-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="ios-streisand" href="https://apps.apple.com/us/app/streisand/id6450534064" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>Streisand</span><span class="text-gray-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="ios-npv" href="https://apps.apple.com/us/app/npv-tunnel/id1629465476" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>NapsternetV</span><span class="text-gray-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="ios-happ" href="https://apps.apple.com/us/app/happ-proxy-utility/id6504287215" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>happ</span><span class="text-gray-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="ios-hiddify" href="https://apps.apple.com/us/app/hiddify-proxy-vpn/id6596777532" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>Hiddify</span><span class="text-gray-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
 						<div class="h-px w-full bg-gray-200 dark:bg-gray-700/50 my-1"></div>
-						<a data-app-id="ios-clashmi" href="https://apps.apple.com/us/app/clash-mi/id6744321968" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-zinc-300 dark:border-zinc-800 px-2 py-1.5 rounded text-[10px] font-bold text-zinc-700 dark:text-zinc-400 hover:border-zinc-500 dark:hover:border-zinc-500 transition shadow-sm"><span>Clash Mi (YAML)</span><span class="text-zinc-500 text-[12px]">📥</span></a>
+						<a data-app-id="ios-clashmi" href="https://apps.apple.com/us/app/clash-mi/id6744321968" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-zinc-300 dark:border-zinc-800 px-2 py-1.5 rounded text-[10px] font-bold text-zinc-700 dark:text-zinc-400 hover:border-zinc-500 dark:hover:border-zinc-500 transition shadow-sm"><span>Clash Mi (YAML)</span><span class="text-zinc-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
 					</div>
 				</div>
 			</div>
@@ -23518,15 +23574,15 @@ ${COMMON_TOAST_HTML}
 		function copyvIeesConfig() {
 			const link = getvIeesLink();
 			if (!link) return;
-			copyStatusText(link, '✅ کـانفـیگ با موفقیت کپی شد!', 'خطا در کپی کردن کـانفـیگ!');
+			copyStatusText(link, 'کـانفـیگ با موفقیت کپی شد!', 'خطا در کپی کردن کـانفـیگ!');
 		}
 		function copyTextSub() {
 			const link = window.location.protocol + '//' + getHost() + '/sub/' + encodeURIComponent(window.statusUser.username) + (new URLSearchParams(window.location.search).get('t') ? '?t=' + encodeURIComponent(new URLSearchParams(window.location.search).get('t')) : '');
-			copyStatusText(link, '✅ لینک ساب متنی کپی شد!', 'خطا در کپی کردن لینک ساب!');
+			copyStatusText(link, 'لینک ساب متنی کپی شد!', 'خطا در کپی کردن لینک ساب!');
 		}
 		function copyYamlSub() {
 			const link = window.location.protocol + '//' + getHost() + '/clash/' + encodeURIComponent(window.statusUser.username) + (new URLSearchParams(window.location.search).get('t') ? '?t=' + encodeURIComponent(new URLSearchParams(window.location.search).get('t')) : '');
-			copyStatusText(link, '✅ لینک ساب YAML کپی شد!', 'خطا در کپی کردن لینک ساب!');
+			copyStatusText(link, 'لینک ساب YAML کپی شد!', 'خطا در کپی کردن لینک ساب!');
 		}
 		function toggleQrModal(show, text) {
 			const modal = document.getElementById('qr-modal');
@@ -23675,9 +23731,9 @@ const flagContainer = document.getElementById('display-flag');
 				} catch(e) {}
 				return flagSvg;
 			}
-			return '<span class="blue-worker-flag-globe">🌐</span>';
+			return '<span class="blue-worker-flag-globe"><svg class="bw-globe-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg></span>';
 		})
-		.catch(() => '<span class="blue-worker-flag-globe">🌐</span>');
+		.catch(() => '<span class="blue-worker-flag-globe"><svg class="bw-globe-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a10 10 0 100-20 10 10 0 000 20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg></span>');
 	})).then(flags => {
 		flagContainer.innerHTML = flags.join(' ');
 	});
@@ -23789,17 +23845,17 @@ const flagContainer = document.getElementById('display-flag');
 			if (u.is_active === 0) {
 				statusCard.className = 'mb-6 rounded-md p-4 text-center border font-bold relative z-10 bg-red-50 dark:bg-red-500/10 border-red-300 dark:border-red-500/30 text-red-600 dark:text-red-500 shadow-sm';
 				statusCard.style.boxShadow = 'none';
-				statusText.innerText = '❌ وضعیت اشتراک: غیرفعال / مسدود دستی';
+				statusText.innerText = 'وضعیت اشتراک: غیرفعال / مسدود دستی';
 			} else if (isVolumeExpired || isReqExpired || isTimeExpired) {
 				statusCard.className = 'mb-6 rounded-md p-4 text-center border font-bold relative z-10 bg-zinc-50 dark:bg-black/10 border-zinc-300 dark:border-zinc-500/30 text-zinc-600 dark:text-zinc-500 shadow-sm';
 				statusCard.style.boxShadow = 'none';
-				if (isVolumeExpired) statusText.innerText = '⚠️ وضعیت اشتراک: تمام شدن حجم مجاز';
-				else if (isReqExpired) statusText.innerText = '📈 وضعیت اشتراک: تمام شدن ریکوئست مجاز';
+				if (isVolumeExpired) statusText.innerText = 'وضعیت اشتراک: تمام شدن حجم مجاز';
+				else if (isReqExpired) statusText.innerText = 'وضعیت اشتراک: تمام شدن ریکوئست مجاز';
 				else if (isTimeExpired) statusText.innerText = '⏳ وضعیت اشتراک: منقضی شده (پایان زمان اعتبار)';
 			} else {
 				statusCard.className = 'mb-6 rounded-md p-4 text-center border font-bold relative z-10 bg-green-50 dark:bg-green-600/10 border-green-300 dark:border-green-600/30 text-green-700 dark:text-green-500 shadow-sm';
 				statusCard.style.boxShadow = 'none';
-				statusText.innerText = '✅ وضعیت اشتراک: فعال و متصل';
+				statusText.innerText = 'وضعیت اشتراک: فعال و متصل';
 			}
 		});
 		window.addEventListener('click', (e) => {

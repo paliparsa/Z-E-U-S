@@ -346,6 +346,17 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.36.1 menu close + platform optimization.
+Desktop sidebar collapses to an icon rail (persisted across
+refresh); mobile drawer closes via its close button, section
+select, outside tap, Escape and swipe-left with no overlay left;
+tablet and narrow laptop default to the narrow rail and expand
+as an overlay; rotation/resize reapplies the layout without a
+refresh. Panel UI emojis replaced with SVG icons where
+reasonable and every sidebar item has an SVG icon; country
+flags and subscription remarks kept. No sync/quota/Sanaei logic change; Sanaei read-only
+rules unchanged.
+
 1.36.0 sidebar layout (Sanaei-style).
 Fixed left full-height menu with separate sections: dashboard,
 local users, Sanaei clients, create user, sync, tools and the
