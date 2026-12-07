@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.34.1";
+const BLUE_WORKER_VERSION = "1.34.2";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -8145,7 +8145,9 @@ async function subResponseHeaders(user, host, env, filename, prefetchedLinks = n
 // selects the same proxy in the relay; removing direct entries
 // never shifts it. Direct off + no proxies = no local configs.
 function bwProxyEntries(user) {
-	const allowDirect = user.enable_direct !== 0;
+	// v1.34.2: string "0"/false is off; null/undefined keeps the
+	// legacy default-on. Direct is always first in the list.
+	const allowDirect = !(user.enable_direct === 0 || user.enable_direct === "0" || user.enable_direct === false);
 	let entries = [];
 	const raw = typeof user.user_socks5 === "string" ? user.user_socks5.trim() : "";
 	if (raw.startsWith("[")) {
@@ -8159,9 +8161,8 @@ function bwProxyEntries(user) {
 		} catch (_) { entries = [{ proxyStr: raw, country: "", locIdx: 0 }]; }
 	} else if (raw) entries = [{ proxyStr: raw, country: "", locIdx: 0 }];
 	else if (user.user_proxy_ip) entries = [{ proxyStr: String(user.user_proxy_ip), country: "", locIdx: 0 }];
-	if (allowDirect) {
-		if (!entries.some((e) => e.locIdx === null)) entries.push({ proxyStr: "", country: "", locIdx: null });
-	} else entries = entries.filter((e) => e.locIdx !== null);
+	entries = entries.filter((e) => e.locIdx !== null && e.proxyStr);
+	if (allowDirect) entries.unshift({ proxyStr: "", country: "", locIdx: null });
 	return entries;
 }
 function bwFlagEmoji(country) {
@@ -8229,7 +8230,7 @@ const SubscriptionService = {
 		links.push("vl" + "e" + "ss://" + user.uuid + "@0.0.0.0:1?encryption=none&security=none&type=ws&host=" + host + "&path=" + dynPath + "#" + encodeURIComponent(infoRemark));
 		const rawPath = "/stream/" + ((user.uuid || "").split("-")[4] || "default");
 		const resolvedProxies = bwProxyEntries(user).map((e) => ({
-			flagEmoji: bwFlagEmoji(e.country),
+			flagEmoji: e.locIdx === null ? "🌐 مستقیم" : bwFlagEmoji(e.country),
 			currentDynPath: encodeURIComponent(rawPath + (e.locIdx !== null ? "/loc-" + e.locIdx : "")),
 		}));
 		const connType = String(user.connection_type || "vless").toLowerCase();
@@ -8306,7 +8307,7 @@ const SubscriptionService = {
 		if (ports.length === 0) ports = ["443"];
 		const rawPath = "/stream/" + ((user.uuid || "").split("-")[4] || "default");
 		const resolvedProxies = bwProxyEntries(user).map((e) => ({
-			flagEmoji: bwFlagEmoji(e.country),
+			flagEmoji: e.locIdx === null ? "🌐 مستقیم" : bwFlagEmoji(e.country),
 			currentDynPath: rawPath + (e.locIdx !== null ? "/loc-" + e.locIdx : ""),
 		}));
 		const connType = String(user.connection_type || "vless").toLowerCase();
@@ -16415,7 +16416,7 @@ ${COMMON_TOAST_HTML}
 						auto_reset_vol_days: 0, auto_reset_req_days: 0, frag_len: "", frag_int: "",
 						fingerprint: "chrome", block_ads: 0, block_porn: 0, port: "443", tls: "on",
 						ips: ipsStr, ip_operator: "all|mixed", ip_count: 10, auto_rotate_ip: 1, rotate_time: 5,
-						user_socks5: userSocks5, auto_rotate_user_proxy: 1, connection_type: "vless", enable_direct: false
+						user_socks5: userSocks5, auto_rotate_user_proxy: 1, connection_type: "vless", enable_direct: true
 					})
 				});
 				if (response.ok) {
@@ -18123,6 +18124,10 @@ async function executeRocketCreate() {
 		}
 		const QUICK_FRAG_PRESETS = { mci: ['10-30', '2-5'], irancell: ['100-200', '5-10'], rightel: ['50-100', '2-5'], tci: ['50-200', '1-3'], gaming: ['200-3000', '1-2'] };
 		function quickModalToggleClass(on) { return 'bw-qm-toggle' + (on ? ' is-on' : ''); }
+		// v1.34.2: only an explicit on value counts as on; string "0",
+		// false, null and unknown/missing all read as off so the first
+		// click on the direct toggle truly turns it on.
+		function quickDirectOn(v) { return v === 1 || v === '1' || v === true || v === 'true'; }
 		function quickModalNow() { const d = new Date(); const pad = function(n) { return String(n).padStart(2, '0'); }; return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
 		function setQuickStatus(kind, text) {
 			const el = document.getElementById('qm-status'); if (!el) return;
@@ -18217,7 +18222,7 @@ async function executeRocketCreate() {
 			setText('qm-iphone-btn', iphoneOn ? 'حالت آیفون: فعال ✓' : 'حالت آیفون');
 			setClass('qm-iphone-btn', quickModalToggleClass(iphoneOn)); setPressed('qm-iphone-btn', iphoneOn);
 			setText('qm-ech-btn', 'ECH: ' + (u.ech ? 'روشن' : 'خاموش')); setClass('qm-ech-btn', quickModalToggleClass(!!u.ech)); setPressed('qm-ech-btn', !!u.ech);
-			setText('qm-direct-btn', 'مستقیم: ' + (u.enable_direct !== 0 ? 'روشن' : 'خاموش')); setClass('qm-direct-btn', quickModalToggleClass(u.enable_direct !== 0)); setPressed('qm-direct-btn', u.enable_direct !== 0);
+			setText('qm-direct-btn', 'مستقیم: ' + (quickDirectOn(u.enable_direct) ? 'روشن' : 'خاموش')); setClass('qm-direct-btn', quickModalToggleClass(quickDirectOn(u.enable_direct))); setPressed('qm-direct-btn', quickDirectOn(u.enable_direct));
 			// v1.31.0: typing is never overwritten by populate/full-record/queue.
 			if (!(st && st.dirty && st.dirty.clean_ip)) setValue('qm-clean-ip', String(u.ips || '').split(/[\\n,]+/).map(function(x) { return x.trim(); }).filter(Boolean).join(', '));
 			if (!(st && st.dirty && st.dirty.port)) setValue('qm-port', String(u.port || '443'));
@@ -18421,7 +18426,7 @@ async function executeRocketCreate() {
 			if (!(await customConfirm('ریست ' + label + ' لوکال این کاربر انجام شود؟ ثنایی دست نمی‌خورد.'))) return null;
 			return quickModalSetting({ action: action }, el);
 		}
-		function quickModalToggleDirect(el) { const u = window.quickModalUser || {}; return quickModalSetting({ enable_direct: u.enable_direct === 0 }, el || document.getElementById('qm-direct-btn')); }
+		function quickModalToggleDirect(el) { const u = window.quickModalUser || {}; return quickModalSetting({ enable_direct: !quickDirectOn(u.enable_direct) }, el || document.getElementById('qm-direct-btn')); }
 		function quickModalToggleEnable(el) { const u = window.quickModalUser || {}; return quickModalSetting({ is_active: u.is_active === 0 }, el || document.getElementById('qm-enable-btn')); }
 		async function quickModalRotateSubToken(el) {
 		if (!window.quickModalEncodedUsername) return;
@@ -21828,8 +21833,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.34.1';
+		const CURRENT_VERSION = '1.34.2';
 		const CHANGELOG = {
+			'1.34.2': 'رفع نبود کانفیگ مستقیم در ساب کاربران مولتی‌لوکیشن: ساخت مولتی‌لوکیشن از این پس مستقیم را روشن ذخیره می‌کند، کانفیگ مستقیم با ریمارک صریح مستقیم و در ابتدای فهرست ساب متنی و YAML می‌آید و مسیرش بدون loc است، و سوییچ مستقیم تنظیمات سریع مقدار رشته‌ای یا نامعلوم را خاموش می‌بیند تا کلیک اول واقعاً روشن کند؛ تک‌مکانه و میرور ثنایی و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.34.1': 'کاهش مصرف سهمیه کلودفلر بسته یک: حذف نوشتن اسنپ‌شات در کرون مصرف و خواندن مصرف تازه تب ثنایی از لینک‌ها، جدا شدن خواندن لینک و کاربر در کرون و فقط کاربران تغییرکرده، نوشتن pace فقط هنگام تغییر واقعی، باطل‌نشدن کش تنظیمات با timestampهای کرون، حذف شمارش صف خارجی وقتی چیزی سررسید نشده، خواندن کانفیگ تلگرام فقط در مسیرهای خودش، تنظیمات ساب و وضعیت فقط کلیدهای لازم، تشخیص لینک کهنه هر شصت دقیقه و فقط کاندیداها، upsert واقعی تنظیمات و حذف ایندکس‌های تکراری و بی‌مصرف با اسکیما ده؛ چک مصرف هر دقیقه و خواندن تأییدی externalLinks و تازگی ساب و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.34.0': 'تغییر کاربر کلی روی کاربران لوکال متصل به ثنایی: دامنه میرور و دستی و وضعیت، فیلدهای سه‌حالته مستقیم و فرگمنت با حفظ سفارشی یا پریست و ECH با حفظ سفارشی و فینگرپرینت و آیفون و آی‌پی تمیز و پورت و پروتکل و مسدودسازی و رفرش پروکسی اختیاری، پیش‌نمایش توزیع و هشدار مستقیم بدون پروکسی و خلاصه تأیید، جاب ماندگار در پاپ‌آپ پیشرفت با شمارنده و خطای هر کاربر و تلاش دوباره و توقف و برگرداندن تغییر، نوشتن دسته‌ای و انتشار ساب از صف موجود؛ مقدار سفارشی فرگمنت و ECH در خاموش و روشن تکی و کلی حفظ می‌شود و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.33.0': 'مرحله هشتم بازطراحی پنل، هدر و نوار آمار: قاب تخت سیاه‌وسفید بدون بلور و سایه و کهربایی، فقط ردیف اصلی هدر در دسکتاپ و تبلت چسبان و آمار و موبایل اسکرول‌شونده، جای ثابت نشان سینک بدون جابه‌جایی چیدمان و نشان نتیجه خطا یا هشدار دیده‌نشده، نسخه کلیک‌پذیر به تب سیستم تنظیمات با بررسی دستی آپدیت، منوی ابزار واقعی با کپی آدرس و نصب اپ و سیاه‌وسفید با وضعیت و ریجن فعلی از کش و بازکردن پنل ثنایی و آپدیت دستی و گیت‌هاب و حذف ری‌استارت و لینک‌های مرده از هدر، کپسول ثنایی کلیک‌پذیر به تب ثنایی تنظیمات با وضعیت صادقانه و زمان آخرین چک مصرف، چهار کارت آمار برابر کاربران و ترافیک و ریکوئست کلودفلر و D1 با خط تیره قبل از داده و زمان آخرین به‌روزرسانی و داده قدیمی و رفرش دستی از همان مسیر موجود و درصد و نوار پیشرفت خوانا و هشدار سهمیه و اتصال با هدف لمسی کامل؛ لود معوق و آمار سنگین حداکثر هر دقیقه و قانون فقط‌خواندنی ثنایی بدون تغییر',

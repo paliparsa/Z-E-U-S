@@ -346,6 +346,14 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.34.2 direct-config fix for multi-location users.
+Multi-location creation now stores enable_direct:true (single-location
+and Sanaei mirrors unchanged). The direct config carries the explicit
+remark «🌐 مستقیم | username», comes first in text and YAML
+subscriptions, and its path has no /loc-N. The quick-settings direct
+toggle treats string "0"/false/null/unknown as off, so the first
+click truly turns direct on. Sanaei read-only rules unchanged.
+
 1.34.1 quota package 1 (D1 read/write reduction).
 Usage cron no longer writes the Sanaei-tab snapshot (tab overlays
 fresh counters from xui_links on read; tab refresh still persists
