@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.36.2";
+const BLUE_WORKER_VERSION = "1.36.3";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -11972,20 +11972,11 @@ const HTML_TEMPLATES = {
 		.bw-globe-svg{width:1em;height:1em;display:inline-block;vertical-align:-.12em}
 		.bw-sidebar-close{display:none}
 		body.bw-sidebar-open .bw-sidebar-close{display:inline-flex}
-		body.bw-sidebar-rail .bw-sidebar{width:5rem;padding:.8rem .45rem calc(.8rem + env(safe-area-inset-bottom))}
-		body.bw-sidebar-rail .bw-sidebar .bw-brand-text,body.bw-sidebar-rail .bw-sidebar .bw-version,body.bw-sidebar-rail .bw-nav-group{display:none}
-		body.bw-sidebar-rail .bw-sidebar-brand{flex-direction:column;justify-content:center;gap:.4rem}
-		body.bw-sidebar-rail .bw-nav-item{flex-direction:column;gap:.2rem;font-size:.62rem;padding:.45rem .2rem;text-align:center}
-		body.bw-sidebar-rail .bw-nav-sub{padding-inline-start:.2rem;font-size:.6rem}
-		body.bw-sidebar-rail .bw-nav-count{margin:0}
-		body.bw-sidebar-rail .bw-sidebar .bw-xui-capsule{font-size:.6rem;padding:.25rem .2rem;min-height:44px}
-		body.bw-sidebar-rail #bw-xui-status-text{display:none}
-		.bw-brand-text{min-width:0;flex:1 1 auto;overflow:hidden}
-		.bw-brand-name,.bw-brand-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-		body.bw-sidebar-rail #bw-topbar,body.bw-sidebar-rail .bw-stats-section{margin-left:5rem;width:calc(100% - 5rem)}
-		body.bw-sidebar-rail #panel-ads-banner{margin-left:5rem;max-width:calc(100% - 5rem)}
-		body.bw-sidebar-rail main.max-w-6xl{margin-left:calc(5rem + max(0px,(100% - 5rem - 72rem)/2))}
-		.bw-sidebar{transition:width .2s ease,transform .2s ease}
+		body.bw-sidebar-hidden .bw-sidebar{transform:translateX(-105%);visibility:hidden;pointer-events:none}
+		body.bw-sidebar-hidden #bw-topbar,body.bw-sidebar-hidden .bw-stats-section{margin-left:0;width:100%}
+		body.bw-sidebar-hidden #panel-ads-banner{margin-left:0;max-width:100%}
+		body.bw-sidebar-hidden main.max-w-6xl{margin-left:auto;margin-right:auto}
+		.bw-sidebar{transition:width .2s ease,transform .2s ease,visibility .2s}
 		.bw-sidebar-scrim{display:none}
 		.bw-section-panel{background:#fff;border:1px solid #e4e4e7;border-radius:18px;padding:1rem;box-sizing:border-box}
 		html.dark .bw-section-panel{background:#000;border-color:#27272a}
@@ -12002,23 +11993,24 @@ const HTML_TEMPLATES = {
 		.bw-sidebar :focus-visible,.bw-section-panel :focus-visible{outline:2px solid #000;outline-offset:2px}
 		html.dark .bw-sidebar :focus-visible,html.dark .bw-section-panel :focus-visible{outline-color:#fff}
 		@media (min-width:641px) and (max-width:1279px){
-			.bw-sidebar{width:5rem;padding:.8rem .45rem}
-			#bw-topbar,.bw-stats-section{margin-left:5rem;width:calc(100% - 5rem)}
-			#panel-ads-banner{margin-left:5rem;max-width:calc(100% - 5rem)}
-			main.max-w-6xl{margin-left:5rem;margin-right:0;max-width:none;width:calc(100% - 5rem);box-sizing:border-box}
-			body.bw-sidebar-open .bw-sidebar{width:min(17rem,85vw);padding:.8rem .7rem calc(.8rem + env(safe-area-inset-bottom));z-index:80}
-			body.bw-sidebar-open .bw-sidebar-scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:70}
-			body.bw-sidebar-open .bw-sidebar-toggle{display:none}
+			.bw-sidebar{width:min(17rem,85vw);padding:.8rem .7rem calc(.8rem + env(safe-area-inset-bottom));transform:translateX(-105%);visibility:hidden;pointer-events:none;z-index:80}
+			body.bw-sidebar-open .bw-sidebar{transform:translateX(0);visibility:visible;pointer-events:auto}
+			#bw-topbar,.bw-stats-section{margin-left:0;width:100%}
+			#panel-ads-banner{margin-left:0;max-width:100%}
+			main.max-w-6xl{margin-left:auto;margin-right:auto;max-width:72rem;width:100%;box-sizing:border-box}
+			.bw-sidebar-scrim{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:70;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s ease,visibility .2s}
+			body.bw-sidebar-open .bw-sidebar-scrim{display:block;opacity:1;visibility:visible;pointer-events:auto}
+			.bw-sidebar-toggle{display:none}
 			.bw-xui-scope .bw-xui-grid,.bw-xui-skeleton{grid-template-columns:repeat(2,minmax(0,1fr))}
 			.bw-users-list,.bw-skeleton{grid-template-columns:repeat(2,minmax(0,1fr))}
 		}
 		@media (max-width:640px),(max-height:500px) and (orientation:landscape) and (max-width:1024px){
-			.bw-sidebar,body.bw-sidebar-rail .bw-sidebar{width:min(17rem,85vw);padding:.8rem .7rem calc(.8rem + env(safe-area-inset-bottom));transform:translateX(-105%);z-index:80}
-			body.bw-sidebar-open .bw-sidebar{transform:translateX(0)}
+			.bw-sidebar,body.bw-sidebar-hidden .bw-sidebar{width:min(17rem,85vw);padding:.8rem .7rem calc(.8rem + env(safe-area-inset-bottom));transform:translateX(-105%);z-index:80}
+			body.bw-sidebar-open .bw-sidebar{transform:translateX(0);visibility:visible;pointer-events:auto}
 			.bw-sidebar-scrim{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:70;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s ease,visibility .2s}
 			body.bw-sidebar-open .bw-sidebar-scrim{display:block;opacity:1;visibility:visible;pointer-events:auto}
-			#bw-topbar,.bw-stats-section,#panel-ads-banner,body.bw-sidebar-rail #bw-topbar,body.bw-sidebar-rail .bw-stats-section,body.bw-sidebar-rail #panel-ads-banner{margin-left:0}
-			main.max-w-6xl,body.bw-sidebar-rail main.max-w-6xl{margin-left:auto;margin-right:auto;width:100%;box-sizing:border-box}
+			#bw-topbar,.bw-stats-section,#panel-ads-banner,body.bw-sidebar-hidden #bw-topbar,body.bw-sidebar-hidden .bw-stats-section,body.bw-sidebar-hidden #panel-ads-banner{margin-left:0}
+			main.max-w-6xl,body.bw-sidebar-hidden main.max-w-6xl{margin-left:auto;margin-right:auto;width:100%;box-sizing:border-box}
 			#bw-topbar,.bw-stats-section{width:100%}
 			#panel-ads-banner{max-width:100%}
 			.bw-sidebar-toggle{display:none}
@@ -21620,16 +21612,15 @@ window.fillPatternihaValues = function() {
 		function bwSidebarCollapsedPref() { try { return localStorage.getItem('blue_worker_sidebar_collapsed') === '1'; } catch (e) { return false; } }
 		function bwApplySidebar(openOverlay) {
 			const w = bwSidebarWidth();
-			let open = false, rail = false;
-			if (w <= 640) { open = !!openOverlay; }
-			else if (w <= 1279) { open = !!openOverlay; rail = !open; }
-			else { rail = bwSidebarCollapsedPref(); }
+			let open = false, hidden = false;
+			if (w <= 1279) { open = !!openOverlay; hidden = !open; }
+			else { hidden = bwSidebarCollapsedPref(); open = !hidden; }
 			window.bwSidebarOpen = open;
 			if (document.body && document.body.classList) {
 				document.body.classList.toggle('bw-sidebar-open', open);
-				document.body.classList.toggle('bw-sidebar-rail', rail);
+				document.body.classList.toggle('bw-sidebar-hidden', hidden);
 			}
-			const expanded = w <= 1279 ? open : !rail;
+			const expanded = open;
 			['bw-menu-btn','bw-sidebar-toggle'].forEach(function(id) {
 				const btn = document.getElementById(id);
 				if (btn && btn.setAttribute) { btn.setAttribute('aria-expanded', expanded ? 'true' : 'false'); btn.setAttribute('aria-label', expanded ? 'بستن منو' : 'بازکردن منو'); btn.title = expanded ? 'بستن منو' : 'بازکردن منو'; }
@@ -21656,7 +21647,7 @@ window.fillPatternihaValues = function() {
 				aside.addEventListener('touchstart', function(e) { const t = e.touches && e.touches[0]; if (t) { startX = t.clientX; startY = t.clientY; } }, { passive: true });
 				aside.addEventListener('touchend', function(e) {
 					const t = e.changedTouches && e.changedTouches[0];
-					if (t && startX !== null && bwSidebarWidth() <= 640 && t.clientX - startX < -50 && Math.abs(t.clientY - startY) < 60) bwToggleSidebar(false);
+					if (t && startX !== null && bwSidebarWidth() <= 1279 && t.clientX - startX < -50 && Math.abs(t.clientY - startY) < 60) bwToggleSidebar(false);
 					startX = null; startY = null;
 				}, { passive: true });
 			}
@@ -22089,8 +22080,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.36.2';
+		const CURRENT_VERSION = '1.36.3';
 		const CHANGELOG = {
+			'1.36.3': 'فیکس کامل بستن منو: منوی بسته در همه بخش‌ها و همه پلتفرم‌ها کاملاً از صفحه خارج می‌شود و هیچ فضایی از محتوا نمی‌گیرد؛ نوار باریک باقی‌مانده حذف شد، تبلت و گوشی کشوی بسته پیش‌فرض و دسکتاپ بستن کامل با حفظ وضعیت دارند و بازکردن با دکمه منوی هدر است؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',
 			'1.36.2': 'فیکس واکنش‌گرایی تبلت و گوشی: در تبلت افقی محتوا کنار منوی باریک می‌نشیند و بریده نمی‌شود و کارت‌ها تا عرض دسکتاپ حداکثر دو ستونه‌اند، کپسول ثنایی در منوی باریک فقط نقطه وضعیت است، سربرگ کشو هم‌پوشانی ندارد و ایموجی تبلیغات SVG شد؛ گوشی عمودی و افقی کشوی بسته پیش‌فرض با کارت تک‌ستونه یا حداکثر دو ستونه دارد؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد',
 			'1.36.1': 'بستن و جمع‌کردن منو و بهینه‌سازی پلتفرم‌ها: دسکتاپ منو به نوار باریک آیکونی جمع و وضعیتش بعد از رفرش حفظ می‌شود، موبایل کشو با دکمه بستن و انتخاب بخش و لمس بیرون و Escape و کشیدن به چپ بسته می‌شود و لایه‌ای روی صفحه نمی‌ماند، تبلت و لپ‌تاپ باریک منوی باریک پیش‌فرض با بازشدن روی محتوا دارند و چرخش و تغییر اندازه پنجره چیدمان را بدون رفرش درست می‌کند و ایموجی‌های رابط پنل تا حد ممکن با آیکون SVG جایگزین شدند و همه آیتم‌های منو آیکون SVG دارند، پرچم کشورها و ریمارک ساب ماندند؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد و قانون فقط‌خواندنی ثنایی بدون تغییر',
 			'1.36.0': 'چیدمان سایدبار مثل پنل ثنایی: منوی ثابت سمت چپ از بالا تا پایین با بخش‌های جدا داشبورد، کاربران لوکال، کلاینت‌های ثنایی، ساخت کاربر، همگام‌سازی، ابزارها و زیربخش‌های تنظیمات؛ موارد هدر در منو دسته‌بندی شدند و هدر فقط عنوان بخش و نشانگر همگام‌سازی ماند؛ بخش فعلی در آدرس صفحه حفظ می‌شود، وضعیت لیست‌ها هنگام جابه‌جایی می‌ماند، موبایل منوی کشویی و تبلت منوی باریک دارد؛ هیچ منطق همگام‌سازی یا ثنایی عوض نشد و قانون فقط‌خواندنی ثنایی بدون تغییر',

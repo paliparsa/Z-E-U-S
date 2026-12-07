@@ -346,6 +346,15 @@ values). Existing entries preserved with all fields, dedicated
 externalLinks POST only, read-back verify and sent_unverified
 slow-Sanaei behavior unchanged. Sanaei read-only rules unchanged.
 
+1.36.3 menu fully closed fix.
+Closed menu is fully offscreen (translateX(-105%), visibility
+hidden, no pointer events) and takes no content space in every
+section on desktop, tablet and phone; the leftover narrow rail
+is removed. Tablet/phone drawer is closed by default and opens
+as overlay; desktop toggle hides completely and persists;
+reopen via header menu button. No sync/quota/Sanaei logic
+change; Sanaei read-only rules unchanged.
+
 1.36.2 responsive fix (tablet/phone).
 Tablet landscape keeps the narrow rail with content offset by the
 rail width (no clipping/overflow) and cards capped at two columns
