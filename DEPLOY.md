@@ -1003,6 +1003,7 @@ rules unchanged.
 - v1.40.0: create-user preview/customize popup.
 - v1.41.1: allow @ in local usernames (create/edit/rename), URL-encoded in sub/status/external links.
 - v1.41.0: browser clean-IP scanner (zero Worker requests during scan, legacy method kept), region popup above create with global warning/confirm, create switches framed.
+- v1.45.0: overall sync redesign; one snapshot/unique-client queue, no repeat routine/refetch rounds, chunked provision/repair with shared proxy pick, slow/error isolation, waiting reasons/next retry finish as completed_with_warnings, real progress, stop/resume cursor; Sanaei read-only/external readback/subrequest caps preserved.
 - v1.44.0: fragment FinalMask compatibility; generated fm from simple fragment for VLESS/Trojan TLS, legacy fragment preserved, valid advanced_frag precedence without double fragment, server range/JSON validation, unified subscription/copy/test generation, no generated fm on non-TLS or Shadowsocks.
 - v1.43.0: unified global clean-IP list edited/applied only in bulk change to all local users; settings/create/edit/quick show count+shortcut; admin scanner feeds bulk; new/mirror use same list.
 - v1.42.0: public /scanner customer clean-IP page (no auth/admin/settings/Sanaei access or apply; IP list visible/copy/download before local browser scan; zero Worker requests during scan); admin copy-link button.

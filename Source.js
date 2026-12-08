@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.44.0";
+const BLUE_WORKER_VERSION = "1.45.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -5455,11 +5455,12 @@ const XuiService = {
         }
         return [raw];
     },
-    async topUpMirrorProxies(env, client, link, user, sync, counts, signal = null) {
+    async topUpMirrorProxies(env, client, link, user, sync, counts, signal = null, opts = {}) {
         // Existing managed mirrors gain proxies for countries they do not
         // have yet, without removing/replacing existing entries. Throttled:
         // only when the desired count/country list changed, or hourly
         // (incomplete coverage retries after ~10 minutes).
+        if (counts) counts._lastTopup = { added: 0, missing: 0, unavailable: 0, waitingReason: "", nextRetryAt: 0 };
         if (!user || !link) return 0;
         const allCountries = await this.vipCountries();
         const signature = this.proxyCountriesSignature(sync.countries, allCountries);
@@ -5485,13 +5486,20 @@ const XuiService = {
         // Repair priority: a mirror with missing/empty proxies is fixed on
         // the next reconcile regardless of the hourly throttle. The
         // throttle only suppresses no-op checks when coverage is complete.
+        if (counts) counts._lastTopup.missing = missing.length;
         if (!link.managed && existingCountries.size > 0) return 0;
         if (!missing.length && !changed && now - lastTopUp < 3600000) return 0;
-        if (missing.length && counts && (counts.topupAttempts || 0) >= 10) { counts.pending = (counts.pending || 0) + 1; counts.pendingRepair = (counts.pendingRepair || 0) + 1; return 0; }
+        if (missing.length && counts && !opts.ignoreCap && (counts.topupAttempts || 0) >= 10) { counts.pending = (counts.pending || 0) + 1; counts.pendingRepair = (counts.pendingRepair || 0) + 1; counts._lastTopup.waitingReason = "repair_cap"; counts._lastTopup.nextRetryAt = now + 60000; return 0; }
         if (missing.length) {
             if (counts) counts.topupAttempts = (counts.topupAttempts || 0) + 1;
-            const picked = await this.pickMirrorProxySet(0, missing);
-            untested = picked.untestedCount; unavailable = picked.unavailableCount;
+            const picked = opts.sharedProxySet
+                ? { proxies: (opts.sharedProxySet.proxies || []).filter((x) => missing.includes(String(x.country || "").toUpperCase())), untestedCount: 0, unavailableCount: 0 }
+                : await this.pickMirrorProxySet(0, missing);
+            if (opts.sharedProxySet) {
+                const got = new Set(picked.proxies.map((x) => String(x.country || "").toUpperCase()));
+                unavailable = missing.filter((cc) => !got.has(cc)).length;
+            } else unavailable = picked.unavailableCount;
+            untested = picked.untestedCount;
             const seenCountries = new Set(existingCountries);
             const additions = [];
             for (const p of picked.proxies) {
@@ -5514,6 +5522,7 @@ const XuiService = {
         const storedAt = unavailable > 0 ? now - 3000000 : now;
         try { await env.DB.prepare("UPDATE xui_links SET proxy_topup_at = ?, proxy_countries_sig = ? WHERE id = ?").bind(storedAt, signature, link.id).run(); } catch (_) {}
         link.proxy_topup_at = storedAt; link.proxy_countries_sig = signature;
+        if (counts) counts._lastTopup = { added, missing: missing.length, unavailable, waitingReason: unavailable > 0 ? "proxy_unavailable" : "", nextRetryAt: unavailable > 0 ? Date.now() + 600000 : 0 };
         if (!added && missing.length && unavailable > 0) {
             await this.logSync(env, "warn", "proxy_topup_incomplete", client.email, link.username, "برای " + unavailable + " کشور پروکسی VIP در دسترس نبود؛ تلاش بعدی در سینک‌های بعدی");
         }
@@ -6249,7 +6258,7 @@ const XuiService = {
         if (typeof env.DB.batch === "function") await env.DB.batch(list);
         else for (const st of list) await st.run();
     },
-    async provisionMirror(env, client, sync, host, counts, signal = null) {
+    async provisionMirror(env, client, sync, host, counts, signal = null, opts = {}) {
         const email = client.email;
         const existingUser = await env.DB.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE").bind(email).first();
         const usedGb = (xuiNum(client.up) + xuiNum(client.down)) / 1073741824;
@@ -6277,7 +6286,7 @@ const XuiService = {
         // Provision must never fail because proxy/IP selection failed:
         // create the mirror first, repair proxies/IP on later reconciles.
         let proxySet = { proxies: [], targetCountries: [], untestedCount: 0, unavailableCount: 0, signature: "" };
-        try { proxySet = await this.pickMirrorProxySet(sync.countries); } catch (_) {}
+        try { proxySet = opts.sharedProxySet || await this.pickMirrorProxySet(sync.countries); } catch (_) {}
         const proxies = proxySet.proxies || [];
         let ips = "";
         try { ips = await this.mirrorIps(host, sync); } catch (_) {}
@@ -6447,7 +6456,68 @@ const XuiService = {
         // external-sub attempts and ~20s per run; the rest continues on
         // the next cron minute. Conflicts/errors back off exponentially
         // (xui_retry) instead of retrying every minute.
-        const counts = { created: 0, linked: 0, skipped: 0, updated: 0, renamed: 0, deleted: 0, unlinked: 0, externalAdded: 0, externalAttempts: 0, proxiesAdded: 0, topups: 0, topupAttempts: 0, pending: 0, pendingProvision: 0, pendingRepair: 0, pendingExternal: 0, skippedInactive: 0, deletedInactive: 0, processed: 0, totalWork: 0, total: 0, phase: "آپدیت", currentClient: "", errors: 0, clients: 0 };
+        const counts = { created: 0, linked: 0, skipped: 0, updated: 0, renamed: 0, deleted: 0, unlinked: 0, externalAdded: 0, externalAttempts: 0, proxiesAdded: 0, topups: 0, topupAttempts: 0, pending: 0, pendingProvision: 0, pendingRepair: 0, pendingExternal: 0, skippedInactive: 0, deletedInactive: 0, processed: 0, totalWork: 0, total: 0, phase: "آپدیت", currentClient: "", errors: 0, clients: 0, waiting: 0, waitingExternal: 0, waitingMissingGrace: 0, waitingProvisionConflict: 0, waitingProxyUnavailable: 0, waitingError: 0, waitingSlow: 0, waitingLock: 0, waitingReasons: {}, nextRetryAt: 0, sharedProxyPicks: 0, snapshotAt: 0, cursor: "" };
+        const overall = !!opts.overallQueue;
+        const queueState = overall ? (opts.queueState && typeof opts.queueState === "object" ? opts.queueState : { version: 1, items: {}, missing: {}, cursor: "", phase: "cleanup", snapshotAt: Date.now(), totalWork: 0 }) : null;
+        if (overall) {
+            queueState.items = queueState.items && typeof queueState.items === "object" ? queueState.items : {};
+            queueState.missing = queueState.missing && typeof queueState.missing === "object" ? queueState.missing : {};
+            counts._queueState = queueState;
+            counts.snapshotAt = Number(queueState.snapshotAt) || Date.now();
+            counts.cursor = String(queueState.cursor || "");
+        }
+        const terminalItem = (it) => !!it && ["done", "waiting", "error"].includes(it.status);
+        const recountOverall = () => {
+            if (!overall) return;
+            const reasons = {};
+            let processed = 0, waiting = 0, nextRetryAt = 0;
+            const addReason = (reason, next) => {
+                const key = String(reason || "waiting");
+                reasons[key] = (reasons[key] || 0) + 1;
+                if (Number(next) > Date.now() && (!nextRetryAt || Number(next) < nextRetryAt)) nextRetryAt = Number(next);
+            };
+            for (const it of Object.values(queueState.items)) {
+                if (!terminalItem(it)) continue;
+                processed++;
+                if (it.status === "waiting" || it.status === "error") { waiting++; addReason(it.reason || it.status, it.nextRetryAt); }
+            }
+            for (const m of Object.values(queueState.missing)) { waiting++; addReason("missing_grace", m && m.nextRetryAt); }
+            if (counts.waitingLock) { waiting += counts.waitingLock; addReason("reconcile_locked", counts.nextRetryAt); }
+            counts.processed = processed;
+            counts.waiting = waiting;
+            counts.pending = waiting + Object.values(queueState.items).filter((it) => it && !terminalItem(it)).length;
+            counts.waitingReasons = reasons;
+            counts.waitingExternal = Object.entries(reasons).filter(([k]) => k.startsWith("external_")).reduce((a, [, v]) => a + v, 0);
+            counts.waitingMissingGrace = reasons.missing_grace || 0;
+            counts.missingGrace = counts.waitingMissingGrace;
+            counts.waitingProvisionConflict = reasons.provision_conflict || 0;
+            counts.waitingProxyUnavailable = reasons.proxy_unavailable || 0;
+            counts.waitingError = reasons.reconcile_error || 0;
+            counts.waitingSlow = reasons.slow_client || 0;
+            counts.pendingExternal = counts.waitingExternal;
+            counts.pendingProvision = counts.waitingProvisionConflict;
+            counts.pendingRepair = counts.waitingProxyUnavailable;
+            if (nextRetryAt) counts.nextRetryAt = nextRetryAt;
+            counts.cursor = String(queueState.cursor || "");
+        };
+        const markItem = (email, status, reason = "", nextRetryAt = 0, username = "") => {
+            if (!overall || !email) return;
+            const prev = queueState.items[email] || {};
+            queueState.items[email] = { ...prev, status, reason: String(reason || ""), nextRetryAt: Number(nextRetryAt) || 0, username: username || prev.username || "" };
+            queueState.cursor = email;
+            recountOverall();
+        };
+        const clientTimeoutMs = Math.max(25, Number(env && env.XUI_OVERALL_CLIENT_TIMEOUT_MS) || 15000);
+        const withClientTimeout = async (promise) => {
+            if (!overall) return { value: await promise };
+            let timer = null;
+            const guarded = Promise.resolve(promise).then((value) => ({ value }), (error) => ({ error }));
+            const timed = new Promise((resolve) => { timer = setTimeout(() => resolve({ timeout: true }), clientTimeoutMs); });
+            const out = await Promise.race([guarded, timed]);
+            if (timer) clearTimeout(timer);
+            if (out && out.error) throw out.error;
+            return out;
+        };
         // No module-level promise is cached/shared between requests
         // (handle_cross_request_promise_resolution): the in-flight guard
         // is the DB lock below (settings token+timestamp, stale expiry).
@@ -6460,7 +6530,10 @@ const XuiService = {
                 // Cross-isolate CAS lock with heartbeat (v1.9.1): exactly
                 // one isolate wins; a slow holder stays fresh via heartbeat.
                 reconcileLock = await this.acquireDbLock(env, "xui_reconcile_lock", 45000, 0);
-                if (!reconcileLock) return { ...counts, locked: true, pending: 1, pendingProvision: 1 };
+                if (!reconcileLock) {
+                    if (overall) { counts.waitingLock = 1; counts.nextRetryAt = Date.now() + 60000; recountOverall(); }
+                    return { ...counts, locked: true, pending: overall ? counts.pending : 1, pendingProvision: overall ? counts.pendingProvision : 1 };
+                }
                 const cfg = await this.getConfig(env, true);
                 if (!this.isConfigured(cfg)) return { ...counts, configured: false };
                 const sync = await this.getSyncSettings(env);
@@ -6471,7 +6544,11 @@ const XuiService = {
                     sync.publicHost = opts.host;
                     try { await this.detectStaleExternalLinks(env, { host: opts.host, sync, reason: "host_change", force: true }); } catch (_) {}
                 }
-                const clients = await this.listClients(env, true, 0, { signal: opts.signal });
+                let clients = await this.listClients(env, true, 0, { signal: opts.signal });
+                if (overall) {
+                    const seenEmails = new Set();
+                    clients = clients.filter((c) => c && c.email && !seenEmails.has(c.email) && seenEmails.add(c.email));
+                }
                 counts.clients = clients.length;
                 if (opts.priorityEmail) clients.sort((a, b) => (b.email === opts.priorityEmail) - (a.email === opts.priorityEmail));
                 const linkRows = (await env.DB.prepare("SELECT * FROM xui_links").all()).results || [];
@@ -6493,6 +6570,11 @@ const XuiService = {
                     const cleanupCandidates = (opts.cleanupInactive && clients.length > 0)
                         ? linkRows.filter((l) => l.managed && clientByEmail0.has(l.client_email) && !this.clientIsActive(clientByEmail0.get(l.client_email))).length : 0;
                     counts.totalWork = clients.filter((c) => this.clientIsActive(c)).length + cleanupCandidates;
+                    if (overall) {
+                        queueState.totalWork = Math.max(Number(queueState.totalWork) || 0, counts.totalWork, Object.values(queueState.items).filter(terminalItem).length);
+                        counts.totalWork = queueState.totalWork;
+                        recountOverall();
+                    }
                     counts.total = counts.totalWork;
                     counts.phase = cleanupCandidates ? "پاک‌سازی" : "آپدیت";
                 }
@@ -6506,6 +6588,7 @@ const XuiService = {
                     const graceMs = Math.max(0, Number(opts.mirrorDeleteGraceMs) || 86400000);
                     for (const link of [...linkRows]) {
                         if (clientEmails.has(link.client_email)) {
+                            if (overall && queueState.missing[link.client_email]) { delete queueState.missing[link.client_email]; recountOverall(); }
                             if (Number(link.missing_since) > 0) {
                                 try { await env.DB.prepare("UPDATE xui_links SET missing_since = 0 WHERE id = ?").bind(link.id).run(); link.missing_since = 0; } catch (_) {}
                             }
@@ -6526,6 +6609,10 @@ const XuiService = {
                                 }
                             }
                             await this.dbBatch(env, stmts);
+                            if (overall) {
+                                if (queueState.items[link.client_email]) { queueState.items[renamedTo.email] = queueState.items[link.client_email]; delete queueState.items[link.client_email]; }
+                                if (queueState.missing[link.client_email]) delete queueState.missing[link.client_email];
+                            }
                             byEmail.delete(link.client_email); link.client_email = renamedTo.email; link.missing_since = 0; byEmail.set(link.client_email, link);
                             counts.renamed++;
                             if (renameUser) {
@@ -6542,8 +6629,14 @@ const XuiService = {
                                 try { await env.DB.prepare("UPDATE xui_links SET missing_since = ? WHERE id = ?").bind(Date.now(), link.id).run(); link.missing_since = Date.now(); } catch (_) {}
                                 await this.logSync(env, "warn", "mirror_missing_grace", link.client_email, link.username, "کلاینت در لیست ثنایی نیست؛ حذف آینه تا پایان مهلت ۲۴ ساعته عقب افتاد تا لیست ناقص باعث حذف نشود");
                             }
-                            counts.pending++;
-                            counts.missingGrace = (counts.missingGrace || 0) + 1;
+                            if (overall) {
+                                queueState.missing[link.client_email] = { username: link.username || "", nextRetryAt: (Number(link.missing_since) || Date.now()) + graceMs };
+                                queueState.cursor = link.client_email;
+                                recountOverall();
+                            } else {
+                                counts.pending++;
+                                counts.missingGrace = (counts.missingGrace || 0) + 1;
+                            }
                             continue;
                         }
                         const siblings = linksByUser.get(link.username) || [];
@@ -6559,11 +6652,16 @@ const XuiService = {
                             counts.unlinked++;
                             await this.logSync(env, "info", "link_removed", link.client_email, link.username, "کلاینت ثنایی بعد از مهلت حذف هم در لیست نبود؛ فقط اتصال قطع شد");
                         }
+                        if (overall && queueState.missing[link.client_email]) { delete queueState.missing[link.client_email]; recountOverall(); }
                         byEmail.delete(link.client_email);
                         linksByUser.set(link.username, siblings.filter((l) => l.id !== link.id));
                         const li = linkRows.indexOf(link); if (li >= 0) linkRows.splice(li, 1);
                     }
                 } else if (linkRows.length) {
+                    if (overall) {
+                        for (const link of linkRows) queueState.missing[link.client_email] = { username: link.username || "", nextRetryAt: Date.now() + 60000, reason: "snapshot_empty" };
+                        recountOverall();
+                    }
                     await this.logSync(env, "warn", "reconcile_empty_list", "", "", "لیست کلاینت‌های ثنایی خالی برگشت؛ حذف‌ها انجام نشد");
                 }
                 // Manual-sync cleanup (v1.6.0): only when the admin pressed
@@ -6578,6 +6676,7 @@ const XuiService = {
                         if (!link.managed) continue;
                         const client = clientByEmail.get(link.client_email);
                         if (!client || this.clientIsActive(client)) continue;
+                        if (overall && terminalItem(queueState.items[link.client_email])) continue;
                         const siblings = linksByUser.get(link.username) || [];
                         try { await this.enqueueExternalSub(env, [{ email: link.client_email, username: link.username, host: host || sync.publicHost || "", reason: "external_remove" }]); } catch (_) {}
                         await this.dbBatch(env, [
@@ -6590,7 +6689,8 @@ const XuiService = {
                         linksByUser.set(link.username, siblings.filter((l) => l.id !== link.id));
                         const li = linkRows.indexOf(link); if (li >= 0) linkRows.splice(li, 1);
                         counts.deletedInactive++;
-                        counts.processed++;
+                        if (overall) markItem(link.client_email, "done", "cleanup_inactive", 0, link.username);
+                        else counts.processed++;
                         counts.phase = "پاک‌سازی";
                         counts.currentClient = link.client_email;
                         await this.logSync(env, "info", "mirror_deleted_inactive", link.client_email, link.username, "کلاینت ثنایی غیرفعال/منقضی است؛ آینه لوکال در همگام‌سازی دستی پاک شد");
@@ -6613,6 +6713,7 @@ const XuiService = {
                 // heavy per-client work below hits the deadline.
                 for (const client of clients) {
                     if (!this.clientIsActive(client)) continue;
+                    if (overall && (terminalItem(queueState.items[client.email]) || (queueState.items[client.email] && queueState.items[client.email].status === "local_done"))) continue;
                     const l = byEmail.get(client.email);
                     if (l && l.managed) {
                         try { await this.propagateMaster(env, client, l, usersByName.get(l.username) || null); } catch (_) {}
@@ -6634,11 +6735,51 @@ const XuiService = {
                     return needsRepair(a) - needsRepair(b);
                 });
                 let provisions = 0;
+                let sharedProvisionProxySet = null, sharedRepairProxySet = null;
+                if (overall) {
+                    queueState.phase = "provision_repair_update";
+                    const actionable = clients.filter((c) => this.clientIsActive(c) && !terminalItem(queueState.items[c.email]) && !(queueState.items[c.email] && queueState.items[c.email].status === "local_done"));
+                    const provisionCandidates = sync.autoProvision ? actionable.filter((c) => !byEmail.get(c.email) && !(c.subId && bySubId.get(c.subId))) : [];
+                    if (provisionCandidates.length) {
+                        try { sharedProvisionProxySet = await this.pickMirrorProxySet(sync.countries); counts.sharedProxyPicks++; } catch (_) {}
+                    }
+                    const repairCandidates = actionable.filter((c) => { const l = byEmail.get(c.email) || (c.subId ? bySubId.get(c.subId) : null); return l && usersByName.get(l.username); });
+                    if (repairCandidates.length) {
+                        try {
+                            const allCountries = await this.vipCountries();
+                            const union = new Set();
+                            for (const c of repairCandidates) {
+                                const l = byEmail.get(c.email) || bySubId.get(c.subId);
+                                const u = usersByName.get(l.username);
+                                const existing = new Set(this.parseMirrorProxies(u).filter((e) => e && typeof e === "object" && e.country && e.proxy).map((e) => String(e.country).toUpperCase()));
+                                let missing = [];
+                                if (sync.countries > 0) missing = allCountries.filter((cc) => !existing.has(cc)).slice(0, Math.max(0, sync.countries - existing.size));
+                                else missing = this.mirrorTargetCountries(sync.countries, allCountries).filter((cc) => !existing.has(cc));
+                                for (const cc of missing) union.add(cc);
+                            }
+                            if (union.size) { sharedRepairProxySet = await this.pickMirrorProxySet(0, [...union]); counts.sharedProxyPicks++; }
+                        } catch (_) {}
+                    }
+                    recountOverall();
+                    if (opts.onProgress) { try { await opts.onProgress({ ...counts, _forceProgress: true }); } catch (_) {} }
+                }
+                let overallChunk = 0;
                 for (let ci = 0; ci < clients.length; ci++) {
                     const client = clients[ci];
-                    if ((opts.signal && opts.signal.aborted) || (opts.shouldStop && await opts.shouldStop())) { counts.stopped = true; counts.pending += clients.slice(ci).filter((c) => this.clientIsActive(c)).length; break; }
+                    if (overall && (terminalItem(queueState.items[client.email]) || (queueState.items[client.email] && queueState.items[client.email].status === "local_done"))) {
+                        if (queueState.items[client.email].status === "local_done" && sync.externalSub && host) {
+                            const l0 = byEmail.get(client.email) || (client.subId ? bySubId.get(client.subId) : null);
+                            if (l0) {
+                                const desired0 = this.desiredExternalSubUrl(host, l0.username, (usersByName.get(l0.username) || {}).sub_token || "");
+                                if (this.externalSubNeedsWork(l0, desired0)) (counts._externalQueueItems = counts._externalQueueItems || []).push({ email: client.email, username: l0.username, host, reason: "reconcile", desiredUrl: desired0, oldUrl: String(l0.external_sub_url || ""), nextAttemptAt: Number(l0.external_sub_retry_at) || 0 });
+                                else markItem(client.email, queueState.items[client.email].localWaitingReason ? "waiting" : "done", queueState.items[client.email].localWaitingReason || "", queueState.items[client.email].localNextRetryAt || 0, l0.username);
+                            }
+                        }
+                        continue;
+                    }
+                    if ((opts.signal && opts.signal.aborted) || (opts.shouldStop && await opts.shouldStop())) { counts.stopped = true; if (overall) { queueState.phase = "stopped"; recountOverall(); } else counts.pending += clients.slice(ci).filter((c) => this.clientIsActive(c)).length; break; }
                     if (opts.onProgress) { counts.currentClient = client.email; try { await opts.onProgress({ ...counts }); } catch (_) {} }
-                    if (Date.now() > deadline) { counts.pending += clients.slice(ci).filter((c) => this.clientIsActive(c)).length; counts.currentClient = client.email; break; }
+                    if (!overall && Date.now() > deadline) { counts.pending += clients.slice(ci).filter((c) => this.clientIsActive(c)).length; counts.currentClient = client.email; break; }
                     counts.currentClient = client.email;
                     try {
                         let link = byEmail.get(client.email) || (client.subId ? bySubId.get(client.subId) : null);
@@ -6665,18 +6806,23 @@ const XuiService = {
                             }
                             continue;
                         }
-                        counts.processed++;
+                        if (!overall) counts.processed++;
+                        let localWaitingReason = "", localNextRetryAt = 0;
                         if (!link) { counts.phase = "ساخت";
-                            if (!sync.autoProvision) { counts.skipped++; continue; }
+                            if (!sync.autoProvision) { counts.skipped++; if (overall) markItem(client.email, "done", "skipped_auto_provision"); continue; }
                             const retry = retryByEmail.get(client.email);
                             // Backoff only blocks known provision conflicts;
                             // generic/external errors never block first-time
                             // creation of a new mirror.
-                            if (retry && retry.kind === "provision_conflict" && Number(retry.next_retry_at) > Date.now() && client.email !== opts.priorityEmail) { counts.skipped++; counts.pending++; counts.pendingProvision++; continue; }
-                            if (provisions >= 10 && client.email !== opts.priorityEmail) { counts.pending++; counts.pendingProvision++; continue; }
+                            if (retry && retry.kind === "provision_conflict" && Number(retry.next_retry_at) > Date.now() && client.email !== opts.priorityEmail) { counts.skipped++; if (overall) markItem(client.email, "waiting", "provision_conflict", Number(retry.next_retry_at)); else { counts.pending++; counts.pendingProvision++; } continue; }
+                            if (!overall && provisions >= 10 && client.email !== opts.priorityEmail) { counts.pending++; counts.pendingProvision++; continue; }
                             provisions++;
-                            const username = await this.provisionMirror(env, client, sync, host, counts, opts.signal);
-                            if (!username) continue;
+                            const provisionCounts = overall ? { created: 0, linked: 0, skipped: 0, proxiesAdded: 0 } : counts;
+                            const provisionRun = await withClientTimeout(this.provisionMirror(env, client, sync, host, provisionCounts, opts.signal, { sharedProxySet: sharedProvisionProxySet }));
+                            if (provisionRun.timeout) { counts.errors++; markItem(client.email, "waiting", "slow_client", Date.now() + 60000); await this.logSync(env, "warn", "overall_client_slow", client.email, "", "ساخت کاربر لوکال از مهلت هر کلاینت گذشت؛ بقیه صف ادامه پیدا کرد"); continue; }
+                            if (overall) { counts.created += provisionCounts.created || 0; counts.linked += provisionCounts.linked || 0; counts.skipped += provisionCounts.skipped || 0; counts.proxiesAdded += provisionCounts.proxiesAdded || 0; }
+                            const username = provisionRun.value;
+                            if (!username) { if (overall) { const rr = await env.DB.prepare("SELECT next_retry_at FROM xui_retry WHERE client_email = ?").bind(client.email).first().catch(() => null); markItem(client.email, "waiting", "provision_conflict", Number(rr && rr.next_retry_at) || (Date.now() + 300000)); } continue; }
                             if (retryByEmail.has(client.email)) { await this.clearRetry(env, client.email); retryByEmail.delete(client.email); }
                             link = await env.DB.prepare("SELECT * FROM xui_links WHERE client_email = ?").bind(client.email).first();
                             if (!link) continue;
@@ -6693,11 +6839,24 @@ const XuiService = {
                         }
                         {
                             const u = usersByName.get(link.username);
-                            if (u) { const pxBefore = counts.proxiesAdded; await this.topUpMirrorProxies(env, client, link, u, sync, counts, opts.signal); if (counts.proxiesAdded > pxBefore || counts.pendingRepair) counts.phase = "پروکسی"; }
+                            if (u) {
+                                const pxBefore = counts.proxiesAdded;
+                                const topCounts = overall ? { proxiesAdded: 0, topups: 0, topupAttempts: 0, pending: 0, pendingRepair: 0 } : counts;
+                                const topRun = await withClientTimeout(this.topUpMirrorProxies(env, client, link, u, sync, topCounts, opts.signal, { ignoreCap: overall, sharedProxySet: sharedRepairProxySet }));
+                                if (topRun.timeout) { counts.errors++; markItem(client.email, "waiting", "slow_client", Date.now() + 60000, link.username); await this.logSync(env, "warn", "overall_client_slow", client.email, link.username, "ترمیم پروکسی از مهلت هر کلاینت گذشت؛ بقیه صف ادامه پیدا کرد"); continue; }
+                                if (overall) {
+                                    counts.proxiesAdded += topCounts.proxiesAdded || 0; counts.topups += topCounts.topups || 0; counts.topupAttempts += topCounts.topupAttempts || 0;
+                                    if (topCounts._lastTopup && topCounts._lastTopup.waitingReason) { localWaitingReason = topCounts._lastTopup.waitingReason; localNextRetryAt = topCounts._lastTopup.nextRetryAt || 0; }
+                                }
+                                if (counts.proxiesAdded > pxBefore || counts.pendingRepair || localWaitingReason) counts.phase = "پروکسی";
+                            }
                         }
                         const user = usersByName.get(link.username);
                         counts.phase = "آپدیت";
-                        if (user) await this.syncUser(env, user, true, clients, linksByUser.get(link.username) || [link]);
+                        if (user) {
+                            const syncRun = await withClientTimeout(this.syncUser(env, user, true, clients, linksByUser.get(link.username) || [link]));
+                            if (syncRun.timeout) { counts.errors++; markItem(client.email, "waiting", "slow_client", Date.now() + 60000, link.username); await this.logSync(env, "warn", "overall_client_slow", client.email, link.username, "آپدیت کاربر از مهلت هر کلاینت گذشت؛ بقیه صف ادامه پیدا کرد"); continue; }
+                        }
                         counts.phase = "اکسترنال ساب";
                         if (opts.onProgress) { try { await opts.onProgress({ ...counts }); } catch (_) {} }
                         // v1.12.2: enqueue only here; one bounded drain
@@ -6715,25 +6874,83 @@ const XuiService = {
                         }
                         counts.updated++;
                         lastRoutineEmail = client.email;
+                        if (overall) {
+                            const externalNeeded = !!(sync.externalSub && host && (counts._externalQueueItems || []).some((x) => x.email === client.email));
+                            if (externalNeeded) {
+                                queueState.items[client.email] = { ...(queueState.items[client.email] || {}), status: "local_done", reason: "", nextRetryAt: 0, username: link.username, localWaitingReason, localNextRetryAt };
+                                queueState.cursor = client.email; recountOverall();
+                            } else if (sync.externalSub && !host) markItem(client.email, "waiting", "external_no_host", Date.now() + 1800000, link.username);
+                            else if (localWaitingReason) markItem(client.email, "waiting", localWaitingReason, localNextRetryAt, link.username);
+                            else markItem(client.email, "done", "", 0, link.username);
+                            overallChunk++;
+                            if (overallChunk % 10 === 0 && opts.onProgress) { try { await opts.onProgress({ ...counts, _forceProgress: true }); } catch (_) {} }
+                        }
                     } catch (e) {
-                        if (isSyncStopped(e, opts.signal)) { counts.stopped = true; counts.pending += clients.slice(ci + 1).filter((c) => this.clientIsActive(c)).length; break; }
+                        if (isSyncStopped(e, opts.signal)) { counts.stopped = true; if (overall) { queueState.phase = "stopped"; recountOverall(); } else counts.pending += clients.slice(ci + 1).filter((c) => this.clientIsActive(c)).length; break; }
                         counts.errors++;
-                        await this.noteRetry(env, client.email, "reconcile_error", String((e && e.message) || e));
+                        const retryInfo = await this.noteRetry(env, client.email, "reconcile_error", String((e && e.message) || e));
+                        if (overall) markItem(client.email, "error", "reconcile_error", retryInfo && retryInfo.next);
                         await this.logSync(env, "error", "reconcile_client_error", client.email, "", String((e && e.message) || e));
                     }
                 }
                 if (counts._externalQueueItems && counts._externalQueueItems.length) {
                     const items = counts._externalQueueItems;
                     delete counts._externalQueueItems;
+                    if (overall) { queueState.phase = "external"; counts.phase = "اکسترنال ساب"; recountOverall(); if (opts.onProgress) { try { await opts.onProgress({ ...counts, _forceProgress: true }); } catch (_) {} } }
                     await this.enqueueExternalSub(env, items);
                     const drained = await this.drainExternalQueue(env, { sync, maxClients: 3, budget: opts.externalBudget || this.newSubrequestBudget(9), priorityEmails: items.map((x) => x.email), signal: opts.signal });
-                    counts.externalAdded += drained.added;
                     counts.externalErrors = drained.failed;
-                    counts.pendingExternal = drained.remaining;
                     counts.externalBudgetExhausted = !!drained.budgetExhausted;
-                    if (drained.remaining) counts.pending += drained.remaining;
+                    counts.cooldownUntil = Number(drained.cooldownUntil || sync.externalCooldownUntil) || 0;
+                    if (overall) {
+                        const itemEmails = [...new Set(items.map((x) => x.email))];
+                        const resultByEmail = new Map((drained.results || []).map((r) => [r.email, r]));
+                        counts.externalAdded += itemEmails.filter((email) => ["verified", "already"].includes(String((resultByEmail.get(email) || {}).status || ""))).length;
+                        let queueRows = [];
+                        try {
+                            const ph = itemEmails.map(() => "?").join(", ");
+                            queueRows = (await env.DB.prepare("SELECT client_email, next_attempt_at, last_error FROM xui_external_queue WHERE client_email IN (" + ph + ")").bind(...itemEmails).all()).results || [];
+                        } catch (_) {}
+                        const queueByEmail = new Map(queueRows.map((r) => [r.client_email, r]));
+                        for (const email of itemEmails) {
+                            const it = queueState.items[email] || {};
+                            const res = resultByEmail.get(email);
+                            if (res && ["verified", "already"].includes(String(res.status || ""))) {
+                                markItem(email, it.localWaitingReason ? "waiting" : "done", it.localWaitingReason || "", it.localNextRetryAt || 0, it.username || "");
+                                continue;
+                            }
+                            const row = queueByEmail.get(email);
+                            const cooldownUntil = Math.max(Number(drained.cooldownUntil) || 0, Number(sync.externalCooldownUntil) || 0);
+                            let reason = "external_queue";
+                            let next = Number(row && row.next_attempt_at) || Number(res && res.nextRetryAt) || 0;
+                            if (cooldownUntil > Date.now()) { reason = "external_cooldown"; next = Math.max(next, cooldownUntil); }
+                            else if (drained.locked) { reason = "external_locked"; next = Date.now() + 60000; }
+                            else if (drained.budgetExhausted) { reason = "external_budget"; next = Math.max(next, Date.now() + 60000); }
+                            else if (res && res.status) { reason = "external_error"; next = Math.max(next, Date.now() + 300000); }
+                            else if (next > Date.now()) reason = "external_backoff";
+                            else { reason = "external_queue_pace"; next = Date.now() + 60000; }
+                            markItem(email, "waiting", reason, next, it.username || "");
+                        }
+                        recountOverall();
+                    } else {
+                        counts.externalAdded += drained.added;
+                        counts.pendingExternal = drained.remaining;
+                        if (drained.remaining) counts.pending += drained.remaining;
+                    }
+                } else if (overall) {
+                    // Local-done items with no external work left finish here;
+                    // global queue rows outside this snapshot never inflate
+                    // this job's exact waiting count.
+                    for (const [email, it] of Object.entries(queueState.items)) {
+                        if (it && it.status === "local_done") markItem(email, it.localWaitingReason ? "waiting" : "done", it.localWaitingReason || "", it.localNextRetryAt || 0, it.username || "");
+                    }
+                    recountOverall();
                 } else {
                     counts.pendingExternal = await this.externalQueueCount(env);
+                }
+                if (overall) {
+                    queueState.phase = counts.stopped ? "stopped" : "finish";
+                    recountOverall();
                 }
                 counts.phase = counts.pendingProvision ? "ساخت" : counts.pendingRepair ? "پروکسی" : counts.pendingExternal ? "اکسترنال ساب" : counts.pending ? "آپدیت" : (counts.deletedInactive && !counts.updated ? "پاک‌سازی" : "آپدیت");
                 if (lastRoutineEmail && lastRoutineEmail !== sync.reconcileCursor) await this.setSetting(env, "xui_reconcile_cursor", lastRoutineEmail);
@@ -7509,6 +7726,7 @@ const XuiService = {
                 counters.spec = { ...counters.spec, prevCleanList: undefined, changes: { ...counters.spec.changes, cleanIp: { mode: counters.spec.changes.cleanIp.mode, listCount: counters.spec.changes.cleanIp.list.length } } };
             }
         }
+        if (row.type === "all") delete counters._allState;
         const publicSteps = row.type === "bulk_change" ? steps.map((st) => { const { prev, ...rest } = st || {}; return { ...rest, prevCols: prev ? Object.keys(prev) : [] }; }) : steps;
         return {
             id: row.id, type: row.type, email: row.email || "", username: row.username || "",
@@ -7601,6 +7819,7 @@ const XuiService = {
         const row = await this.getSyncJob(env, jobId);
         if (!row) return null;
         const job = { ...row, steps: JSON.parse(row.steps || "[]"), counters: JSON.parse(row.counters || "{}") };
+        job._resumeFromStatus = row.status;
         job.status = "running"; job.stop_requested = 0; job.finished_at = 0;
         await this.saveSyncJob(env, job, true);
         // v1.11.1: stop aborts in-flight Sanaei fetches immediately.
@@ -7826,14 +8045,66 @@ const XuiService = {
         job.counters.retryFailed = 0;
     },
     async runAllSyncJob(env, job, shouldStop, signal = null) {
+        // v1.45.0: ONE snapshot + ONE unique-client work queue. Waiting
+        // work (external queue/backoff/cooldown, missing grace, proxy
+        // unavailable, provision conflict, slow/error client) finishes
+        // as completed_with_warnings with exact reasons/next retry; it
+        // never triggers another full reconcile/refetch round.
         const phaseIndex = { "پاک‌سازی": 0, "ساخت": 1, "پروکسی": 2, "اکسترنال ساب": 3, "آپدیت": 4 };
-        const agg = { created: 0, linked: 0, deleted: 0, deletedInactive: 0, proxiesAdded: 0, externalAdded: 0, errors: 0, pending: 0, processed: 0, totalWork: 0, percent: 0, currentClient: "" };
+        const saved = job.counters && typeof job.counters === "object" ? job.counters : {};
+        let state = saved._allState && typeof saved._allState === "object" ? saved._allState : null;
+        const agg = {
+            created: 0, linked: 0, deleted: 0, deletedInactive: 0, proxiesAdded: 0,
+            externalAdded: 0, errors: 0, pending: 0, processed: 0, totalWork: 0,
+            percent: 0, currentClient: "", waiting: 0, waitingExternal: 0,
+            waitingMissingGrace: 0, waitingProvisionConflict: 0,
+            waitingProxyUnavailable: 0, waitingError: 0, waitingSlow: 0,
+            waitingLock: 0, waitingReasons: {}, nextRetryAt: 0,
+            cooldownUntil: 0, sharedProxyPicks: 0, snapshotAt: 0, cursor: "",
+            phase: "پاک‌سازی"
+        };
+        if (state && job._resumeFromStatus !== "done") {
+            for (const k of Object.keys(agg)) if (saved[k] !== undefined) agg[k] = saved[k];
+            if (job._resumeFromStatus === "completed_with_warnings") {
+                // Manual resume retries ONLY waiting/error items; done
+                // unique clients are never routine-processed again.
+                let resetErrors = 0;
+                for (const it of Object.values(state.items || {})) {
+                    if (!it) continue;
+                    if (it.status === "error") resetErrors++;
+                    if (it.status === "waiting" || it.status === "error") {
+                        it.status = String(it.reason || "").startsWith("external_") ? "local_done" : "pending";
+                        it.reason = ""; it.nextRetryAt = 0;
+                    }
+                }
+                state.missing = {};
+                agg.errors = Math.max(0, (Number(agg.errors) || 0) - resetErrors);
+                agg.waiting = 0; agg.pending = 0; agg.waitingReasons = {}; agg.nextRetryAt = 0;
+            }
+        } else {
+            state = { version: 1, items: {}, missing: {}, cursor: "", phase: "cleanup", snapshotAt: Date.now(), totalWork: 0 };
+            job.steps = this.syncJobTitles("all").map(([sid, title]) => ({ id: sid, title, status: "pending", detail: "", duration_ms: 0 }));
+        }
         let maxPhase = 0, lastSave = 0, lastProgressSig = "", stopCacheAt = 0, stopCache = false;
         const cachedShouldStop = async () => {
             if (signal && signal.aborted) return true;
             if (Date.now() - stopCacheAt < 1000) return stopCache;
             stopCacheAt = Date.now(); stopCache = await shouldStop();
             return stopCache;
+        };
+        const waitingText = () => {
+            const labels = {
+                external_queue: "صف اکسترنال", external_queue_pace: "صف اکسترنال (محدودیت سرعت)",
+                external_backoff: "بک‌آف اکسترنال", external_cooldown: "کول‌داون اکسترنال",
+                external_locked: "قفل صف اکسترنال", external_budget: "بودجه subrequest اکسترنال",
+                external_error: "خطای اکسترنال", external_no_host: "دامنه عمومی نامشخص",
+                missing_grace: "مهلت نبودن در ثنایی", provision_conflict: "تعارض ساخت",
+                proxy_unavailable: "پروکسی ناموجود", reconcile_error: "خطای کلاینت",
+                slow_client: "کلاینت کند", reconcile_locked: "قفل همگام‌سازی"
+            };
+            const parts = Object.entries(agg.waitingReasons || {}).filter(([, v]) => v > 0)
+                .map(([k, v]) => (labels[k] || k) + " " + v);
+            return parts.join("، ");
         };
         const renderPhase = async (phase, force) => {
             const idx = phaseIndex[phase] !== undefined ? phaseIndex[phase] : 4;
@@ -7843,64 +8114,107 @@ const XuiService = {
                 else if (i === maxPhase) job.steps[i].status = "running";
             }
             job.current_step = maxPhase;
-            job.counters = { ...agg };
+            agg.phase = phase;
+            agg.percent = agg.totalWork ? Math.min(agg.pending ? 99 : 100, Math.round(Math.min(agg.processed, agg.totalWork) / agg.totalWork * 100)) : (agg.pending ? 0 : 100);
+            job.counters = { ...agg, _allState: state };
+            const wait = waitingText();
             job.steps[maxPhase].detail = "کلاینت فعلی: " + (agg.currentClient || "-") + " · انجام‌شده " + Math.min(agg.processed, agg.totalWork || agg.processed) + "/" + (agg.totalWork || "-")
-                + " · ساخته " + agg.created + " · پاک‌سازی " + (agg.deletedInactive + agg.deleted) + " · پروکسی +" + agg.proxiesAdded + " · اکسترنال " + agg.externalAdded + " · خطا " + agg.errors + " · در صف " + agg.pending;
-            const progressSig = maxPhase + "|" + job.steps[maxPhase].detail + "|" + JSON.stringify(job.counters);
-            if (force || (progressSig !== lastProgressSig && Date.now() - lastSave >= 2000)) {
+                + " · ساخته " + agg.created + " · پاک‌سازی " + (agg.deletedInactive + agg.deleted) + " · پروکسی +" + agg.proxiesAdded + " · اکسترنال " + agg.externalAdded + " · خطا " + agg.errors
+                + (agg.waiting ? " · منتظر " + agg.waiting + (wait ? " (" + wait + ")" : "") : "")
+                + (agg.nextRetryAt > Date.now() ? " · تلاش بعدی " + new Date(agg.nextRetryAt).toLocaleTimeString("fa-IR") : "");
+            const progressSig = maxPhase + "|" + job.steps[maxPhase].detail + "|" + agg.processed + "|" + agg.pending + "|" + agg.cursor;
+            if (force || (progressSig !== lastProgressSig && Date.now() - lastSave >= 1000)) {
                 lastSave = Date.now(); lastProgressSig = progressSig; await this.saveSyncJob(env, job);
             }
         };
         await renderPhase("پاک‌سازی", true);
+        const baseAgg = { ...agg };
         let stopped = false;
-        const externalBudget = this.newSubrequestBudget(9);
-        for (let round = 1; round <= 30; round++) {
-            if (await cachedShouldStop()) { stopped = true; break; }
+        if (await cachedShouldStop()) stopped = true;
+        else {
             const data = await this.reconcile(env, {
                 force: true, host: job.host, source: "manual", cleanupInactive: true,
-                shouldStop: cachedShouldStop, signal, externalBudget,
+                overallQueue: true, queueState: state,
+                shouldStop: cachedShouldStop, signal,
+                externalBudget: this.newSubrequestBudget(9),
                 onProgress: async (counts) => {
                     agg.currentClient = counts.currentClient || agg.currentClient;
-                    if (counts.totalWork && !agg.totalWork) agg.totalWork = counts.totalWork;
-                    await renderPhase(counts.phase || "آپدیت", false);
+                    if (counts.totalWork) agg.totalWork = counts.totalWork;
+                    agg.processed = counts.processed || 0;
+                    agg.pending = counts.pending || 0;
+                    agg.waiting = counts.waiting || 0;
+                    agg.waitingReasons = counts.waitingReasons || {};
+                    agg.nextRetryAt = counts.nextRetryAt || 0;
+                    agg.cursor = counts.cursor || agg.cursor;
+                    agg.snapshotAt = counts.snapshotAt || agg.snapshotAt;
+                    agg.created = (baseAgg.created || 0) + (counts.created || 0);
+                    agg.linked = (baseAgg.linked || 0) + (counts.linked || 0);
+                    agg.deleted = (baseAgg.deleted || 0) + (counts.deleted || 0);
+                    agg.deletedInactive = (baseAgg.deletedInactive || 0) + (counts.deletedInactive || 0);
+                    agg.proxiesAdded = (baseAgg.proxiesAdded || 0) + (counts.proxiesAdded || 0);
+                    agg.externalAdded = (baseAgg.externalAdded || 0) + (counts.externalAdded || 0);
+                    agg.errors = (baseAgg.errors || 0) + (counts.errors || 0);
+                    agg.waitingExternal = counts.waitingExternal || 0;
+                    agg.waitingMissingGrace = counts.waitingMissingGrace || 0;
+                    agg.waitingProvisionConflict = counts.waitingProvisionConflict || 0;
+                    agg.waitingProxyUnavailable = counts.waitingProxyUnavailable || 0;
+                    agg.waitingError = counts.waitingError || 0;
+                    agg.waitingSlow = counts.waitingSlow || 0;
+                    agg.waitingLock = counts.waitingLock || 0;
+                    agg.sharedProxyPicks = counts.sharedProxyPicks || 0;
+                    await renderPhase(counts.phase || "آپدیت", !!counts._forceProgress);
                 }
             });
-            agg.created += data.created || 0; agg.linked += data.linked || 0; agg.deleted += data.deleted || 0;
-            agg.deletedInactive += data.deletedInactive || 0; agg.proxiesAdded += data.proxiesAdded || 0;
-            agg.externalAdded += data.externalAdded || 0; agg.errors += data.errors || 0;
+            agg.created = (baseAgg.created || 0) + (data.created || 0); agg.linked = (baseAgg.linked || 0) + (data.linked || 0);
+            agg.deleted = (baseAgg.deleted || 0) + (data.deleted || 0); agg.deletedInactive = (baseAgg.deletedInactive || 0) + (data.deletedInactive || 0);
+            agg.proxiesAdded = (baseAgg.proxiesAdded || 0) + (data.proxiesAdded || 0); agg.externalAdded = (baseAgg.externalAdded || 0) + (data.externalAdded || 0);
+            agg.errors = (baseAgg.errors || 0) + (data.errors || 0);
+            agg.processed = data.processed || 0;
+            agg.totalWork = data.totalWork || agg.totalWork;
             agg.pending = data.pending || 0;
-            agg.processed += data.processed || 0;
-            if (data.totalWork && !agg.totalWork) agg.totalWork = data.totalWork;
+            agg.waiting = data.waiting || 0;
+            agg.waitingExternal = data.waitingExternal || 0;
+            agg.waitingMissingGrace = data.waitingMissingGrace || 0;
+            agg.waitingProvisionConflict = data.waitingProvisionConflict || 0;
+            agg.waitingProxyUnavailable = data.waitingProxyUnavailable || 0;
+            agg.waitingError = data.waitingError || 0;
+            agg.waitingSlow = data.waitingSlow || 0;
+            agg.waitingLock = data.waitingLock || 0;
+            agg.waitingReasons = data.waitingReasons || {};
+            agg.nextRetryAt = data.nextRetryAt || 0;
+            agg.cooldownUntil = data.cooldownUntil || 0;
+            agg.sharedProxyPicks = data.sharedProxyPicks || 0;
+            agg.snapshotAt = data.snapshotAt || agg.snapshotAt;
+            agg.cursor = data.cursor || agg.cursor;
             agg.currentClient = data.currentClient || agg.currentClient;
-            agg.percent = agg.pending ? Math.min(99, agg.totalWork ? Math.round(Math.min(agg.processed, agg.totalWork) / agg.totalWork * 100) : 0) : 100;
             if (data.error) throw new Error(data.error);
             if (data.configured === false) throw new Error("پنل ثنایی تنظیم نشده است.");
-            if (data.locked) { agg.pending = Math.max(agg.pending, 1); await renderPhase(data.phase || "آپدیت", true); try { await abortableSleep(2000, signal); } catch (_) { stopped = true; break; } continue; }
-            await renderPhase(agg.pending ? (data.phase || "آپدیت") : "آپدیت", true);
-            if (data.stopped || await cachedShouldStop()) { stopped = true; break; }
-            const progress = (data.created || 0) + (data.linked || 0) + (data.proxiesAdded || 0) + (data.deleted || 0) + (data.deletedInactive || 0) + (data.externalAdded || 0) + (data.processed || 0);
-            if (!agg.pending || !progress) break;
-            // External queue remainder drains via cron/next manual sync;
-            // looping rounds here would burn the subrequest budget.
-            if (data.externalBudgetExhausted && data.pendingExternal) break;
+            stopped = !!data.stopped || await cachedShouldStop();
+            await renderPhase(data.phase || "آپدیت", true);
         }
-        job.counters = { ...agg };
-        const summary = "ساخته " + agg.created + "، پاک‌سازی غیرفعال " + agg.deletedInactive + "، پروکسی +" + agg.proxiesAdded + "، اکسترنال ساب " + agg.externalAdded + "، خطا " + agg.errors + (agg.pending ? "، در صف " + agg.pending : "");
+        job.counters = { ...agg, _allState: state };
+        const wait = waitingText();
+        const summary = "انجام‌شده " + agg.processed + "/" + (agg.totalWork || agg.processed)
+            + "، ساخته " + agg.created + "، پاک‌سازی غیرفعال " + agg.deletedInactive
+            + "، پروکسی +" + agg.proxiesAdded + "، اکسترنال ساب " + agg.externalAdded
+            + "، خطا " + agg.errors
+            + (agg.waiting ? "، منتظر " + agg.waiting + (wait ? " (" + wait + ")" : "") : "")
+            + (agg.nextRetryAt > Date.now() ? "، تلاش بعدی " + new Date(agg.nextRetryAt).toLocaleString("fa-IR") : "");
         if (stopped) {
-            job.status = "stopped"; job.summary = "همگام‌سازی کلی متوقف شد: " + summary;
+            job.status = "stopped"; job.summary = "همگام‌سازی کلی متوقف شد؛ ادامه از همان صف: " + summary;
             if (job.steps[maxPhase]) job.steps[maxPhase].status = "pending";
+            agg.percent = agg.totalWork ? Math.min(99, Math.round(Math.min(agg.processed, agg.totalWork) / agg.totalWork * 100)) : 0;
         } else {
             for (let i = 0; i < 5; i++) { job.steps[i].status = "done"; if (!job.steps[i].detail) job.steps[i].detail = "انجام شد"; }
-            // v1.21.0 honest finish: errors or queued remainder are
-            // completed_with_warnings, never a plain "done".
-            const hasWarnings = agg.errors > 0 || agg.pending > 0;
+            const hasWarnings = agg.errors > 0 || agg.waiting > 0 || agg.pending > 0;
             job.steps[5].status = hasWarnings ? "warning" : "done";
             job.steps[5].detail = summary;
             job.current_step = 5;
-            job.counters.percent = agg.pending ? Math.min(99, agg.percent) : 100;
+            agg.percent = 100;
             job.status = hasWarnings ? "completed_with_warnings" : "done";
             job.summary = (hasWarnings ? "همگام‌سازی کلی کامل شد با هشدار: " : "همگام‌سازی کلی کامل شد: ") + summary;
         }
+        job.counters = { ...agg, _allState: state };
     },
     async startSyncJob(env, type, email, username, host, ctx) {
         const active = await this.activeSyncJob(env);
@@ -20990,7 +21304,8 @@ window.fillPatternihaValues = function() {
 					counters.innerHTML = ssMetric('انجام‌شده', Math.min(c.processed || 0, c.totalWork || c.processed || 0) + '/' + (c.totalWork || '-'))
 						+ ssMetric('ساخته', c.created || 0) + ssMetric('پاک‌سازی', (c.deletedInactive || 0) + (c.deleted || 0))
 						+ ssMetric('پروکسی', '+' + (c.proxiesAdded || 0)) + ssMetric('اکسترنال', c.externalAdded || 0)
-						+ ssMetric('خطا', c.errors || 0) + ssMetric('در صف', c.pending || 0);
+						+ ssMetric('خطا', c.errors || 0) + ssMetric('منتظر', c.waiting || 0)
+						+ (c.nextRetryAt && c.nextRetryAt > Date.now() ? ssMetric('تلاش بعدی', new Date(c.nextRetryAt).toLocaleTimeString('fa-IR')) : '');
 					counters.classList.remove('hidden');
 				} else counters.classList.add('hidden');
 			}
@@ -22615,8 +22930,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.44.0';
+		const CURRENT_VERSION = '1.45.0';
 		const CHANGELOG = {
+			'1.45.0': 'همگام‌سازی کلی بازطراحی شد: یک اسنپ‌شات و یک صف کار با کلاینت‌های یکتا، بدون تکرار کار معمولی و بدون دورهای دوباره خواندن ثنایی؛ ساخت و ترمیم پروکسی در دسته‌های ده‌تایی داخل همان صف با انتخاب پروکسی مشترک، کلاینت کند یا خطادار جدا می‌شود و بقیه ادامه پیدا می‌کنند، صف و بک‌آف و کول‌داون اکسترنال و مهلت نبودن کلاینت پایان کار را نگه نمی‌دارند و نتیجه با شمارش دقیق دلیل انتظار و زمان تلاش بعدی با هشدار کامل می‌شود، پیشرفت واقعی انجام‌شده از کل و کلاینت و فاز و زمان گذشته است و توقف و ادامه از همان نشانگر صف است؛ ثنایی فقط‌خواندنی و خواندن تأییدی externalLinks و سقف subrequest حفظ شد',
 			'1.44.0': 'فرگمنت واقعی برای v2rayNG و PattNG و PattN: از طول و فاصله فرگمنت ساده برای VLESS و Trojan روی TLS پارامتر fm با FinalMask معتبر ساخته می‌شود و فرگمنت قدیمی برای کلاینت‌های سازگار می‌ماند؛ Advanced Fragment معتبر اولویت دارد و فرگمنت ساده دوباره اضافه نمی‌شود تا دوبار اعمال نشود، بازه‌ها و JSON پیشرفته در سرور اعتبارسنجی و مقدار نامعتبر رد یا از کانفیگ حذف می‌شود، تولید ساب و کپی و تست یکی شد و روی پورت غیر TLS فرگمنت ساخته‌شده اضافه نمی‌شود؛ ثنایی فقط‌خواندنی ماند',
 			'1.43.0': 'لیست آی‌پی تمیز واحد شد؛ فقط در تغییر کاربر کلی ویرایش و روی همه کاربران لوکال اعمال می‌شود، تنظیمات و ساخت و ویرایش و تنظیم سریع فقط تعداد و میانبر دارند، اسکنر ادمین نتیجه را به تغییر کلی می‌فرستد و کاربر جدید و آینه همان لیست را می‌گیرند',
 			'1.42.0': 'صفحه عمومی اسکنر آی‌پی تمیز برای مشتری در مسیر /scanner بدون ورود و بدون دسترسی به پنل و تنظیمات و ثنایی و بدون اعمال روی تنظیمات؛ لیست آی‌پی قبل از تست دیده و کپی و دانلود می‌شود، تعداد و بازه و پورت و آی‌پی دلخواه قابل تغییر است و تست کامل از مرورگر و اینترنت مشتری بدون هیچ درخواست به ورکر هنگام اسکن اجرا می‌شود و نتیجه انتخاب و کپی و دانلود دارد؛ دکمه کپی لینک اسکنر مشتری در پنل ادمین آمد و اسکنر ادمین و روش قدیمی ماندند',
