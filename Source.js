@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.46.0";
+const BLUE_WORKER_VERSION = "1.46.1";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -13331,6 +13331,43 @@ const HTML_TEMPLATES = {
 		}
 		@media (prefers-reduced-motion:reduce){.bw-users-list .bw-user-card,.bw-status-dot.bw-on{animation:none!important;transition:none!important}.bw-view-switch button{transition:none!important}}
 
+		/* v1.46.1 local card meta + compact mobile row */
+		.bw-card-meta{flex-wrap:wrap!important;overflow:visible!important;white-space:normal!important;row-gap:.4rem}
+		.bw-meta-group{display:inline-flex;align-items:center;gap:.35rem;flex:0 0 auto;flex-wrap:nowrap;white-space:nowrap;min-width:0}
+		.bw-card-meta .bw-meta-label,.bw-card-meta .bw-chip,.bw-card-meta .bw-mini-chip,.bw-card-meta .bw-config-count,.bw-card-meta .bw-count{flex:0 0 auto;white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal}
+		.bw-flags-row{display:flex;align-items:center;gap:.28rem;flex-wrap:nowrap;overflow:hidden;max-width:100%;line-height:1}
+		.bw-flags-row>*{flex:0 0 auto}
+		.bw-flags-slot{flex-wrap:nowrap!important;overflow:hidden}
+		.bw-flags-slot .bw-badge{flex:0 0 auto;white-space:nowrap}
+		@media (min-width:1280px){main.max-w-6xl{width:calc(100% - 15.5rem)!important;max-width:72rem;margin-left:calc(15.5rem + max(0px,(100% - 15.5rem - 72rem)/2))!important;margin-right:auto!important}body.bw-sidebar-hidden main.max-w-6xl{width:100%!important;margin-left:auto!important}}
+		@media (max-width:1279px){.bw-view-row .bw-card-footer{flex-wrap:wrap}.bw-view-row .bw-footer-main{flex:1 1 100%}}
+		@media (max-width:639px){
+			.bw-view-row .bw-user-card{gap:.45rem;padding:.65rem;border-radius:18px}
+			.bw-view-row .bw-card-identity{gap:.3rem;min-width:0}
+			.bw-view-row .bw-identity-row{flex-wrap:nowrap;overflow:hidden}
+			.bw-view-row .bw-username{font-size:.9rem}
+			.bw-view-row .bw-sync-state{display:none}
+			.bw-view-row .bw-flags-slot{min-height:22px}
+			.bw-view-row .bw-card-metrics{gap:.45rem}
+			.bw-view-row .bw-metric{border:1px solid var(--bw-border);background:var(--bw-surface-2);border-radius:14px;padding:.5rem .55rem}
+			.bw-view-row .bw-metric-head{min-height:36px}
+			.bw-view-row .bw-metric-reset{min-height:36px;min-width:44px}
+			.bw-view-row .bw-card-meta{padding-top:.5rem;gap:.35rem .45rem}
+			.bw-view-row .bw-card-meta .bw-chip,.bw-view-row .bw-card-meta .bw-mini-chip{padding:.16rem .45rem;font-size:.64rem}
+			.bw-view-row .bw-meta-group:last-child .bw-meta-label{display:none}
+			.bw-view-row .bw-metric{gap:.25rem;padding:.45rem .55rem}
+			.bw-view-row .bw-metric-head{min-height:32px}
+			.bw-view-row .bw-metric-reset{min-height:32px}
+			.bw-view-row .bw-card-footer{flex-direction:column;align-items:stretch;gap:.5rem;border-top:1px solid var(--bw-border);padding-top:.55rem}
+			.bw-view-row .bw-footer-main,.bw-view-card .bw-footer-main{grid-template-columns:repeat(2,minmax(0,1fr));flex:none;width:100%}
+			.bw-view-row .bw-footer-main .bw-card-btn{width:100%;justify-content:center;padding:0 .4rem;font-size:.78rem}
+			.bw-view-row .bw-sub-group{grid-template-columns:repeat(4,minmax(0,1fr));width:100%}
+			.bw-view-row .bw-sub-btn{width:100%}
+			.bw-view-row .bw-icon-group,.bw-view-card .bw-icon-group{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;gap:.45rem}
+			.bw-view-row .bw-icon-action,.bw-view-card .bw-icon-action{width:100%;min-height:46px}
+			.bw-view-card .bw-card-footer{gap:.5rem}
+			.bw-view-card .bw-sub-group{grid-template-columns:repeat(2,minmax(0,1fr))}
+		}
 
 		/* v1.27.0 redesign step 2: local edit popup. Same flat
 		   black/white tokens as step 1, scoped to #user-modal so
@@ -13890,12 +13927,24 @@ const HTML_TEMPLATES = {
 		.bw-bulk-foot .bw-bulk-btn{flex:1 1 auto}
 		.bw-bulk-foot .bw-bulk-btn:last-child{margin-inline-start:0}
 	}
-	.bw-gp{max-width:980px;margin:0 auto;background:var(--bw-surface,#fff);border:1px solid var(--bw-border,#ddd);border-radius:18px;padding:18px;color:inherit}
-.bw-gp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.bw-gp-row{display:grid;grid-template-columns:76px minmax(0,1fr) 92px 38px;gap:8px;align-items:center;margin:8px 0}
-.bw-gp input,.bw-gp select{width:100%;min-height:44px;border:1px solid #8886;border-radius:10px;padding:8px;background:transparent;color:inherit}
-.bw-gp-btn{min-height:44px;border:1px solid currentColor;border-radius:11px;padding:8px 12px;background:transparent;color:inherit;font-weight:800;cursor:pointer}
-.bw-gp-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.bw-gp-status{white-space:pre-wrap;line-height:1.9}
-@media(max-width:700px){.bw-gp-grid{grid-template-columns:minmax(0,1fr)}.bw-gp-row{grid-template-columns:64px minmax(0,1fr) 38px}.bw-gp-row .bw-gp-src{display:none}}
+	.bw-gp{max-width:880px;margin:0 auto;display:flex;flex-direction:column;gap:14px;color:inherit}
+.bw-gp-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:2px 2px 0}
+.bw-gp-head h2{font-size:1.05rem;font-weight:900;margin:0}
+.bw-gp-head p{font-size:.78rem;font-weight:700;opacity:.72;margin:2px 0 0;line-height:1.8}
+.bw-gp-summary{display:inline-flex;align-items:center;gap:6px;border:1px solid #8886;border-radius:9999px;padding:6px 12px;font-size:.75rem;font-weight:900;white-space:nowrap}
+.bw-gp-card{box-shadow:0 10px 28px rgba(0,0,0,.07)}
+.bw-gp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.bw-gp-field{display:flex;flex-direction:column;gap:6px;font-size:.78rem;font-weight:900}
+.bw-gp input:not([type="checkbox"]),.bw-gp select{width:100%;min-height:44px;border:1px solid #8886;border-radius:10px;padding:8px 10px;background:transparent;color:inherit;font-size:16px}
+.bw-gp-btn{min-height:44px;border:1px solid currentColor;border-radius:11px;padding:8px 14px;background:transparent;color:inherit;font-weight:900;cursor:pointer;transition:transform .15s ease,opacity .15s ease}
+.bw-gp-btn:hover:not(:disabled){transform:translateY(-1px)}
+.bw-gp-btn:disabled{opacity:.45;cursor:not-allowed}
+.bw-gp-btn-primary{background:#111;color:#fff;border-color:#111}
+html.dark .bw-gp-btn-primary{background:#fff;color:#000;border-color:#fff}
+.bw-gp-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.bw-gp-status{white-space:pre-wrap;line-height:1.9;font-size:.82rem;font-weight:800;margin:12px 0 0}
+.bw-gp #proxies-fields-wrapper input{min-height:40px;font-size:16px}
+@media(max-width:700px){.bw-gp-grid{grid-template-columns:minmax(0,1fr)}.bw-gp{padding:0}.bw-gp-actions .bw-gp-btn{flex:1 1 42%}}
 @media (prefers-reduced-motion:reduce){#bulk-change-modal *{transition:none!important;animation:none!important}}
 	@media (prefers-reduced-motion:reduce){#single-sync-modal *{transition:none!important;animation:none!important}}
 	</style>
@@ -14051,27 +14100,48 @@ const HTML_TEMPLATES = {
 			<button type="button" onclick="reopenSyncJob()" class="bw-section-btn"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><span>وضعیت کار همگام‌سازی</span></button>
 		</div></section>
 		<section id="bw-section-proxies" class="bw-section-panel hidden" aria-label="پروکسی‌ها"><div class="bw-gp">
-<h2>پروفایل پروکسی سراسری</h2><p>یک پروفایل برای همه؛ اول پیش‌نمایش بگیرید، بعد اعمال کنید. پیش‌فرض فقط کاربران لوکال متصل به ثنایی‌اند. ثنایی فقط از صف externalLinks به‌روز می‌شود و ترافیک، حجم، انقضا و کلاینت‌هایش دست نمی‌خورند.</p>
+<div class="bw-gp-head"><div><h2>پروکسی‌ها</h2><p>پروفایل سراسری؛ تغییرات اول پیش‌نویس‌اند و فقط با «اعمال پروفایل» روی کاربران می‌نشینند.</p></div><span class="bw-gp-summary" id="gp-summary">در حال دریافت…</span></div>
+<div class="p-4 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-xl space-y-3 bw-gp-card">
+<div class="flex items-center justify-between border-b pb-3 border-gray-200/50 dark:border-amoled-border">
+<div class="flex items-center gap-2">
+<svg class="w-4 h-4 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg>
+<div><span class="text-xs font-black text-gray-800 dark:text-zinc-200">تنظیم کشور و ثابت کردن آی‌پی (SOCKS5/HTTP)</span><span class="text-[10px] text-gray-400 block font-normal">زنجیره اتصال خروجی جهت عبور از تحریم‌ها و تغییر لوکیشن</span></div>
+</div>
+<label class="relative inline-flex items-center cursor-pointer select-none"><input type="checkbox" id="gp-proxy-mode-toggle" onchange="toggleUserProxyMode(this.checked)" class="sr-only peer"><div class="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-black peer-checked:bg-green-600 transition-colors after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-transform peer-checked:after:-translate-x-[16px]"></div></label>
+</div>
+<div id="gp-socks5-container" class="space-y-3">
+<div id="proxies-fields-wrapper" class="flex flex-col gap-2 w-full"></div>
+<button type="button" id="add-proxy-field-btn" onclick="addProxyFieldUI()" class="w-full py-2.5 bg-transparent border-2 border-green-500 text-green-600 dark:text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20 rounded-lg text-xs font-black transition flex items-center justify-center gap-1.5 shadow-sm"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg><span>افزودن کشور / پروکسی جدید</span></button>
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+<button type="button" onclick="testUserSocksProxy()" id="gp-test-proxy-btn" class="w-full py-2.5 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-900/20 rounded-lg text-xs font-bold transition shadow-sm flex items-center justify-center gap-1"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg><span>تست پروکسی‌ها</span></button>
+<button type="button" onclick="openProxySelectorModal()" class="w-full py-2.5 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-900/20 rounded-lg text-xs font-bold transition shadow-sm flex items-center justify-center gap-1"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg><span>مخزن پروکسی‌های VIP</span></button>
+</div>
+<div class="flex items-center justify-between p-3.5 bg-green-50/80 dark:bg-amoled-input/30 border border-green-500/40 dark:border-amoled-border rounded-xl shadow-sm">
+<div class="flex items-center gap-2"><svg class="w-4 h-4 text-green-600 dark:text-green-500 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg><div><span class="text-xs font-black text-green-800 dark:text-green-400">تعویض خودکار پروکسی خروجی خراب</span><span class="text-[10px] text-green-600 dark:text-green-500 block font-medium">جایگزینی هوشمند در صورت قطع شدن پروکسی</span></div></div>
+<label class="relative inline-flex items-center cursor-pointer select-none"><input type="checkbox" id="gp-auto-rotate-user-proxy" onchange="bwGpDraftChanged()" class="sr-only peer"><div class="w-8 h-4 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-black peer-checked:bg-green-600 transition-colors after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-transform peer-checked:after:-translate-x-[16px]"></div></label>
+</div>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+<button type="button" onclick="toggleDonateModal(true)" class="py-2.5 px-3 bg-transparent border-2 border-red-500 text-red-600 dark:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm"><svg class="w-4 h-4 text-red-500" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3 9.24 3 10.91 3.81 12 5.08 13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg><span>اهدای پروکسی شخصی به مخزن</span></button>
+<button type="button" onclick="copyScannerCode('bash <(curl -sL https://raw.githubusercontent.com/paliparsa/Z-E-U-S/main/blue-worker-relay.sh | tr -d &quot;\\r&quot;)', this)" class="py-2.5 px-3 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-900/20 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm"><svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg><span>کپی دستور ساخت پروکسی ریلی</span></button>
+</div>
+</div>
+<div class="p-4 bg-gray-50/70 dark:bg-amoled-input/30 border border-gray-200/70 dark:border-amoled-border rounded-xl space-y-3 bw-gp-card">
+<div class="flex items-center justify-between border-b pb-3 border-gray-200/50 dark:border-amoled-border"><div><span class="text-xs font-black text-gray-800 dark:text-zinc-200">اعمال سراسری پروفایل</span><span class="text-[10px] text-gray-400 block font-normal">پیدا کردن گروهی، دامنه اعمال، پیش‌نمایش و برگرداندن از کار تغییر کلی</span></div></div>
 <div class="bw-gp-grid">
-<label>فعال بودن پروکسی‌ها<select id="gp-enabled"><option value="1">فعال</option><option value="0">غیرفعال</option></select></label>
-<label>دامنه اعمال<select id="gp-scope"><option value="linked">فقط متصل‌های ثنایی</option><option value="all">همه کاربران لوکال</option></select></label>
-<label>جایگزینی خودکار خراب<select id="gp-auto"><option value="1">روشن</option><option value="0">خاموش</option></select></label>
-<label>حالت کشورها<select id="gp-country-mode"><option value="curated">کشورهای منتخب</option><option value="all">همه کشورها</option><option value="count">تعداد دلخواه</option><option value="selected">کشورهای انتخابی</option></select></label>
-<label>تعداد کشور<input id="gp-count" type="number" min="1" max="60" value="5"></label>
-<label>کشورهای انتخابی (مثل DE,NL,TR)<input id="gp-countries" dir="ltr" placeholder="DE,NL,TR"></label>
+<label class="bw-gp-field">حالت کشورها<select id="gp-country-mode" onchange="bwGpDraftChanged()"><option value="curated">کشورهای منتخب</option><option value="all">همه کشورها</option><option value="count">تعداد دلخواه</option><option value="selected">کشورهای انتخابی</option></select></label>
+<label class="bw-gp-field">دامنه اعمال<select id="gp-scope" onchange="bwGpDraftChanged()"><option value="linked">فقط متصل‌های ثنایی</option><option value="all">همه کاربران لوکال</option></select></label>
+<label class="bw-gp-field">تعداد کشور<input id="gp-count" type="number" min="1" max="60" value="5" onchange="bwGpDraftChanged()"></label>
+<label class="bw-gp-field">کشورهای انتخابی (مثل DE,NL,TR)<input id="gp-countries" dir="ltr" placeholder="DE,NL,TR" onchange="bwGpDraftChanged()"></label>
 </div>
 <div class="bw-gp-actions">
-<button type="button" class="bw-gp-btn" onclick="bwGpFind('vip',this)">پیدا کردن از VIP</button>
-<button type="button" class="bw-gp-btn" onclick="bwGpFind('atlas',this)">پیدا و اسکن از Proxy Atlas</button>
-<button type="button" class="bw-gp-btn" onclick="bwGpTestAll(this)">تست همه</button>
+<button type="button" class="bw-gp-btn" onclick="bwGpFind('vip',this)">پیدا کردن گروهی از VIP</button>
+<button type="button" class="bw-gp-btn" onclick="bwGpFind('atlas',this)">پیدا و اسکن گروهی از Proxy Atlas</button>
 <button type="button" class="bw-gp-btn" onclick="bwGpStop()">توقف تست/پیدا کردن</button>
-<button type="button" class="bw-gp-btn" onclick="bwGpAddRow()">افزودن ردیف دستی</button>
-<button type="button" class="bw-gp-btn" onclick="toggleDonateModal(true)">اهدای پروکسی</button>
-<button type="button" class="bw-gp-btn" onclick="copyScannerCode('bash <(curl -sL https://raw.githubusercontent.com/paliparsa/Z-E-U-S/main/blue-worker-relay.sh | tr -d &quot;\\r&quot;)', this)">ساخت پروکسی ریلی</button>
 </div>
-<div id="gp-rows"></div>
-<div class="bw-gp-actions"><button type="button" class="bw-gp-btn" onclick="bwGpPreview(this)">پیش‌نمایش اعمال</button><button type="button" id="gp-apply-btn" class="bw-gp-btn" onclick="bwGpApply(this)" disabled>اعمال پروفایل</button></div>
+<div class="bw-gp-actions"><button type="button" class="bw-gp-btn" onclick="bwGpPreview(this)">پیش‌نمایش اعمال</button><button type="button" id="gp-apply-btn" class="bw-gp-btn bw-gp-btn-primary" onclick="bwGpApply(this)" disabled>اعمال پروفایل</button></div>
 <p id="gp-status" class="bw-gp-status" aria-live="polite">در حال دریافت پروفایل…</p>
+</div>
 </div></section>
 		<section id="bw-section-tools" class="bw-section-panel hidden" aria-label="ابزارها"><div class="bw-section-grid">
 			<button type="button" onclick="openIpScannerModal()" class="bw-section-btn"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M11 8v3l2 2"/></svg><span>اسکنر آی‌پی تمیز</span></button>
@@ -15197,51 +15267,9 @@ const HTML_TEMPLATES = {
 											<span class="text-[10px] text-gray-400 block font-normal">زنجیره اتصال خروجی جهت عبور از تحریم‌ها و تغییر لوکیشن</span>
 										</div>
 									</div>
-									<label class="relative inline-flex items-center cursor-pointer select-none">
-										<input type="checkbox" id="user-proxy-mode-toggle" onchange="toggleUserProxyMode(this.checked)" class="sr-only peer">
-										<div class="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-black peer-checked:bg-green-600 transition-colors after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-transform peer-checked:after:-translate-x-[16px]"></div>
-									</label>
+									
 								</div>
-								<p class="text-[11px]">پروکسی این کاربر از پروفایل سراسری می‌آید و جدا ویرایش نمی‌شود.</p><button type="button" class="bw-gp-btn" onclick="bwShowSection('proxies')">مدیریت پروکسی‌ها</button><div class="hidden" id="user-socks5-container">
-									<div id="proxies-fields-wrapper" class="flex flex-col gap-2 w-full"></div>
-									<button type="button" id="add-proxy-field-btn" onclick="addProxyFieldUI()" class="w-full py-2.5 bg-transparent border-2 border-green-500 text-green-600 dark:text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20 rounded-lg text-xs font-black transition flex items-center justify-center gap-1.5 shadow-sm">
-										<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
-										<span>افزودن کشور / پروکسی جدید</span>
-									</button>
-									<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-										<button type="button" onclick="testUserSocksProxy()" id="test-user-proxy-btn" class="w-full py-2.5 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-900/20 rounded-lg text-xs font-bold transition shadow-sm flex items-center justify-center gap-1">
-											<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-											<span>تست پروکسی‌ها</span>
-										</button>
-										<button type="button" onclick="openProxySelectorModal()" class="w-full py-2.5 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-900/20 rounded-lg text-xs font-bold transition shadow-sm flex items-center justify-center gap-1">
-											<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
-											<span>مخزن پروکسی‌های VIP</span>
-										</button>
-									</div>
-									<div class="flex items-center justify-between p-3.5 bg-green-50/80 dark:bg-amoled-input/30 border border-green-500/40 dark:border-amoled-border rounded-xl shadow-sm">
-										<div class="flex items-center gap-2">
-											<svg class="w-4 h-4 text-green-600 dark:text-green-500 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-											<div>
-												<span class="text-xs font-black text-green-800 dark:text-green-400">تعویض خودکار پروکسی خروجی خراب</span>
-												<span class="text-[10px] text-green-600 dark:text-green-500 block font-medium">جایگزینی هوشمند در صورت قطع شدن پروکسی</span>
-											</div>
-										</div>
-										<label class="relative inline-flex items-center cursor-pointer select-none">
-											<input type="checkbox" id="input-auto-rotate-user-proxy" class="sr-only peer">
-											<div class="w-8 h-4 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-black peer-checked:bg-green-600 transition-colors after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-transform peer-checked:after:-translate-x-[16px]"></div>
-										</label>
-									</div>
-								</div>
-							</div>
-							<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-								<button type="button" onclick="toggleDonateModal(true)" class="py-2.5 px-3 bg-transparent border-2 border-red-500 text-red-600 dark:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm">
-									<svg class="w-4 h-4 text-red-500" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3 9.24 3 10.91 3.81 12 5.08 13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-									<span>اهدای پروکسی شخصی به مخزن</span>
-								</button>
-								<button type="button" onclick="copyScannerCode('bash <(curl -sL https://raw.githubusercontent.com/paliparsa/Z-E-U-S/main/blue-worker-relay.sh | tr -d &quot;\\\\r&quot;)', this)" class="py-2.5 px-3 bg-transparent border-2 border-zinc-500 text-zinc-600 dark:text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-900/20 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm">
-									<svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
-									<span>کپی دستور ساخت پروکسی ریلی</span>
-								</button>
+								<p id="bw-edit-proxy-summary" class="text-[11px] font-bold text-gray-500 dark:text-zinc-400 leading-relaxed">پروکسی از پروفایل سراسری می‌آید و جدا برای این کاربر ویرایش نمی‌شود.</p><button type="button" class="bw-gp-btn" onclick="bwShowSection('proxies')">مدیریت پروکسی‌ها</button>
 							</div>
 						</div>
 						<div id="tab-operations" role="tabpanel" aria-labelledby="tab-btn-operations" class="user-tab-panel hidden space-y-4">
@@ -17076,30 +17104,7 @@ ${COMMON_TOAST_HTML}
 			const d = document.getElementById('bw-edit-dirty'); if (d && d.classList) d.classList.remove('hidden');
 			bwEditSetOpsStatus('حالت آیفون روی فرم اعمال شد؛ برای ثبت، «ذخیره تغییرات» را بزنید.');
 		}
-		async function bwEditRefreshProxies(el) {
-			if (!editingUsername) return;
-			if (el) el.disabled = true;
-			bwEditSetOpsStatus('در حال رفرش پروکسی کشورها…');
-			try {
-				const res = await fetch('/api/users/' + bwEditEnc() + '/quick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'refresh_proxies' }) });
-				const data = await res.json().catch(() => ({}));
-				if (!res.ok || !data.success) throw new Error(data.error || 'رفرش پروکسی ناموفق بود');
-				const fresh = await bwEditRefreshSaved();
-				if (fresh && typeof window.renderProxyFieldsUI === 'function') {
-					try {
-						const arr = fresh.user_socks5 && String(fresh.user_socks5).trim().startsWith('[') ? JSON.parse(fresh.user_socks5) : [];
-						window.proxyFieldsData = arr.length ? arr.map(function(x) { return (x && typeof x === 'object') ? x.proxy : x; }) : [''];
-						const tgl = document.getElementById('user-proxy-mode-toggle');
-						if (tgl) tgl.checked = arr.length > 0;
-						if (typeof window.toggleUserProxyMode === 'function') window.toggleUserProxyMode(arr.length > 0);
-						window.renderProxyFieldsUI();
-					} catch (e) {}
-				}
-				bwEditSetOpsStatus(data.action === 'proxies_failed' ? 'رفرش پروکسی ناموفق بود.' : data.action === 'proxies:0' ? 'پروکسی تازه‌ای پیدا نشد.' : 'پروکسی کشورها رفرش شد و بخش پروکسی فرم تازه شد.');
-				if (typeof loadUsers === 'function') loadUsers(true);
-			} catch (e) { bwEditSetOpsStatus('خطا: ' + e.message); }
-			finally { if (el) el.disabled = false; }
-		}
+		function bwEditRefreshProxies(el) { bwShowSection('proxies'); }
 		function bwEditLink(kind, el) {
 			if (!editingUsername) return;
 			if (kind === 'status') return openStatusLink(bwEditEnc());
@@ -17162,12 +17167,6 @@ ${COMMON_TOAST_HTML}
 				bwEditRenderSummary(null);
 				bwEditClearErrors();
 				resetUserModalAsyncState();
-				window.proxyFieldsData = [""];
-				window.activeProxyIndex = 0;
-				const testProxyBtn = document.getElementById('test-user-proxy-btn');
-				if (testProxyBtn) { testProxyBtn.disabled = false; testProxyBtn.innerText = 'تست پـروکـسـی'; }
-				const testProxyResult = document.getElementById('test-user-proxy-result');
-				if (testProxyResult) { testProxyResult.innerText = ''; }
 				isEditMode = false;
 				editingUsername = ''; if (typeof loadXuiUserLinks === 'function') loadXuiUserLinks('');
 				window.editingUserIata = null; 
@@ -17191,8 +17190,6 @@ ${COMMON_TOAST_HTML}
 				if (bpCheck) bpCheck.checked = false;
 				const baCheck = document.getElementById('input-block-ads');
 				if (baCheck) baCheck.checked = false;
-				const autoRotateUserProxyCheck = document.getElementById('input-auto-rotate-user-proxy');
-				if (autoRotateUserProxyCheck) autoRotateUserProxyCheck.checked = false;
 				const fragLenInput = document.getElementById('input-frag-len');
 				if (fragLenInput) fragLenInput.value = '';
 				const fragIntInput = document.getElementById('input-frag-int');
@@ -18263,18 +18260,11 @@ async function executeRocketCreate() {
 			window.toggleAutoResetInputs(false);
 			const blockAdsToggle = document.getElementById('input-block-ads');
 			if (blockAdsToggle) blockAdsToggle.checked = true;
-			const autoRotateUserProxyCheck = document.getElementById('input-auto-rotate-user-proxy');
-			if (autoRotateUserProxyCheck) autoRotateUserProxyCheck.checked = false;
 			const startOnFirstConnectCheck = document.getElementById('input-start-on-first-connect');
 			if (startOnFirstConnectCheck) startOnFirstConnectCheck.checked = false;
-			const userProxyToggle = document.getElementById('user-proxy-mode-toggle');
-			if (userProxyToggle) userProxyToggle.checked = false;
-			if (typeof window.toggleUserProxyMode === 'function') window.toggleUserProxyMode(false);
 			const enableDirectCheck = document.getElementById('input-enable-direct');
 			if (enableDirectCheck) enableDirectCheck.checked = true;
-			window.proxyFieldsData = [""];
-			window.activeProxyIndex = 0;
-			if (typeof window.renderProxyFieldsUI === 'function') window.renderProxyFieldsUI();
+			if (typeof bwEditProxySummary === 'function') bwEditProxySummary(null);
 			const autoRotateIpToggle = document.getElementById('input-auto-rotate-ip-toggle');
 			if (autoRotateIpToggle) autoRotateIpToggle.checked = false;
 			document.getElementById('hidden-rotate-time').value = '';
@@ -19113,7 +19103,7 @@ async function executeRocketCreate() {
 						? '<span class="bw-badge bw-badge-dark">همگام با ثنایی</span>'
 						: (user.xui_links && user.xui_links.length ? '<span class="bw-badge bw-badge-neutral">وصل به ثنایی</span>' : '');
 					if (allFlagsHtml.length > 0) {
-						locBadge = '<div class="flex flex-col gap-0.5 justify-center items-center mt-1 w-max mx-auto drop-shadow-sm" dir="ltr">' + rowsHtml + '</div>';
+						locBadge = '<div class="bw-flags-row drop-shadow-sm" dir="ltr" title="' + allFlagsHtml.length + ' لوکیشن">' + allFlagsHtml.join('') + '</div>';
 					}
 					let proxyListConfig = [];
 					try {
@@ -19155,8 +19145,8 @@ async function executeRocketCreate() {
 					
 					const qEnc = encodeURIComponent(user.username);
 					const qFragOn = !!(user.frag_len && user.frag_int);
-					const qChips = '<span class="bw-meta-label">ویژگی‌ها:</span>'
-						+ qChip('فرگمنت ' + (qFragOn ? 'روشن' : 'خاموش'), qFragOn) + qChip('ECH ' + (user.ech ? 'روشن' : 'خاموش'), !!user.ech) + qChip('مستقیم ' + (user.enable_direct !== 0 ? 'روشن' : 'خاموش'), user.enable_direct !== 0);
+					const qChips = '<span class="bw-meta-group"><span class="bw-meta-label">ویژگی‌ها:</span>'
+						+ qChip('فرگمنت ' + (qFragOn ? 'روشن' : 'خاموش'), qFragOn) + qChip('ECH ' + (user.ech ? 'روشن' : 'خاموش'), !!user.ech) + qChip('مستقیم ' + (user.enable_direct !== 0 ? 'روشن' : 'خاموش'), user.enable_direct !== 0) + '</span>';
 					const qSyncLink = (user.xui_links && user.xui_links.length) ? user.xui_links[0] : null;
 					const qLastSync = user.xui_last_sync ? '<p class="bw-last-sync text-[10px] font-bold text-gray-500 dark:text-zinc-400 text-center">آخرین همگام‌سازی: ' + ssEsc(new Date(user.xui_last_sync.finished_at || user.xui_last_sync.started_at).toLocaleString('fa-IR')) + ' · ' + ssEsc(user.xui_last_sync.status === 'done' ? 'کامل شد' : user.xui_last_sync.status === 'error' ? 'خطا' : user.xui_last_sync.status === 'stopped' ? 'متوقف شد' : user.xui_last_sync.status === 'completed_with_warnings' ? 'کامل با هشدار' : user.xui_last_sync.status) + '</p>' : '<p class="bw-last-sync" aria-hidden="true"></p>';
 					const qSyncButton = qSyncLink ? '<button type="button" data-user="' + qEnc + '" data-email="' + encodeURIComponent(qSyncLink.client_email || '') + '" onclick="openSingleSync(this.dataset.email, this.dataset.user)" class=\"bw-card-btn bw-card-btn-ghost\"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>همگام‌سازی</button>' + qLastSync : '';
@@ -19184,9 +19174,9 @@ async function executeRocketCreate() {
 						'</div>' +
 						'<div class="bw-card-metrics">' + volumeHtml + expiryHtml + reqHtml + onlineHtml + '</div>' +
 						'<div class="bw-card-meta">' +
-							'<span class="bw-meta-label">پروتکل:</span>' + protoHtml +
-							'<span class="bw-meta-label">پورت‌ها:</span>' + portsHtml +
-							'<span class="bw-config-count"><span class="bw-meta-label">تعداد کانفیگ‌ها:</span>' + configsCountHtml + '<button type="button" onclick="openConfigCountWarning();" class="bw-warn-btn" title="راهنمای تعداد کانفیگ‌ها" aria-label="راهنمای تعداد کانفیگ‌ها"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></button></span>' +
+							'<span class="bw-meta-group"><span class="bw-meta-label">پروتکل:</span>' + protoHtml + '</span>' +
+							'<span class="bw-meta-group"><span class="bw-meta-label">پورت‌ها:</span>' + portsHtml + '</span>' +
+							'<span class="bw-meta-group"><span class="bw-config-count"><span class="bw-meta-label">کانفیگ‌ها:</span>' + configsCountHtml + '<button type="button" onclick="openConfigCountWarning();" class="bw-warn-btn" title="راهنمای تعداد کانفیگ‌ها" aria-label="راهنمای تعداد کانفیگ‌ها"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></button></span></span>' +
 							qChips +
 						'</div>' +
 						'<div class="bw-card-footer">' +
@@ -19856,24 +19846,14 @@ async function executeRocketCreate() {
 			const rotate_time = parseInt(document.getElementById('hidden-rotate-time').value) || (window.editingUserHidden ? window.editingUserHidden.rotate_time || 0 : 0);
 			const ip_operator = 'all';
 			const ip_count = window.bwGlobalCleanIpCount || 0;
-			const userProxyMode = document.getElementById('user-proxy-mode-toggle') ? document.getElementById('user-proxy-mode-toggle').checked : false;
-			let userSocks5 = null;
-			if (userProxyMode && window.proxyFieldsData && window.proxyFieldsData.length > 0) {
-				const cleanProxies = window.proxyFieldsData.map(p => p ? p.trim() : "").filter(p => p !== "");
-				if (cleanProxies.length > 0) {
-					let proxyFlagCache = {};
-					try { proxyFlagCache = JSON.parse(localStorage.getItem('proxy_flag_cache_v2') || '{}'); } catch(e) {}
-					const arr = cleanProxies.map(p => {
-						const cCode = proxyFlagCache[p] || 'UN';
-						return { proxy: p, country: cCode };
-					});
-					userSocks5 = JSON.stringify(arr);
-				}
-			}
-			const auto_rotate_user_proxy = document.getElementById('input-auto-rotate-user-proxy') ? (document.getElementById('input-auto-rotate-user-proxy').checked ? 1 : 0) : 0;
+			const userSocks5 = null;
+			const bwGpCount = (typeof bwGpProfile !== 'undefined' && bwGpProfile && bwGpProfile.enabled && Array.isArray(bwGpProfile.proxies)) ? bwGpProfile.proxies.length : 0;
+			const bwExistingProxyCount = (window.bwEditUser && window.bwEditUser.user_socks5) ? 1 : 0;
+			const bwHasProxy = bwGpCount > 0 || bwExistingProxyCount > 0;
+			const auto_rotate_user_proxy = (window.bwEditUser && window.bwEditUser.auto_rotate_user_proxy === 1) ? 1 : 0;
 			const start_on_first_connect = document.getElementById('input-start-on-first-connect') ? (document.getElementById('input-start-on-first-connect').checked ? 1 : 0) : 0;
 			const enable_direct = document.getElementById('input-enable-direct') ? document.getElementById('input-enable-direct').checked : true;
-			if (!enable_direct && !userSocks5) {
+			if (!enable_direct && !bwHasProxy) {
 				bwEditFieldError('tab-proxy-settings', 'input-enable-direct', '', 'وقتی اتصال مستقیم خاموش است، حداقل یک پروکسی تنظیم کنید.');
 				updateSubmitBtnState(isEditMode ? 'ذخیره تغییرات' : 'ایجاد کاربر', false);
 				return;
@@ -19922,7 +19902,7 @@ async function executeRocketCreate() {
 			if (numIps === 0) numIps = 1;
 			let numPorts = checkedPorts.length || 1;
 			let numProto = selectedProtocols.length || 1;
-			let numProxies = (userProxyMode && window.proxyFieldsData ? window.proxyFieldsData.filter(p => p.trim() !== '').length : 0);
+			let numProxies = bwGpCount || bwExistingProxyCount;
 			if (enable_direct) numProxies += 1;
 			if (numProxies === 0) numProxies = 1;
 			let numEch = ech ? ech.split(',').filter(x => x.trim().length > 0).length : 1;
@@ -19969,6 +19949,8 @@ window.activeProxyIndex = 0;
 window.proxyFieldsData = [""];
 window.clearProxyFieldUI = function(idx) {
 	window.proxyFieldsData[idx] = "";
+	if (window.bwGpMeta && window.bwGpMeta[idx]) window.bwGpMeta[idx] = { country: 'UN', source: 'manual', testStatus: 'unknown' };
+	if (typeof bwGpDraftChanged === 'function') bwGpDraftChanged();
 	if (typeof window.renderProxyFieldsUI === 'function') window.renderProxyFieldsUI();
 };
 window.renderProxyFieldsUI = function() {
@@ -19987,9 +19969,10 @@ window.renderProxyFieldsUI = function() {
 		const pingObj = proxyStr ? (window.proxyPingMap && window.proxyPingMap[proxyStr]) : null;
 		const pingClass = pingObj ? pingObj.className : "text-[10px] font-bold text-center block min-h-[18px] mt-0.5 transition-colors";
 		const pingText = pingObj ? pingObj.text : "";
-		let countryCode = "UN";
-		if (proxyStr && proxyFlagCache[proxyStr]) { countryCode = proxyFlagCache[proxyStr].toUpperCase(); }
-		const isVip = proxyStr.length > 0 && (proxyStr.includes('@') || proxyStr.includes('pass=') || proxyStr.includes('t.me/'));
+		const bwMeta = (window.bwGpMeta && window.bwGpMeta[idx]) ? window.bwGpMeta[idx] : null;
+		let countryCode = (bwMeta && bwMeta.country) ? String(bwMeta.country).toUpperCase() : "UN";
+		if (countryCode === "UN" && proxyStr && proxyFlagCache[proxyStr]) { countryCode = proxyFlagCache[proxyStr].toUpperCase(); }
+		const isVip = proxyStr.length > 0 && (bwMeta ? (bwMeta.source === 'vip' || bwMeta.source === 'atlas') : (proxyStr.includes('@') || proxyStr.includes('pass=') || proxyStr.includes('t.me/')));
 		let inputRow = '<div class="flex items-center gap-1 w-full">' +
 			'<button type="button" onclick="swapProxyFieldUI(' + idx + ')" class="w-7 h-7 flex-shrink-0 bg-transparent border-2 border-green-500 text-green-600 dark:text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20 rounded flex items-center justify-center font-bold text-xs shadow-sm transition-all" title="جا به جایی پروکسی"><svg id="swap-icon-' + idx + '" class="w-3.5 h-3.5 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg></button>';
 		const vipBorderClass = isFocused ? "ring-2 ring-zinc-500 border-zinc-500" : "border-green-400 dark:border-green-600";
@@ -20000,7 +19983,7 @@ window.renderProxyFieldsUI = function() {
 			inputRow += '<div id="proxy-field-box-' + idx + '" onclick="setActiveProxyField(' + idx + ')" class="flex-1 px-2.5 py-1.5 bg-green-50 dark:bg-zinc-900 border ' + vipBorderClass + ' rounded text-xs font-bold text-green-700 dark:text-green-500 flex items-center justify-between shadow-inner select-none cursor-pointer transition" title="آدرس پروکسی برای امنیت مخفی شده است">' +
 							'<div class="flex items-center gap-1.5">' +
 								'<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10.788 3.21c.448-1.077 1.976-1.077 2.424 0l2.082 5.007 5.404.433c1.164.093 1.636 1.545.749 2.305l-4.117 3.527 1.257 5.273c.271 1.136-.964 2.033-1.96 1.425L12 18.354 7.373 21.18c-.996.608-2.231-.29-1.96-1.425l1.257-5.273-4.117-3.527c-.887-.76-.415-2.212.749-2.305l5.404-.433 2.082-5.006z" clip-rule="evenodd"></path></svg>' +
-								'<span>پروکسی VIP (' + displayCountry + ')</span>' +
+								'<span>' + ((bwMeta && bwMeta.source === 'atlas') ? 'پروکسی عمومی' : 'پروکسی VIP') + ' (' + displayCountry + ')</span>' +
 							'</div>' +
 							'<div class="flex items-center gap-2">' +
 								'<span class="text-base leading-none" style="forced-color-adjust:none;color-scheme:light;isolation:isolate;">' + flagHtml + '</span>' +
@@ -20017,7 +20000,7 @@ window.renderProxyFieldsUI = function() {
 		row.innerHTML = inputRow;
 		wrapper.appendChild(row);
 	});
-	if (addBtn) { addBtn.style.display = window.proxyFieldsData.length >= 15 ? "none" : "flex"; }
+	if (addBtn) { addBtn.style.display = window.proxyFieldsData.length >= (window.bwProxyFieldLimit || 15) ? "none" : "flex"; }
 };
 window.setActiveProxyField = function(idx) {
 	if (window.activeProxyIndex === idx) return;
@@ -20028,7 +20011,8 @@ window.setActiveProxyField = function(idx) {
 			const el = document.getElementById('proxy-field-box-' + i);
 			if (!el) continue;
 			const val = window.proxyFieldsData[i] || "";
-			const isVip = val.length > 0 && (val.includes('@') || val.includes('pass=') || val.includes('t.me/'));
+			const bwM = (window.bwGpMeta && window.bwGpMeta[i]) ? window.bwGpMeta[i] : null;
+			const isVip = val.length > 0 && (bwM ? (bwM.source === 'vip' || bwM.source === 'atlas') : (val.includes('@') || val.includes('pass=') || val.includes('t.me/')));
 			if (i === idx) {
 				if (isVip) {
 					el.classList.remove("border-green-400", "dark:border-green-700/50");
@@ -20045,25 +20029,31 @@ window.setActiveProxyField = function(idx) {
 };
 window.updateProxyFieldData = function(idx, val) {
 	window.proxyFieldsData[idx] = val;
+	if (window.bwGpMeta && window.bwGpMeta[idx]) { window.bwGpMeta[idx].source = 'manual'; window.bwGpMeta[idx].testStatus = 'unknown'; }
+	if (typeof bwGpDraftChanged === 'function') bwGpDraftChanged();
 	const span = document.getElementById('proxy-ping-label-' + idx);
 	if (span) { span.innerText = ''; span.className = 'text-[10px] font-bold text-center block min-h-[18px] mt-0.5 transition-colors'; }
 };
 window.addProxyFieldUI = function() {
-	if (window.proxyFieldsData.length < 15) {
+	if (window.proxyFieldsData.length < (window.bwProxyFieldLimit || 15)) {
 		window.proxyFieldsData.push("");
+		if (window.bwGpMeta) window.bwGpMeta.push({ country: 'UN', source: 'manual', testStatus: 'unknown' });
+		if (typeof bwGpDraftChanged === 'function') bwGpDraftChanged();
 		window.activeProxyIndex = window.proxyFieldsData.length - 1;
 		window.renderProxyFieldsUI();
 		setTimeout(() => {
 			const newField = document.getElementById("proxy-field-box-" + window.activeProxyIndex);
 			if (newField && newField.tagName.toLowerCase() === 'input') { newField.focus(); }
 			const addBtn = document.getElementById("add-proxy-field-btn");
-			if (addBtn) addBtn.style.display = window.proxyFieldsData.length >= 15 ? "none" : "flex";
+			if (addBtn) addBtn.style.display = window.proxyFieldsData.length >= (window.bwProxyFieldLimit || 15) ? "none" : "flex";
 		}, 50);
 	}
 };
 window.removeProxyFieldUI = function(idx) {
 	if (window.proxyFieldsData.length > 1) {
 		window.proxyFieldsData.splice(idx, 1);
+		if (window.bwGpMeta) window.bwGpMeta.splice(idx, 1);
+		if (typeof bwGpDraftChanged === 'function') bwGpDraftChanged();
 		if (window.activeProxyIndex >= window.proxyFieldsData.length) { window.activeProxyIndex = window.proxyFieldsData.length - 1; }
 		window.renderProxyFieldsUI();
 	}
@@ -20099,7 +20089,7 @@ window.removeProxyFieldUI = function(idx) {
 				swapScope.cleanup();
 				if (icon) icon.classList.remove('animate-spin');
 			}
-			if (myModalSeq !== window.userModalSessionId) return;
+			if (!window.bwGpMode && myModalSeq !== window.userModalSessionId) return;
 			let candidateProxies = [];
 			let isRandomFallback = false;
 			if (countryCode !== "UN" && !usedCountries.has(countryCode)) {
@@ -20123,6 +20113,8 @@ window.removeProxyFieldUI = function(idx) {
 			if (alternatives.length > 0) {
 				const newProxy = alternatives[Math.floor(Math.random() * alternatives.length)];
 				window.proxyFieldsData[idx] = newProxy;
+				if (window.bwGpMeta && window.bwGpMeta[idx]) { window.bwGpMeta[idx].source = 'vip'; window.bwGpMeta[idx].testStatus = 'unknown'; if (countryCode !== 'UN' && !isRandomFallback) window.bwGpMeta[idx].country = countryCode; }
+				if (typeof bwGpDraftChanged === 'function') bwGpDraftChanged();
 				if (triggerGlobalTest) {
 					if (countryCode !== "UN" && !isRandomFallback) {
 						showToast('پروکسی اختصاصی (VIP) از کشور ' + countryCode + ' جایگزین شد.');
@@ -20866,8 +20858,6 @@ async function editUser(encodedUsername) {
 	const advSettingsToggle = document.getElementById('input-advanced-settings-toggle');
 	if (advSettingsToggle) advSettingsToggle.checked = hasAdvSettings;
 	if (typeof window.toggleAdvancedSettingsInputs === 'function') window.toggleAdvancedSettingsInputs(hasAdvSettings);
-	const autoRotateUserProxyCheck = document.getElementById('input-auto-rotate-user-proxy');
-	if (autoRotateUserProxyCheck) autoRotateUserProxyCheck.checked = (user.auto_rotate_user_proxy === 1);
 	const enableDirectCheck = document.getElementById('input-enable-direct');
 	if (enableDirectCheck) enableDirectCheck.checked = (user.enable_direct !== 0);
 	const hasAutoReset = Boolean((user.auto_reset_vol_days && user.auto_reset_vol_days > 0) || (user.auto_reset_req_days && user.auto_reset_req_days > 0));
@@ -20884,42 +20874,7 @@ async function editUser(encodedUsername) {
 	});
 	const customPortInput = document.getElementById('input-custom-ports');
 	if (customPortInput) customPortInput.value = customPorts.join(' ');
-	const userProxyToggle = document.getElementById('user-proxy-mode-toggle');
-	const userProxyResult = document.getElementById('test-user-proxy-result');
-	if (userProxyResult) userProxyResult.innerText = '';
-	window.proxyFieldsData = [""];
-	window.activeProxyIndex = 0;
-	if (user.user_socks5) {
-		if (userProxyToggle) userProxyToggle.checked = true;
-		if (typeof window.toggleUserProxyMode === 'function') window.toggleUserProxyMode(true);
-		try {
-			if (user.user_socks5.trim().startsWith("[")) {
-				const arr = JSON.parse(user.user_socks5);
-				let proxyFlagCache = {};
-				try { proxyFlagCache = JSON.parse(localStorage.getItem('proxy_flag_cache_v2') || '{}'); } catch(e) {}
-				let cacheUpdated = false;
-				window.proxyFieldsData = arr.map(x => {
-					if (typeof x === "object" && x !== null) {
-						if (x.proxy && x.country && x.country !== "UN" && proxyFlagCache[x.proxy] !== x.country.toUpperCase()) {
-							proxyFlagCache[x.proxy] = x.country.toUpperCase();
-							cacheUpdated = true;
-						}
-						return x.proxy;
-					}
-					return x;
-				});
-				if (cacheUpdated) {
-					try { localStorage.setItem('proxy_flag_cache_v2', JSON.stringify(proxyFlagCache)); } catch(e) {}
-				}
-			} else { window.proxyFieldsData = [user.user_socks5]; }
-		} catch(e) {
-			window.proxyFieldsData = [user.user_socks5];
-		}
-	} else {
-		if (userProxyToggle) userProxyToggle.checked = false;
-		if (typeof window.toggleUserProxyMode === 'function') window.toggleUserProxyMode(false);
-	}
-	if (typeof window.renderProxyFieldsUI === 'function') window.renderProxyFieldsUI();
+	if (typeof bwEditProxySummary === 'function') bwEditProxySummary(user);
 	const savedDoms = localStorage.getItem('blue_worker_ech_doms') || '';
 	const savedDns = localStorage.getItem('blue_worker_ech_dns') || '';
 	const domArea = document.getElementById('input-ech-doms');
@@ -22645,32 +22600,42 @@ window.fillPatternihaValues = function() {
 		}
 
 		let bwGpProfile=null,bwGpPreviewOk=false,bwGpAbort=null;
+		window.bwGpMeta=[];
 		function bwGpStatus(t){const e=document.getElementById('gp-status');if(e)e.textContent=t;}
-		function bwGpRow(x){x=x||{proxy:'',country:'UN',source:'manual',testStatus:'unknown'};const d=document.createElement('div');d.className='bw-gp-row';
-		 const c=document.createElement('input');c.className='gp-country';c.value=x.country||'UN';c.maxLength=3;c.dir='ltr';c.setAttribute('aria-label','کشور');
-		 const p=document.createElement('input');p.className='gp-proxy';p.type='password';p.value=x.proxy||'';p.dir='ltr';p.placeholder='socks5://user:pass@host:port';p.setAttribute('aria-label','پروکسی');
-		 const src=document.createElement('span');src.className='bw-gp-src';src.textContent=(x.source||'manual')+' · '+(x.testStatus||'unknown');src.dataset.source=x.source||'manual';src.dataset.test=x.testStatus||'unknown';
-		 const del=document.createElement('button');del.type='button';del.className='bw-gp-btn';del.textContent='×';del.onclick=function(){d.remove();bwGpPreviewOk=false;document.getElementById('gp-apply-btn').disabled=true;};
-		 d.append(c,p,src,del);return d;}
-		function bwGpRender(){const w=document.getElementById('gp-rows');if(!w||!bwGpProfile)return;w.innerHTML='';(bwGpProfile.proxies||[]).forEach(function(x){w.appendChild(bwGpRow(x));});
-		 document.getElementById('gp-enabled').value=bwGpProfile.enabled?'1':'0';document.getElementById('gp-scope').value=bwGpProfile.scope||'linked';
-		 document.getElementById('gp-auto').value=bwGpProfile.autoReplace?'1':'0';document.getElementById('gp-country-mode').value=bwGpProfile.countryMode||'curated';
-		 document.getElementById('gp-countries').value=(bwGpProfile.countries||[]).join(',');}
-		async function bwGpLoad(){try{const r=await fetch('/api/xui/proxy-profile');const d=await r.json();if(!d.success)throw new Error(d.error||'خطا');bwGpProfile=d.profile;bwGpRender();
+		function bwGpDraftChanged(){bwGpPreviewOk=false;const b=document.getElementById('gp-apply-btn');if(b)b.disabled=true;bwGpSummary();}
+		function bwGpSummary(){const e=document.getElementById('gp-summary');if(!e)return;const rows=(window.proxyFieldsData||[]).filter(function(x){return String(x||'').trim();});const countries=[...new Set((window.bwGpMeta||[]).map(function(m){return m&&m.country;}).filter(function(c){return c&&c!=='UN';}))];e.textContent=rows.length+' پروکسی · '+countries.length+' کشور';}
+		function bwGpSyncMeta(){window.bwGpMeta=window.bwGpMeta||[];while(window.bwGpMeta.length<window.proxyFieldsData.length)window.bwGpMeta.push({country:'UN',source:'manual',testStatus:'unknown'});window.bwGpMeta.length=window.proxyFieldsData.length;}
+		function bwGpRender(){if(!bwGpProfile)return;window.bwGpMode=true;window.bwProxyFieldLimit=100;
+		 const proxies=bwGpProfile.proxies||[];
+		 window.proxyFieldsData=proxies.length?proxies.map(function(x){return x.proxy||'';}):[''];
+		 window.bwGpMeta=proxies.length?proxies.map(function(x){return{country:(x.country||'UN').toUpperCase(),source:x.source||'manual',testStatus:x.testStatus||'unknown'};}):[{country:'UN',source:'manual',testStatus:'unknown'}];
+		 window.activeProxyIndex=0;
+		 const tgl=document.getElementById('gp-proxy-mode-toggle');if(tgl)tgl.checked=!!bwGpProfile.enabled;
+		 const auto=document.getElementById('gp-auto-rotate-user-proxy');if(auto)auto.checked=!!bwGpProfile.autoReplace;
+		 document.getElementById('gp-scope').value=bwGpProfile.scope||'linked';
+		 document.getElementById('gp-country-mode').value=bwGpProfile.countryMode||'curated';
+		 document.getElementById('gp-countries').value=(bwGpProfile.countries||[]).join(',');
+		 const cont=document.getElementById('gp-socks5-container');if(cont){cont.classList.toggle('opacity-50',!bwGpProfile.enabled);cont.classList.toggle('pointer-events-none',!bwGpProfile.enabled);}
+		 if(typeof window.renderProxyFieldsUI==='function')window.renderProxyFieldsUI();
+		 bwGpPreviewOk=false;const b=document.getElementById('gp-apply-btn');if(b)b.disabled=true;bwGpSummary();}
+		async function bwGpLoad(){window.bwGpMode=true;try{const r=await fetch('/api/xui/proxy-profile');const d=await r.json();if(!d.success)throw new Error(d.error||'خطا');bwGpProfile=d.profile;bwGpRender();
 		 bwGpStatus((bwGpProfile.draft?'پیش‌نویس از رایج‌ترین پروکسی متصل‌ها ساخته شد و هنوز روی کاربرها اعمال نشده است. ':'پروفایل ذخیره‌شده. ')+(bwGpProfile.proxies||[]).length+' پروکسی؛ دامنه پیش‌فرض فقط متصل‌های ثنایی.');}catch(e){bwGpStatus('دریافت پروفایل ناموفق بود: '+e.message);}}
-		function bwGpCollect(){const proxies=[...document.querySelectorAll('#gp-rows .bw-gp-row')].map(function(r){const src=r.querySelector('.bw-gp-src');return{country:r.querySelector('.gp-country').value.trim().toUpperCase()||'UN',proxy:r.querySelector('.gp-proxy').value.trim(),source:src?src.dataset.source:'manual',testStatus:src?src.dataset.test:'unknown'};}).filter(function(x){return x.proxy;});
-		 return{enabled:document.getElementById('gp-enabled').value==='1',scope:document.getElementById('gp-scope').value,autoReplace:document.getElementById('gp-auto').value==='1',countryMode:document.getElementById('gp-country-mode').value,countries:document.getElementById('gp-countries').value.split(/[,\s]+/).filter(Boolean),proxies:proxies,revision:bwGpProfile?bwGpProfile.revision:0};}
-		function bwGpAddRow(){document.getElementById('gp-rows').appendChild(bwGpRow());}
-		function bwGpStop(){if(bwGpAbort)bwGpAbort.abort();bwGpStatus('توقف درخواست شد.');}
+		function bwGpCollect(){bwGpSyncMeta();const proxies=window.proxyFieldsData.map(function(p,i){const m=window.bwGpMeta[i]||{};return{country:(m.country||'UN').toUpperCase(),proxy:String(p||'').trim(),source:m.source||'manual',testStatus:m.testStatus||'unknown'};}).filter(function(x){return x.proxy;});
+		 const tgl=document.getElementById('gp-proxy-mode-toggle');const auto=document.getElementById('gp-auto-rotate-user-proxy');
+		 return{enabled:!!(tgl&&tgl.checked),scope:document.getElementById('gp-scope').value,autoReplace:!!(auto&&auto.checked),countryMode:document.getElementById('gp-country-mode').value,countries:document.getElementById('gp-countries').value.split(/[,\\s]+/).filter(Boolean),proxies:proxies,revision:bwGpProfile?bwGpProfile.revision:0};}
+		function bwGpSyncTestResults(){if(!window.bwGpMode)return;bwGpSyncMeta();let cache={};try{cache=JSON.parse(localStorage.getItem('proxy_flag_cache_v2')||'{}');}catch(e){}
+		 window.proxyFieldsData.forEach(function(p,i){const key=String(p||'').trim();if(!key)return;const m=window.bwGpMeta[i];if(cache[key])m.country=String(cache[key]).toUpperCase();const ping=window.proxyPingMap&&window.proxyPingMap[key];if(ping)m.testStatus=String(ping.text||'').includes('پینگ')?'healthy':'failed';});
+		 bwGpDraftChanged();if(typeof window.renderProxyFieldsUI==='function')window.renderProxyFieldsUI();}
+		function bwEditProxySummary(user){const e=document.getElementById('bw-edit-proxy-summary');if(!e)return;let count=0,countries=[];
+		 try{const arr=user&&user.user_socks5&&String(user.user_socks5).trim().startsWith('[')?JSON.parse(user.user_socks5):[];count=arr.length;countries=[...new Set(arr.map(function(x){return x&&x.country;}).filter(Boolean))];}catch(err){}
+		 if(!count&&typeof bwGpProfile!=='undefined'&&bwGpProfile&&bwGpProfile.enabled){count=(bwGpProfile.proxies||[]).length;countries=[...new Set((bwGpProfile.proxies||[]).map(function(x){return x.country;}).filter(Boolean))];}
+		 e.textContent=count?('پروکسی از پروفایل سراسری می‌آید: '+count+' پروکسی'+(countries.length?' · '+countries.join('، '):'')+' — جدا برای این کاربر ویرایش نمی‌شود.'):'پروکسی از پروفایل سراسری می‌آید و جدا برای این کاربر ویرایش نمی‌شود.';}
+		function bwGpStop(){if(bwGpAbort)bwGpAbort.abort();if(window.proxyTestAbortController)window.proxyTestAbortController.abort();bwGpStatus('توقف درخواست شد.');}
 		async function bwGpFind(source,btn){btn.disabled=true;bwGpAbort=new AbortController();bwGpStatus('در حال پیدا کردن و تست محدود پروکسی‌ها…');
 		 try{const prof=bwGpCollect();const r=await fetch('/api/xui/proxy-profile/find',{method:'POST',headers:{'Content-Type':'application/json'},signal:bwGpAbort.signal,body:JSON.stringify({source:source,countryMode:prof.countryMode,countries:prof.countries,count:Number(document.getElementById('gp-count').value)||5})});const d=await r.json();if(!d.success)throw new Error(d.error||'خطا');
-		  bwGpProfile={...prof,proxies:d.proxies,countries:d.countries,lastFindAt:d.foundAt};bwGpRender();bwGpPreviewOk=false;document.getElementById('gp-apply-btn').disabled=true;
+		  bwGpProfile={...prof,proxies:d.proxies,countries:d.countries,lastFindAt:d.foundAt};bwGpRender();
 		  bwGpStatus(d.proxies.length+' پروکسی پیدا شد؛ سالم '+d.healthy+'، تست‌نشده/نامطمئن '+d.untested+'، کشورهای بدون پروکسی: '+((d.unavailableCountries||[]).join(', ')||'ندارد')+'. قبل از اعمال پیش‌نمایش بگیرید.');}
 		 catch(e){bwGpStatus(e.name==='AbortError'?'پیدا کردن متوقف شد.':'پیدا کردن ناموفق بود: '+e.message);}finally{btn.disabled=false;}}
-		async function bwGpTestAll(btn){btn.disabled=true;bwGpAbort=new AbortController();const rows=[...document.querySelectorAll('#gp-rows .bw-gp-row')];let done=0,ok=0;
-		 for(const r of rows){if(bwGpAbort.signal.aborted)break;const p=r.querySelector('.gp-proxy').value.trim();if(!p)continue;bwGpStatus('تست '+(done+1)+' از '+rows.length+'…');
-		  try{const res=await fetch('/api/test-proxy',{method:'POST',headers:{'Content-Type':'application/json'},signal:bwGpAbort.signal,body:JSON.stringify({proxy:p,skip_country:true})});const d=await res.json();const src=r.querySelector('.bw-gp-src');src.dataset.test=d.success?'healthy':'failed';src.textContent=src.dataset.source+' · '+src.dataset.test;if(d.success)ok++;}catch(e){if(e.name==='AbortError')break;}done++;}
-		 bwGpStatus('تست تمام شد: '+ok+' سالم از '+done+'؛ بقیه سالم حساب نمی‌شوند.');btn.disabled=false;}
 		async function bwGpPreview(btn){btn.disabled=true;try{const prof=bwGpCollect();const q='/api/xui/bulk-change/preview?link=all&status=all&changes='+encodeURIComponent(JSON.stringify({proxy_profile:prof}));const r=await fetch(q);const d=await r.json();if(!d.success)throw new Error(d.error||'خطا');
 		  bwGpPreviewOk=true;document.getElementById('gp-apply-btn').disabled=false;const g=d.proxyGlobal||{};
 		  bwGpStatus('پیش‌نمایش: '+d.total+' کاربر در دامنه، '+d.willChangeUsers+' تغییر می‌کنند، '+d.alreadyUsers+' از قبل همین‌اند، '+(g.noProxyUsers||0)+' الان پروکسی ندارند، '+(g.differentUsers||0)+' پروکسی متفاوت/دستی بازنویسی می‌شود، '+(g.directOffEmptyProfile||0)+' مستقیم خاموش با پروفایل خالی بی‌کانفیگ محلی می‌مانند. سالم '+g.healthy+'، تست‌نشده '+g.untested+'، کشورهای بدون پروکسی: '+((g.unavailableCountries||[]).join(', ')||'ندارد')+'.');}
@@ -22679,7 +22644,7 @@ window.fillPatternihaValues = function() {
 		 btn.disabled=true;try{const r=await fetch('/api/xui/bulk-change',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({changes:{proxy_profile:prof},idempotency_key:'gp-'+Date.now()})});const d=await r.json();if(!d.success)throw new Error(d.error||'خطا');
 		  bwGpStatus('اعمال شروع شد؛ پیشرفت، توقف، ادامه، خطای هر کاربر و برگرداندن در کار تغییر کلی است.');if(typeof renderSyncJob==='function')renderSyncJob(d.job);if(typeof reopenSyncJob==='function')reopenSyncJob();}
 		 catch(e){bwGpStatus('اعمال ناموفق بود: '+e.message);btn.disabled=false;}}
-		function bwShowSection(name) {
+				function bwShowSection(name) {
 			const titles = { dashboard:'داشبورد', local:'کاربران لوکال', sanaei:'کلاینت‌های ثنایی', create:'ساخت کاربر', sync:'همگام‌سازی', proxies:'پروکسی‌ها', tools:'ابزارها', 'settings-general':'تنظیمات — عمومی و ظاهر', 'settings-xui':'تنظیمات — ثنایی و همگام‌سازی', 'settings-security':'تنظیمات — امنیت و پشتیبان', 'settings-system':'تنظیمات — سیستم و ابزارها' };
 			if (!titles[name]) name = 'local';
 			window.bwCurrentSection = name;
@@ -22737,12 +22702,10 @@ window.fillPatternihaValues = function() {
 	return true;
 }
 window.toggleUserProxyMode = function(isSocksMode) {
-	const socksContainer = document.getElementById('user-socks5-container');
-	const socksInput = document.getElementById('user-socks5-input');
-	if (isSocksMode) {
-		if (socksContainer) socksContainer.classList.remove('opacity-50', 'pointer-events-none');
-		if (socksInput) socksInput.disabled = false;
-	} else { if (socksContainer) socksContainer.classList.add('opacity-50', 'pointer-events-none'); if (socksInput) socksInput.disabled = true; }
+	const socksContainer = document.getElementById('gp-socks5-container');
+	if (socksContainer) socksContainer.classList.toggle('opacity-50', !isSocksMode);
+	if (socksContainer) socksContainer.classList.toggle('pointer-events-none', !isSocksMode);
+	if (typeof bwGpDraftChanged === 'function') bwGpDraftChanged();
 };
 async function loadProxyFlags() {
 	const badges = document.querySelectorAll('.async-proxy-flag');
@@ -22798,11 +22761,11 @@ async function testUserSocksProxy() {
 	if (window.proxyTestAbortController) { window.proxyTestAbortController.abort(); }
 	const testAbortController = new AbortController();
 	window.proxyTestAbortController = testAbortController;
-	const isStale = () => myTestSeq !== window.proxyTestSessionId || myModalSeq !== window.userModalSessionId || testAbortController.signal.aborted;
-	const btn = document.getElementById('test-user-proxy-btn');
+	const isStale = () => myTestSeq !== window.proxyTestSessionId || (!window.bwGpMode && myModalSeq !== window.userModalSessionId) || testAbortController.signal.aborted;
+	const btn = document.getElementById('gp-test-proxy-btn');
 	if (btn) { btn.disabled = true; btn.innerText = 'صبر کنید...'; }
 	window.proxyPingMap = {};
-	const autoRotateCheck = document.getElementById('input-auto-rotate-user-proxy');
+	const autoRotateCheck = document.getElementById('gp-auto-rotate-user-proxy');
 	const isAutoRotate = autoRotateCheck ? autoRotateCheck.checked : false;
 	for (let idx = 0; idx < window.proxyFieldsData.length; idx++) {
 		const resultSpan = document.getElementById('proxy-ping-label-' + idx);
@@ -22929,7 +22892,8 @@ async function testUserSocksProxy() {
 		await Promise.all(testTasks);
 	} finally {
 		if (window.proxyTestAbortController === testAbortController) { window.proxyTestAbortController = null; }
-		if (btn && myTestSeq === window.proxyTestSessionId && myModalSeq === window.userModalSessionId) {
+		if (typeof bwGpSyncTestResults === 'function') bwGpSyncTestResults();
+		if (btn && myTestSeq === window.proxyTestSessionId && (window.bwGpMode || myModalSeq === window.userModalSessionId)) {
 			btn.disabled = false;
 			btn.innerText = 'تست پـروکـسـی';
 		}
@@ -23098,8 +23062,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.46.0';
+		const CURRENT_VERSION = '1.46.1';
 		const CHANGELOG = {
+			'1.46.1': 'اصلاح طراحی کارت کاربران در موبایل و تبلت و انتقال عین بخش پروکسی ادیتور کلاینت لوکال به صفحه پروکسی‌ها با همان ظاهر و مکانیسم، پیش‌نویس پروفایل تا زمان اعمال و حفظ دامنه و برگرداندن',
 			'1.46.0': 'پروکسی‌ها یکپارچه شدند: صفحه مستقل پروکسی‌ها در منو، یک پروفایل سراسری در D1، انتخاب دامنه همه کاربران لوکال یا فقط متصل‌های ثنایی با پیش‌فرض متصل‌ها، پیش‌نمایش و اعمال دسته‌ای با توقف و ادامه و خطای هر کاربر و برگرداندن، کاربر و میرور جدید از همان پروفایل، جایگزینی پروکسی خراب در سطح پروفایل، حذف و بستن مسیرهای پراکنده ویرایش پروکسی و حفظ ثنایی فقط‌خواندنی با صف externalLinks',
 			'1.45.0': 'همگام‌سازی کلی بازطراحی شد: یک اسنپ‌شات و یک صف کار با کلاینت‌های یکتا، بدون تکرار کار معمولی و بدون دورهای دوباره خواندن ثنایی؛ ساخت و ترمیم پروکسی در دسته‌های ده‌تایی داخل همان صف با انتخاب پروکسی مشترک، کلاینت کند یا خطادار جدا می‌شود و بقیه ادامه پیدا می‌کنند، صف و بک‌آف و کول‌داون اکسترنال و مهلت نبودن کلاینت پایان کار را نگه نمی‌دارند و نتیجه با شمارش دقیق دلیل انتظار و زمان تلاش بعدی با هشدار کامل می‌شود، پیشرفت واقعی انجام‌شده از کل و کلاینت و فاز و زمان گذشته است و توقف و ادامه از همان نشانگر صف است؛ ثنایی فقط‌خواندنی و خواندن تأییدی externalLinks و سقف subrequest حفظ شد',
 			'1.44.0': 'فرگمنت واقعی برای v2rayNG و PattNG و PattN: از طول و فاصله فرگمنت ساده برای VLESS و Trojan روی TLS پارامتر fm با FinalMask معتبر ساخته می‌شود و فرگمنت قدیمی برای کلاینت‌های سازگار می‌ماند؛ Advanced Fragment معتبر اولویت دارد و فرگمنت ساده دوباره اضافه نمی‌شود تا دوبار اعمال نشود، بازه‌ها و JSON پیشرفته در سرور اعتبارسنجی و مقدار نامعتبر رد یا از کانفیگ حذف می‌شود، تولید ساب و کپی و تست یکی شد و روی پورت غیر TLS فرگمنت ساخته‌شده اضافه نمی‌شود؛ ثنایی فقط‌خواندنی ماند',
@@ -23823,6 +23788,8 @@ function toggleProxySelectorModal(show) {
 			if (lines.length > 0) {
 				const randomProxy = lines[Math.floor(Math.random() * lines.length)];
 				window.proxyFieldsData[window.activeProxyIndex || 0] = randomProxy;
+				if (window.bwGpMeta && window.bwGpMeta[window.activeProxyIndex || 0]) window.bwGpMeta[window.activeProxyIndex || 0] = { country: country.toUpperCase(), source: 'vip', testStatus: 'unknown' };
+				if (typeof bwGpDraftChanged === 'function') bwGpDraftChanged();
 				if (typeof window.renderProxyFieldsUI === 'function') window.renderProxyFieldsUI();
 				const userProxyResult = document.getElementById('test-user-proxy-result');
 				if (userProxyResult) { userProxyResult.innerText = ''; }
@@ -24074,6 +24041,8 @@ async function fetchAndLoadProxy() {
 		if (isCancelled()) return;
 		if (bestProxy) {
 			window.proxyFieldsData[window.activeProxyIndex || 0] = bestProxy;
+		if (window.bwGpMeta && window.bwGpMeta[window.activeProxyIndex || 0]) window.bwGpMeta[window.activeProxyIndex || 0] = { country: cUpper, source: 'atlas', testStatus: 'healthy' };
+		if (typeof bwGpDraftChanged === 'function') bwGpDraftChanged();
 			if (typeof window.renderProxyFieldsUI === 'function') window.renderProxyFieldsUI();
 			const userProxyResult = document.getElementById('test-user-proxy-result');
 			if (userProxyResult) { userProxyResult.innerText = ''; }
