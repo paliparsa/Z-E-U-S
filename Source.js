@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.46.2";
+const BLUE_WORKER_VERSION = "1.46.3";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -21186,8 +21186,8 @@ window.fillPatternihaValues = function() {
 		// sub-links sync. The server job (D1) is the only source of
 		// truth; this popup polls it and renders the real current step.
 		// Closing while running continues in the background: a header
-		// indicator reopens the same job. Refresh reopens the active
-		// job on load. The 500ms tick updates only elapsed/ETA text,
+		// indicator reopens the same job. Refresh only restores the header
+		// indicator; the popup opens only on manual click. The 500ms tick updates only elapsed/ETA text,
 		// never re-renders the row list (scroll/filter never jump).
 		const SINGLE_SYNC_TITLES = ['خواندن کلاینت از ثنایی', 'بررسی فعال یا منقضی بودن', 'ساخت یا پیدا کردن کاربر لوکال', 'هماهنگی حجم و انقضا', 'تفکیک مصرف لوکال و ثنایی', 'پروکسی‌های VIP و آی‌پی تمیز', 'اکسترنال ساب ثنایی و تأیید آن', 'نتیجه نهایی'];
 		function ssEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
@@ -21568,7 +21568,7 @@ window.fillPatternihaValues = function() {
 		}
 		function reopenSyncJob() {
 			if (window.syncJobId) { window.ssSeenResultJobId = window.syncJobId; window.ssUnseenResultJobId = ''; }
-			if (!window.syncJobId) return checkActiveSyncJob();
+			if (!window.syncJobId) return checkActiveSyncJob(true);
 			setSingleSyncModalState(true);
 			if (window.syncJob) renderSyncJob(window.syncJob);
 			startSyncJobPolling();
@@ -21713,13 +21713,13 @@ window.fillPatternihaValues = function() {
 			if (typeof bwSettingsTab === 'function') bwSettingsTab('xui');
 		}
 		// Escape/backdrop/focus for sync popup: shared modal manager (v1.25.0).
-		async function checkActiveSyncJob() {
+		async function checkActiveSyncJob(openModal) {
 			try {
 				const res = await fetch('/api/xui/sync-jobs/active');
 				const data = await res.json().catch(function() { return null; });
 				if (data && data.job) {
 					ssSetPollNote('');
-					setSingleSyncModalState(true);
+					if (openModal) setSingleSyncModalState(true);
 					renderSyncJob(data.job);
 					if (!data.job.stale) startSyncJobPolling();
 					return data.job;
@@ -23205,8 +23205,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.46.2';
+		const CURRENT_VERSION = '1.46.3';
 		const CHANGELOG = {
+			'1.46.3': 'رفع بازشدن خودکار پاپ‌آپ تغییر کاربر کلی و همگام‌سازی هنگام رفرش و جابه‌جایی بخش‌ها؛ کار فعال فقط نشانگر بالای صفحه و وضعیت صفحه پروکسی‌ها را به‌روز می‌کند و پاپ‌آپ فقط با کلیک دستی باز می‌شود، پیشرفت و توقف و ادامه و برگرداندن حفظ شد',
 			'1.46.2': 'بخش کنترل و اعمال پروکسی‌ها ساده و گرافیکی شد: جریان سه‌مرحله‌ای آماده‌سازی و انتخاب کاربران و بررسی و اعمال، پیدا کردن خودکار در پاپ‌آپ با کارت منبع و انتخاب کشور با چیپ پرچم‌دار، کارت‌های بزرگ دامنه، یک دکمه اصلی بررسی و اعمال با کارت آماری و هشدار، پیشرفت و توقف و ادامه و تلاش دوباره و برگرداندن داخل همان صفحه و دکمه چسبان موبایل؛ پروفایل و ایمنی و ثنایی فقط‌خواندنی حفظ شد',
 			'1.46.1': 'اصلاح طراحی کارت کاربران در موبایل و تبلت و انتقال عین بخش پروکسی ادیتور کلاینت لوکال به صفحه پروکسی‌ها با همان ظاهر و مکانیسم، پیش‌نویس پروفایل تا زمان اعمال و حفظ دامنه و برگرداندن',
 			'1.46.0': 'پروکسی‌ها یکپارچه شدند: صفحه مستقل پروکسی‌ها در منو، یک پروفایل سراسری در D1، انتخاب دامنه همه کاربران لوکال یا فقط متصل‌های ثنایی با پیش‌فرض متصل‌ها، پیش‌نمایش و اعمال دسته‌ای با توقف و ادامه و خطای هر کاربر و برگرداندن، کاربر و میرور جدید از همان پروفایل، جایگزینی پروکسی خراب در سطح پروفایل، حذف و بستن مسیرهای پراکنده ویرایش پروکسی و حفظ ثنایی فقط‌خواندنی با صف externalLinks',
