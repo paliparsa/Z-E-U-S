@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.45.0";
+const BLUE_WORKER_VERSION = "1.46.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -850,6 +850,74 @@ async function bwGlobalCleanIps(env) {
 		return list.length ? list : bwParseGlobalCleanIps(map.xui_clean_ip || "");
 	} catch (_) { return []; }
 }
+
+// v1.46.0 unified global proxy profile. user_socks5 remains the
+// materialized per-user value; this profile is the only editor source.
+function bwNormalizeProxyProfile(input) {
+ const fail=(error)=>({error});
+ if(!input||typeof input!=="object"||Array.isArray(input)) return fail("پروفایل پروکسی نامعتبر است");
+ const raw=Array.isArray(input.proxies)?input.proxies:[];
+ if(raw.length>100) return fail("حداکثر ۱۰۰ پروکسی در پروفایل مجاز است");
+ const proxies=[],seen=new Set();
+ for(const item of raw){
+  const proxy=String((item&&item.proxy)||item||"").trim();
+  const country=String((item&&item.country)||"UN").trim().toUpperCase()||"UN";
+  const source=["manual","vip","atlas"].includes(item&&item.source)?item.source:"manual";
+  const testStatus=["healthy","untested","failed","unknown"].includes(item&&item.testStatus)?item.testStatus:"unknown";
+  if(proxy.length<5||proxy.length>512||/[\s<>"'`\\]/.test(proxy)) return fail("فرمت یا طول پروکسی نامعتبر است");
+  const hostPort=proxy.replace(/^(socks4|socks5|socks|http|https|tg):\/\//i,"").split("/")[0];
+  const hp=hostPort.includes("@")?hostPort.slice(hostPort.lastIndexOf("@")+1):hostPort;
+  const port=hp.startsWith("[")?hp.slice(hp.indexOf("]:")+2):hp.slice(hp.lastIndexOf(":")+1);
+  if(!hp.includes(":")||!/^\d+$/.test(port)||Number(port)<1||Number(port)>65535) return fail("پورت پروکسی نامعتبر است");
+  if(!/^[A-Z]{2,3}$/.test(country)) return fail("کد کشور پروکسی نامعتبر است");
+  const key=proxy.toLowerCase()+"|"+country; if(seen.has(key)) continue; seen.add(key);
+  proxies.push({proxy,country,source,testStatus});
+ }
+ const countries=[...new Set((Array.isArray(input.countries)?input.countries:proxies.map(x=>x.country)).map(x=>String(x||"").toUpperCase()).filter(x=>/^[A-Z]{2,3}$/.test(x)))].slice(0,200);
+ return {profile:{
+  enabled:input.enabled!==false&&proxies.length>0,proxies,
+  autoReplace:input.autoReplace!==false,
+  countryMode:["curated","all","count","selected"].includes(input.countryMode)?input.countryMode:"curated",
+  countries,scope:input.scope==="all"?"all":"linked",
+  revision:Math.max(0,parseInt(input.revision)||0),
+  lastFindAt:Number(input.lastFindAt)||0,lastTestAt:Number(input.lastTestAt)||0,
+  lastAppliedAt:Number(input.lastAppliedAt)||0,
+  lastAppliedScope:input.lastAppliedScope==="all"?"all":(input.lastAppliedScope==="linked"?"linked":""),
+  draft:!!input.draft
+ }};
+}
+function bwProxyProfileMaterialize(profile){
+ const p=(bwNormalizeProxyProfile(profile||{}).profile)||{enabled:false,proxies:[],autoReplace:false};
+ return {user_socks5:p.enabled&&p.proxies.length?JSON.stringify(p.proxies.map(x=>({proxy:x.proxy,country:x.country}))):null,
+  user_proxy_ip:null,auto_rotate_user_proxy:p.enabled&&p.autoReplace?1:0};
+}
+async function bwGlobalProxyProfile(env){
+ try{
+  const row=await env.DB.prepare("SELECT value FROM settings WHERE key = 'global_proxy_profile'").first();
+  if(row&&row.value){const n=bwNormalizeProxyProfile(JSON.parse(row.value)); if(n.profile) return {...n.profile,draft:false,stored:true};}
+ }catch(_){}
+ // Draft only: most common linked-user set. Never rewrites users.
+ let proxies=[],auto=1,mode="curated";
+ try{
+  const links=((await env.DB.prepare("SELECT username FROM xui_links").all()).results)||[];
+  const linked=new Set(links.map(x=>x.username));
+  const users=((await env.DB.prepare("SELECT username, user_socks5, auto_rotate_user_proxy FROM users").all()).results)||[];
+  const counts=new Map();
+  for(const u of users){if(linked.size&&!linked.has(u.username))continue; const raw=String(u.user_socks5||"").trim(); if(!raw)continue;
+   const cur=counts.get(raw)||{n:0,auto:0};cur.n++;cur.auto+=Number(u.auto_rotate_user_proxy)?1:0;counts.set(raw,cur);}
+  const best=[...counts.entries()].sort((a,b)=>b[1].n-a[1].n)[0];
+  if(best){try{const arr=JSON.parse(best[0]);proxies=Array.isArray(arr)?arr:[{proxy:best[0],country:"UN"}];}catch(_){proxies=[{proxy:best[0],country:"UN"}];}auto=best[1].auto*2>=best[1].n?1:0;}
+  const cc=await env.DB.prepare("SELECT value FROM settings WHERE key = 'xui_countries_count'").first();
+  const n=parseInt(cc&&cc.value); mode=n<0?"all":n>0?"count":"curated";
+ }catch(_){}
+ const n=bwNormalizeProxyProfile({enabled:proxies.length>0,proxies,autoReplace:!!auto,countryMode:mode,scope:"linked",draft:true});
+ return {...(n.profile||{enabled:false,proxies:[],autoReplace:true,countryMode:mode,countries:[],scope:"linked",revision:0}),draft:true,stored:false};
+}
+async function bwStoreGlobalProxyProfile(env,profile){
+ const n=bwNormalizeProxyProfile(profile); if(n.error) throw new Error(n.error);
+ await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('global_proxy_profile', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify({...n.profile,draft:false})).run();
+ return n.profile;
+}
 async function resolveUserIps(user, host, preloadedIpsData = null) {
 	// v1.43.0: one global clean-IP list; no per-user auto-rotate pool.
 	if (user.ips) {
@@ -864,10 +932,11 @@ let cachedVipCountries = [];
 let lastVipCountriesFetch = 0;
 async function replaceBrokenProxy(username, env, oldProxy) {
 	try {
-		if (GLOBAL_WRITE_LOCK.get(username + "_proxy_rotate")) return;
-		GLOBAL_WRITE_LOCK.set(username + "_proxy_rotate", true);
-		const user = await env.DB.prepare("SELECT id, user_socks5, auto_rotate_user_proxy FROM users WHERE username = ?").bind(username).first();
-		if (!user || user.auto_rotate_user_proxy !== 1 || !user.user_socks5) { GLOBAL_WRITE_LOCK.delete(username + "_proxy_rotate"); return; }
+		if (GLOBAL_WRITE_LOCK.get("global_proxy_rotate")) return;
+		GLOBAL_WRITE_LOCK.set("global_proxy_rotate", true);
+		const gp146 = await bwGlobalProxyProfile(env);
+		if (!gp146.enabled || !gp146.autoReplace || !gp146.proxies.some((x) => x.proxy === oldProxy)) { GLOBAL_WRITE_LOCK.delete("global_proxy_rotate"); return; }
+		const user = { id: 0, user_socks5: JSON.stringify(gp146.proxies), auto_rotate_user_proxy: 1 };
 		let proxyList = [];
 		let isArrayMode = false;
 		try {
@@ -883,7 +952,7 @@ async function replaceBrokenProxy(username, env, oldProxy) {
 			let itemStr = typeof proxyList[i] === "object" && proxyList[i] !== null ? proxyList[i].proxy : proxyList[i];
 			if (itemStr === oldProxy) { matchIndex = i; break; }
 		}
-		if (matchIndex === -1) { GLOBAL_WRITE_LOCK.delete(username + "_proxy_rotate"); return; }
+		if (matchIndex === -1) { GLOBAL_WRITE_LOCK.delete("global_proxy_rotate"); return; }
 		let countryCode = typeof proxyList[matchIndex] === "object" && proxyList[matchIndex] !== null && proxyList[matchIndex].country ? proxyList[matchIndex].country : "all";
 		if (countryCode === "all" || countryCode === "UN") {
 			try {
@@ -1023,11 +1092,13 @@ async function replaceBrokenProxy(username, env, oldProxy) {
 					finalProxyVal = JSON.stringify([{ proxy: newProxy, country: finalCountry }]);
 				}
 			}
-			await env.DB.prepare("UPDATE users SET user_socks5 = ? WHERE id = ?").bind(finalProxyVal, user.id).run();
+			const nextProfile = { ...gp146, proxies: gp146.proxies.map((x, i) => i === matchIndex ? { ...x, proxy: newProxy, country: (finalCountry && finalCountry !== "ALL" && finalCountry !== "UN") ? finalCountry : x.country, testStatus: "healthy" } : x), revision: (Number(gp146.revision) || 0) + 1, lastTestAt: Date.now() };
+			await bwStoreGlobalProxyProfile(env, nextProfile);
+			try { await XuiService.startBulkChange(env, { changes: { proxy_profile: { ...nextProfile, scope: gp146.lastAppliedScope || gp146.scope || "linked" } }, idempotency_key: "gp-replace-" + nextProfile.revision }, "", null); } catch (_) {}
 		}
 	} catch (e) {
 	} finally {
-		GLOBAL_WRITE_LOCK.delete(username + "_proxy_rotate");
+		GLOBAL_WRITE_LOCK.delete("global_proxy_rotate");
 	}
 }
 const SS_KEY_CACHE = new Map();
@@ -2779,6 +2850,12 @@ const Router = {
 						if (k === "panel_theme" && !["light", "dark"].includes(String(v))) { report.settings_skipped++; continue; }
 						if (k === "gfx_enabled" && !["0", "1"].includes(String(v))) { report.settings_skipped++; continue; }
 						if (k === "xui_clean_ips" || k === "xui_clean_ip") continue;
+						if (k === "global_proxy_profile") {
+							try { const n = bwNormalizeProxyProfile(JSON.parse(String(v || "{}"))); if (n.error) { report.settings_skipped++; continue; }
+								stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(k, JSON.stringify({ ...n.profile, draft: false })));
+								report.settings_restored++; continue;
+							} catch (_) { report.settings_skipped++; continue; }
+						}
 						stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(k, String(v)));
 						report.settings_restored++;
 					}
@@ -3715,22 +3792,8 @@ const Router = {
 					let actionNote = "";
 					if (body.action === "reset_volume") { setField("used_gb", 0); setField("local_used_gb", 0); setField("xui_used_gb", 0); setField("is_active", 1); GLOBAL_TRAFFIC_CACHE.set(qUsername, 0); }
 					else if (body.action === "reset_time") { sets.push("created_at = CURRENT_TIMESTAMP"); setField("first_connection_time", null); setField("is_active", 1); }
-					else if (body.action === "refresh_proxies") {
-						try {
-							const sync = await XuiService.getSyncSettings(env);
-							const allCountries = await XuiService.vipCountries();
-							let targets = XuiService.mirrorTargetCountries(sync.countries, allCountries);
-							if (sync.countries > 0) targets = targets.slice(0, sync.countries);
-							const picked = await XuiService.pickMirrorProxySet(0, targets);
-							if (picked.proxies && picked.proxies.length) { setField("user_socks5", JSON.stringify(picked.proxies)); actionNote = "proxies:" + picked.proxies.length; }
-							else actionNote = "proxies:0";
-						} catch (e) { actionNote = "proxies_failed"; }
-					} else if (body.action !== undefined) return bad("اکشن نامعتبر است");
-					if (!sets.length && body.action === "refresh_proxies") {
-						// v1.31.0: zero/failed proxy refresh is a real result,
-						// not a fake success and not "no change sent".
-						return new Response(JSON.stringify({ success: true, user: qUser, config_status: configStatus(qUser), propagation: { status: "no_link" }, action: actionNote || "proxies:0" }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
-					}
+					else if (body.action === "refresh_proxies") return bad("پروکسی‌ها واحد شده‌اند؛ فقط از صفحه پروکسی‌ها اعمال می‌شوند");
+					else if (body.action !== undefined) return bad("اکشن نامعتبر است");
 					if (!sets.length) return bad("تغییری ارسال نشده است");
 					await env.DB.prepare("UPDATE users SET " + sets.join(", ") + " WHERE username = ?").bind(...binds, qUsername).run();
 					if (body.action === "reset_volume") { try { await env.DB.prepare("UPDATE xui_links SET last_up = -1, last_down = -1, client_used_bytes = 0, counted_bytes = 0, local_baseline_gb = 0 WHERE username = ?").bind(qUsername).run(); } catch (_) {} }
@@ -3793,7 +3856,7 @@ const Router = {
 						const effStartFirst = isMirrorUser && existingUser ? (existingUser.start_on_first_connect ? 1 : 0) : (start_on_first_connect ? 1 : 0);
 						// Hidden fields preserved when the form omits them.
 						const effRotateTime = rotate_time !== undefined ? rotate_time : (existingUser ? existingUser.rotate_time : 0);
-						const effUserProxyIp = user_proxy_ip !== undefined ? user_proxy_ip : (existingUser ? existingUser.user_proxy_ip : null);
+						const effUserProxyIp = existingUser ? existingUser.user_proxy_ip : null; // v1.46 global profile only
 						if (effNewUsername && effNewUsername !== username) {
 							if (!/^[a-zA-Z0-9_@-]+$/.test(effNewUsername)) {
 								return new Response(JSON.stringify({ error: "نام کاربری جدید غیرمجاز است" }), { status: 400, headers: { "Content-Type": "application/json; charset=utf-8" } });
@@ -3826,7 +3889,7 @@ const Router = {
 					const effLastEch = (!ech && existingUser && existingUser.ech) ? existingUser.ech : (existingUser ? (existingUser.last_ech || null) : null);
 						const _globalCleanIps = await bwGlobalCleanIps(env);
 					const _putUserStmt = env.DB.prepare("UPDATE users SET username = ?, limit_gb = ?, expiry_days = ?, limit_req = ?, ips = ?, tls = ?, port = ?, fingerprint = ?, max_connections = ?, ip_limit = ?, block_porn = ?, block_ads = ?, frag_len = ?, frag_int = ?, advanced_frag = ?, cipher_suites = ?, tls_mask = ?, ech = ?, user_proxy_iata = ?, user_socks5 = ?, user_proxy_ip = ?, auto_reset_vol_days = ?, auto_reset_req_days = ?, auto_rotate_ip = ?, rotate_time = ?, ip_operator = ?, ip_count = ?, auto_rotate_user_proxy = ?, start_on_first_connect = ?, enable_direct = ?, connection_type = CASE WHEN ? IS NOT NULL THEN ? ELSE connection_type END, trojan_hash = COALESCE(trojan_hash, ?), last_frag_len = ?, last_frag_int = ?, last_ech = ? WHERE username = ?")
-							.bind(effNewUsername || username, effLimitGb, effExpiryDays, limit_req ? parseInt(limit_req) : null, _globalCleanIps.length ? _globalCleanIps.join("\n") : null, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, block_porn ? 1 : 0, block_ads ? 1 : 0, effFrag.len, effFrag.int, effAdvFrag.value, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, effUserProxyIp || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, 0, effRotateTime || 0, ip_operator || "all", _globalCleanIps.length, auto_rotate_user_proxy ? 1 : 0, effStartFirst, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, finalConnType !== undefined ? finalConnType : null, finalConnType !== undefined ? finalConnType : null, trojanHash, effLastFragLen, effLastFragInt, effLastEch, username);
+							.bind(effNewUsername || username, effLimitGb, effExpiryDays, limit_req ? parseInt(limit_req) : null, _globalCleanIps.length ? _globalCleanIps.join("\n") : null, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, block_porn ? 1 : 0, block_ads ? 1 : 0, effFrag.len, effFrag.int, effAdvFrag.value, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, existingUser ? existingUser.user_socks5 : null, effUserProxyIp || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, 0, effRotateTime || 0, ip_operator || "all", _globalCleanIps.length, existingUser ? (existingUser.auto_rotate_user_proxy ? 1 : 0) : 0, effStartFirst, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, finalConnType !== undefined ? finalConnType : null, finalConnType !== undefined ? finalConnType : null, trojanHash, effLastFragLen, effLastFragInt, effLastEch, username);
 						// Transactional rename: user + links land together.
 						await XuiService.dbBatch(env, [_putUserStmt,
 							(effNewUsername && effNewUsername !== username) ? env.DB.prepare("UPDATE xui_links SET username = ? WHERE username = ?").bind(effNewUsername, username) : null]);
@@ -4060,10 +4123,11 @@ const Router = {
 							finalConnType = protocols.join(",");
 						} else if (connection_type) { finalConnType = connection_type; }
 						const trojanHash = sha224Pure(finalUuid);
-						const maxSortRow = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS max_sort_order FROM users").first();
+						const _gp = bwProxyProfileMaterialize(await bwGlobalProxyProfile(env));
+					const maxSortRow = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS max_sort_order FROM users").first();
 						const newSortOrder = (Number(maxSortRow && maxSortRow.max_sort_order) || 0) + 1000;
 						await env.DB.prepare("INSERT INTO users (username, uuid, limit_gb, expiry_days, limit_req, ips, connection_type, tls, port, fingerprint, max_connections, ip_limit, used_gb, local_used_gb, xui_used_gb, used_req, created_at, is_active, block_porn, block_ads, frag_len, frag_int, advanced_frag, cipher_suites, tls_mask, ech, user_proxy_iata, user_socks5, user_proxy_ip, auto_reset_vol_days, auto_reset_req_days, last_reset_vol_time, last_reset_req_time, auto_rotate_ip, rotate_time, ip_operator, ip_count, last_rotate_time, auto_rotate_user_proxy, start_on_first_connect, first_connection_time, trojan_hash, enable_direct, sub_token, sub_token_strict, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-							.bind(username, finalUuid, limit_gb ? parseFloat(limit_gb) : null, expiry_days ? parseInt(expiry_days) : null, limit_req ? parseInt(limit_req) : null, (await bwGlobalCleanIps(env)).join("\n") || null, finalConnType, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, finalUsedGb, finalLocalUsedGb, finalXuiUsedGb, finalUsedReq, finalCreatedAt, finalIsActive, block_porn ? 1 : 0, block_ads ? 1 : 0, effFrag.len, effFrag.int, effAdvFrag.value, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, user_socks5 || null, user_proxy_ip || null, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, todayUtc, todayUtc, 0, rotate_time || 0, ip_operator || "all", (await bwGlobalCleanIps(env)).length, nowTime, auto_rotate_user_proxy ? 1 : 0, start_on_first_connect ? 1 : 0, null, trojanHash, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, bwRandomToken(24), 0, newSortOrder)
+							.bind(username, finalUuid, limit_gb ? parseFloat(limit_gb) : null, expiry_days ? parseInt(expiry_days) : null, limit_req ? parseInt(limit_req) : null, (await bwGlobalCleanIps(env)).join("\n") || null, finalConnType, tls, port, fingerprint || "chrome", ip_limit ? parseInt(ip_limit) : null, ip_limit ? parseInt(ip_limit) : null, finalUsedGb, finalLocalUsedGb, finalXuiUsedGb, finalUsedReq, finalCreatedAt, finalIsActive, block_porn ? 1 : 0, block_ads ? 1 : 0, effFrag.len, effFrag.int, effAdvFrag.value, cipher_suites || null, tls_mask || null, ech || null, user_proxy_iata || null, _gp.user_socks5, _gp.user_proxy_ip, auto_reset_vol_days ? parseInt(auto_reset_vol_days) : 0, auto_reset_req_days ? parseInt(auto_reset_req_days) : 0, todayUtc, todayUtc, 0, rotate_time || 0, ip_operator || "all", (await bwGlobalCleanIps(env)).length, nowTime, _gp.auto_rotate_user_proxy, start_on_first_connect ? 1 : 0, null, trojanHash, enable_direct !== undefined ? (enable_direct ? 1 : 0) : 1, bwRandomToken(24), 0, newSortOrder)
 							.run();
 						return new Response(JSON.stringify({ success: true }), { headers: { "Content-Type": "application/json" } });
 					} catch (err) {
@@ -5462,6 +5526,22 @@ const XuiService = {
         // (incomplete coverage retries after ~10 minutes).
         if (counts) counts._lastTopup = { added: 0, missing: 0, unavailable: 0, waitingReason: "", nextRetryAt: 0 };
         if (!user || !link) return 0;
+        // v1.46: repair/top-up may only materialize the global profile.
+        {
+            const gp = await bwGlobalProxyProfile(env);
+            const mat = bwProxyProfileMaterialize(gp);
+            const sig = "global:" + (gp.revision || 0);
+            const differs = String(user.user_socks5 || "") !== String(mat.user_socks5 || "") || String(user.user_proxy_ip || "") !== String(mat.user_proxy_ip || "") || Number(user.auto_rotate_user_proxy || 0) !== mat.auto_rotate_user_proxy;
+            if (differs && (link.managed || !String(user.user_socks5 || "").trim())) {
+                await env.DB.prepare("UPDATE users SET user_socks5 = ?, user_proxy_ip = ?, auto_rotate_user_proxy = ? WHERE username = ?").bind(mat.user_socks5, mat.user_proxy_ip, mat.auto_rotate_user_proxy, link.username).run();
+                user.user_socks5 = mat.user_socks5; user.user_proxy_ip = mat.user_proxy_ip; user.auto_rotate_user_proxy = mat.auto_rotate_user_proxy;
+                if (counts) { counts.proxiesAdded = (counts.proxiesAdded || 0) + (mat.user_socks5 ? gp.proxies.length : 0); counts.topups = (counts.topups || 0) + 1; counts._lastTopup = { added: mat.user_socks5 ? gp.proxies.length : 0, missing: 0, unavailable: 0, waitingReason: "", nextRetryAt: 0 }; }
+                try { await env.DB.prepare("UPDATE xui_links SET proxy_topup_at = ?, proxy_countries_sig = ? WHERE id = ?").bind(Date.now(), sig, link.id).run(); } catch (_) {}
+                return mat.user_socks5 ? gp.proxies.length : 0;
+            }
+            if (counts) counts._lastTopup = { added: 0, missing: 0, unavailable: 0, waitingReason: "", nextRetryAt: 0 };
+            return 0;
+        }
         const allCountries = await this.vipCountries();
         const signature = this.proxyCountriesSignature(sync.countries, allCountries);
         const now = Date.now();
@@ -6286,7 +6366,12 @@ const XuiService = {
         // Provision must never fail because proxy/IP selection failed:
         // create the mirror first, repair proxies/IP on later reconciles.
         let proxySet = { proxies: [], targetCountries: [], untestedCount: 0, unavailableCount: 0, signature: "" };
-        try { proxySet = opts.sharedProxySet || await this.pickMirrorProxySet(sync.countries); } catch (_) {}
+        try {
+            const gp = await bwGlobalProxyProfile(env);
+            const mat = bwProxyProfileMaterialize(gp);
+            const list = mat.user_socks5 ? JSON.parse(mat.user_socks5) : [];
+            proxySet = { proxies: list, targetCountries: gp.countries && gp.countries.length ? gp.countries : list.map((x) => x.country), untestedCount: gp.proxies.filter((x) => x.testStatus !== "healthy").length, unavailableCount: 0, signature: "global:" + (gp.revision || 0), autoReplace: mat.auto_rotate_user_proxy };
+        } catch (_) {}
         const proxies = proxySet.proxies || [];
         let ips = "";
         try { ips = await this.mirrorIps(host, sync); } catch (_) {}
@@ -6299,7 +6384,7 @@ const XuiService = {
         const newSortOrder = (Number(maxSortRow && maxSortRow.max_sort_order) || 0) + 1000;
         await this.dbBatch(env, [
             env.DB.prepare("INSERT INTO users (username, uuid, limit_gb, expiry_days, ips, connection_type, tls, port, fingerprint, used_gb, local_used_gb, xui_used_gb, lifetime_used_gb, created_at, is_active, user_socks5, ip_operator, ip_count, auto_rotate_ip, rotate_time, auto_rotate_user_proxy, start_on_first_connect, trojan_hash, enable_direct, last_reset_vol_time, last_reset_req_time, sub_token, sub_token_strict, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-                .bind(email, uuid, client.total > 0 ? client.total / 1073741824 : null, exp.expiry_days, ips || null, "vless", "on", "443", "chrome", usedGb, 0, usedGb, usedGb, exp.created_at, client.enable ? 1 : 0, proxies.length ? JSON.stringify(proxies) : null, "all|mixed", ips ? ips.split("\n").filter(Boolean).length : 0, 0, 0, 1, exp.start_on_first_connect, sha224Pure(uuid), 0, todayUtc, todayUtc, bwRandomToken(24), 0, newSortOrder),
+                .bind(email, uuid, client.total > 0 ? client.total / 1073741824 : null, exp.expiry_days, ips || null, "vless", "on", "443", "chrome", usedGb, 0, usedGb, usedGb, exp.created_at, client.enable ? 1 : 0, proxies.length ? JSON.stringify(proxies) : null, "all|mixed", ips ? ips.split("\n").filter(Boolean).length : 0, 0, 0, proxySet.autoReplace ? 1 : 0, exp.start_on_first_connect, sha224Pure(uuid), 0, todayUtc, todayUtc, bwRandomToken(24), 0, newSortOrder),
             env.DB.prepare("INSERT INTO xui_links (username, client_email, sub_id, inbound_ids, last_up, last_down, local_baseline_gb, client_total_bytes, client_used_bytes, counted_bytes, missing_since, managed, client_enable, proxy_topup_at, proxy_countries_sig, last_sync_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, CURRENT_TIMESTAMP)")
                 .bind(email, email, client.subId || "", JSON.stringify(client.inboundIds || []), client.up, client.down, 0, xuiNum(client.total), rawUsed, rawUsed, 1, client.enable ? 1 : 0, proxyComplete ? Date.now() : Date.now() - 3000000, proxySet.signature),
         ]);
@@ -7204,7 +7289,7 @@ const XuiService = {
         if (!["all", "active_pending"].includes(status)) return fail("دامنه وضعیت نامعتبر است");
         const ch = body.changes || {};
         if (typeof ch !== "object" || Array.isArray(ch)) return fail("تغییرات نامعتبر است");
-        const allowed = ["direct", "fragment", "ech", "fingerprint", "iphone", "clean_ip_mode", "clean_ips", "port", "protocols", "block_ads", "block_porn"];
+        const allowed = ["direct", "fragment", "ech", "fingerprint", "iphone", "clean_ip_mode", "clean_ips", "port", "protocols", "block_ads", "block_porn", "proxy_profile"];
         for (const k of Object.keys(ch)) if (!allowed.includes(k)) return fail("فیلد ناشناخته تغییر: " + k);
         const changes = {};
         const tri = (v) => (v === undefined || v === "unchanged") ? undefined : (v === "on" || v === true) ? true : (v === "off" || v === false) ? false : null;
@@ -7249,12 +7334,18 @@ const XuiService = {
         }
         const blockAds = tri(ch.block_ads); if (blockAds === null) return fail("مقدار مسدودسازی تبلیغات نامعتبر است"); if (blockAds !== undefined) changes.blockAds = blockAds;
         const blockPorn = tri(ch.block_porn); if (blockPorn === null) return fail("مقدار مسدودسازی سایت غیراخلاقی نامعتبر است"); if (blockPorn !== undefined) changes.blockPorn = blockPorn;
-        const refreshProxies = body.refresh_proxies === true;
-        if (!Object.keys(changes).length && !refreshProxies) return fail("حداقل یک تغییر انتخاب کنید");
+        if (body.refresh_proxies === true) return fail("رفرش پروکسی جدا حذف شده است؛ پروکسی‌ها فقط از صفحه پروکسی‌ها اعمال می‌شوند");
+        if (ch.proxy_profile !== undefined) {
+            const normalized = bwNormalizeProxyProfile(ch.proxy_profile);
+            if (normalized.error) return fail(normalized.error);
+            changes.proxyProfile = normalized.profile;
+        }
+        const refreshProxies = false;
+        if (!Object.keys(changes).length) return fail("حداقل یک تغییر انتخاب کنید");
         const idempotencyKey = body.idempotency_key === undefined ? "" : String(body.idempotency_key);
         if (idempotencyKey.length > 128 || !/^[A-Za-z0-9_-]*$/.test(idempotencyKey)) return fail("کلید تکرار نامعتبر است");
         // v1.43.0: clean-IP list applies to ALL local users.
-        return { scope: changes.cleanIp ? { link: "all", status: "all" } : { link, status }, changes, refreshProxies, idempotencyKey };
+        return { scope: (changes.cleanIp || changes.proxyProfile) ? { link: "all", status: "all" } : { link, status }, proxyScope: changes.proxyProfile ? changes.proxyProfile.scope : null, changes, refreshProxies, idempotencyKey };
     },
     bulkUserExpired(u, now) {
         if (u.limit_gb > 0 && (u.used_gb || 0) >= u.limit_gb) return true;
@@ -7269,7 +7360,7 @@ const XuiService = {
     },
     async bulkScopeData(env, scope, includeUnlinked = false) {
         const links = ((await env.DB.prepare("SELECT username, client_email, managed, missing_since, external_sub_url, external_sub_state, external_sub_retry_at, external_sub_format FROM xui_links").all()).results) || [];
-        const users = ((await env.DB.prepare("SELECT username, is_active, limit_gb, used_gb, limit_req, used_req, expiry_days, created_at, start_on_first_connect, first_connection_time, enable_direct, frag_len, frag_int, last_frag_len, last_frag_int, ech, last_ech, fingerprint, ips, port, tls, connection_type, block_ads, block_porn, user_socks5, user_proxy_ip, auto_rotate_ip, ip_count, sub_token FROM users").all()).results) || [];
+        const users = ((await env.DB.prepare("SELECT username, is_active, limit_gb, used_gb, limit_req, used_req, expiry_days, created_at, start_on_first_connect, first_connection_time, enable_direct, frag_len, frag_int, last_frag_len, last_frag_int, ech, last_ech, fingerprint, ips, port, tls, connection_type, block_ads, block_porn, user_socks5, user_proxy_ip, auto_rotate_user_proxy, auto_rotate_ip, ip_count, sub_token FROM users").all()).results) || [];
         const byName = new Map(users.map((u) => [u.username, u]));
         const liveByUser = new Map();
         for (const l of links) {
@@ -7333,14 +7424,16 @@ const XuiService = {
         if (changes.protocols) target.connection_type = changes.protocols;
         if (changes.blockAds !== undefined) target.block_ads = changes.blockAds ? 1 : 0;
         if (changes.blockPorn !== undefined) target.block_porn = changes.blockPorn ? 1 : 0;
+        if (changes.proxyProfile) Object.assign(target, bwProxyProfileMaterialize(changes.proxyProfile));
         const norm = (col, v) => {
             if (v === undefined) v = null;
             if (["ips", "ech", "frag_len", "frag_int", "last_frag_len", "last_frag_int", "last_ech"].includes(col) && v === "") v = null;
+            if (["user_socks5", "user_proxy_ip"].includes(col)) v = v ? String(v) : null;
             if (col === "fingerprint" && (!v || v === "unsafe")) v = "chrome";
             if (col === "enable_direct") v = v === 0 ? 0 : 1;
             if (col === "port") v = String(v || "443");
             if (col === "connection_type") v = String(v || "vless").split(",").map((x) => x.trim()).filter(Boolean).sort().join(",");
-            if (["block_ads", "block_porn", "auto_rotate_ip", "ip_count"].includes(col)) v = Number(v) || 0;
+            if (["block_ads", "block_porn", "auto_rotate_ip", "auto_rotate_user_proxy", "ip_count"].includes(col)) v = Number(v) || 0;
             return v;
         };
         const changedCols = Object.keys(target).filter((col) => norm(col, user[col]) !== norm(col, target[col]));
@@ -7353,8 +7446,8 @@ const XuiService = {
     async bulkChangePreview(env, spec) {
         const resolved = await this.bulkResolveClean(env, spec.changes);
         if (resolved.error) return { error: resolved.error };
-        const data = await this.bulkScopeData(env, spec.scope, !!spec.changes.cleanIp);
-        const entries = data.entries;
+        const data = await this.bulkScopeData(env, spec.scope, !!spec.changes.cleanIp || spec.proxyScope === "all");
+        const entries = spec.proxyScope === "linked" ? data.entries.filter((e) => e.links.length) : data.entries;
         const dist = {
             direct: { on: 0, off: 0 }, fragment: { on: 0, off: 0, custom: 0 }, ech: { on: 0, off: 0 },
             fingerprint: {}, cleanIp: { with: 0, without: 0 }, blockAds: { on: 0, off: 0 }, blockPorn: { on: 0, off: 0 },
@@ -7362,11 +7455,11 @@ const XuiService = {
         };
         const statusCounts = { active: 0, waiting: 0, inactive: 0, expired: 0 };
         let mirror = 0, linkCount = 0;
-        const fieldCols = { direct: ["enable_direct"], fragment: ["frag_len", "frag_int"], ech: ["ech"], fingerprint: ["fingerprint"], iphone: ["frag_len", "frag_int", "fingerprint"], cleanIp: ["ips", "auto_rotate_ip", "ip_count"], port: ["port"], protocols: ["connection_type"], blockAds: ["block_ads"], blockPorn: ["block_porn"] };
-        const fieldLabels = { direct: "مستقیم", fragment: "فرگمنت", ech: "ECH", fingerprint: "فینگرپرینت", iphone: "حالت آیفون", cleanIp: "آی‌پی تمیز", port: "پورت", protocols: "پروتکل‌ها", blockAds: "مسدودسازی تبلیغات", blockPorn: "مسدودسازی سایت غیراخلاقی" };
+        const fieldCols = { direct: ["enable_direct"], fragment: ["frag_len", "frag_int"], ech: ["ech"], fingerprint: ["fingerprint"], iphone: ["frag_len", "frag_int", "fingerprint"], cleanIp: ["ips", "auto_rotate_ip", "ip_count"], port: ["port"], protocols: ["connection_type"], blockAds: ["block_ads"], blockPorn: ["block_porn"], proxyProfile: ["user_socks5", "user_proxy_ip", "auto_rotate_user_proxy"] };
+        const fieldLabels = { direct: "مستقیم", fragment: "فرگمنت", ech: "ECH", fingerprint: "فینگرپرینت", iphone: "حالت آیفون", cleanIp: "آی‌پی تمیز", port: "پورت", protocols: "پروتکل‌ها", blockAds: "مسدودسازی تبلیغات", blockPorn: "مسدودسازی سایت غیراخلاقی", proxyProfile: "پروفایل پروکسی سراسری" };
         const willByField = {};
         let willChangeUsers = 0;
-        const warnings = { directOffNoProxy: 0, fragPresetOverwrite: 0, cleanIpOverwrite: 0 };
+        const warnings = { directOffNoProxy: 0, fragPresetOverwrite: 0, cleanIpOverwrite: 0, proxyOverwrite: 0, directOffEmptyProfile: 0 };
         const presetVals = Object.values(this.bulkFragPresets).map((v) => v.join("/"));
         for (const e of entries) {
             const u = e.user;
@@ -7395,6 +7488,11 @@ const XuiService = {
                 if (spec.changes[f] === undefined) continue;
                 if (fieldCols[f].some((c) => t.changedCols.includes(c))) willByField[f] = (willByField[f] || 0) + 1;
             }
+            if (spec.changes.proxyProfile) {
+                const mat = bwProxyProfileMaterialize(spec.changes.proxyProfile);
+                if (String(u.user_socks5 || "") !== String(mat.user_socks5 || "") || String(u.user_proxy_ip || "") !== String(mat.user_proxy_ip || "")) warnings.proxyOverwrite++;
+                if (!mat.user_socks5 && u.enable_direct === 0) warnings.directOffEmptyProfile++;
+            }
             if (spec.changes.cleanIp && ((u.ips || "") !== resolved.list.join("\n") || Number(u.auto_rotate_ip || 0) !== 0 || Number(u.ip_count || 0) !== resolved.list.length)) warnings.cleanIpOverwrite++;
         }
         const changeSummary = Object.keys(fieldCols).filter((f) => spec.changes[f] !== undefined)
@@ -7405,6 +7503,7 @@ const XuiService = {
             statusCounts, distribution: dist, warnings, changeSummary,
             willChangeUsers, alreadyUsers: entries.length - willChangeUsers,
             refreshProxies: !!spec.refreshProxies,
+            proxyGlobal: spec.changes.proxyProfile ? { scope: spec.proxyScope, enabled: spec.changes.proxyProfile.enabled, proxyCount: spec.changes.proxyProfile.proxies.length, healthy: spec.changes.proxyProfile.proxies.filter((x) => x.testStatus === "healthy").length, untested: spec.changes.proxyProfile.proxies.filter((x) => x.testStatus !== "healthy").length, unavailableCountries: (spec.changes.proxyProfile.countries || []).filter((cc) => !spec.changes.proxyProfile.proxies.some((x) => x.country === cc)), differentUsers: warnings.proxyOverwrite, noProxyUsers: dist.noProxy, directOffEmptyProfile: warnings.directOffEmptyProfile } : null,
             cleanIpGlobal: spec.changes.cleanIp ? { allUsers: true, currentCount: (resolved.current || []).length, newCount: resolved.list.length, differentUsers: warnings.cleanIpOverwrite } : null
         };
     },
@@ -7450,14 +7549,15 @@ const XuiService = {
         const resolved = await this.bulkResolveClean(env, spec.changes);
         if (resolved.error) return { error: resolved.error };
         if (spec.changes.cleanIp) spec.changes.cleanIp = { ...spec.changes.cleanIp, list: resolved.list, prevList: resolved.current || [] };
-        const data = await this.bulkScopeData(env, spec.scope, !!spec.changes.cleanIp);
+        const rawData = await this.bulkScopeData(env, spec.scope, !!spec.changes.cleanIp || spec.proxyScope === "all");
+        const data = { ...rawData, entries: spec.proxyScope === "linked" ? rawData.entries.filter((e) => e.links.length) : rawData.entries };
         if (!data.entries.length) return { error: spec.changes.cleanIp ? "کاربر لوکالی نیست" : "کاربر لوکال متصل به ثنایی در این دامنه نیست" };
         const steps = data.entries.map((e) => ({
             id: e.user.username, username: e.user.username, email: "", title: e.user.username,
             status: "pending", detail: "در صف", error: "", prev: null, changed: false, proxyChanged: false,
             configStatus: "pending", proxyStatus: spec.refreshProxies ? "pending" : "skipped", duration_ms: 0
         }));
-        const counters = { percent: 0, total: steps.length, done: 0, already: 0, failed: 0, warning: 0, queued: steps.length, currentClient: "", idempotencyKey: spec.idempotencyKey || "", spec: { scope: spec.scope, changes: spec.changes, refreshProxies: spec.refreshProxies, mode: "apply", undoOf: "" }, propagation: { status: "pending", queued: 0, ok: 0, failed: 0, skipped: 0, cooldownUntil: 0 } };
+        const counters = { percent: 0, total: steps.length, done: 0, already: 0, failed: 0, warning: 0, queued: steps.length, currentClient: "", idempotencyKey: spec.idempotencyKey || "", spec: { scope: spec.scope, proxyScope: spec.proxyScope || null, changes: spec.changes, refreshProxies: false, mode: "apply", undoOf: "", prevProfile: spec.changes.proxyProfile ? await bwGlobalProxyProfile(env) : null }, propagation: { status: "pending", queued: 0, ok: 0, failed: 0, skipped: 0, cooldownUntil: 0 } };
         return this.createBulkJob(env, host, ctx, steps, counters, spec.idempotencyKey);
     },
     async startBulkUndo(env, origId, body, host, ctx) {
@@ -7476,7 +7576,8 @@ const XuiService = {
         }));
         let origCounters = {}; try { origCounters = JSON.parse(orig.counters || "{}"); } catch (_) {}
         const origClean = origCounters.spec && origCounters.spec.changes && origCounters.spec.changes.cleanIp;
-        const counters = { percent: 0, total: steps.length, done: 0, already: 0, failed: 0, warning: 0, queued: steps.length, currentClient: "", idempotencyKey: key, spec: { scope: { link: "all", status: "all" }, changes: {}, refreshProxies: false, mode: "undo", undoOf: origId, prevCleanList: origClean ? (origClean.prevList || []) : null }, propagation: { status: "pending", queued: 0, ok: 0, failed: 0, skipped: 0, cooldownUntil: 0 } };
+        const origPrevProfile = origCounters.spec ? (origCounters.spec.prevProfile || null) : null;
+        const counters = { percent: 0, total: steps.length, done: 0, already: 0, failed: 0, warning: 0, queued: steps.length, currentClient: "", idempotencyKey: key, spec: { scope: { link: "all", status: "all" }, changes: {}, refreshProxies: false, mode: "undo", undoOf: origId, prevCleanList: origClean ? (origClean.prevList || []) : null, prevProfile: origPrevProfile, proxyScope: origCounters.spec ? (origCounters.spec.proxyScope || null) : null }, propagation: { status: "pending", queued: 0, ok: 0, failed: 0, skipped: 0, cooldownUntil: 0 } };
         return this.createBulkJob(env, host, ctx, steps, counters, key);
     },
     async runBulkChangeJob(env, job, shouldStop, signal = null) {
@@ -7486,9 +7587,14 @@ const XuiService = {
         const resolvedClean = (changes.cleanIp && changes.cleanIp.list) || [];
         if (mode === "apply" && changes.cleanIp) await this.setGlobalCleanIps(env, resolvedClean);
         if (mode === "undo" && Array.isArray(spec.prevCleanList)) await this.setGlobalCleanIps(env, spec.prevCleanList);
+        if (mode === "apply" && changes.proxyProfile) {
+            const prevRev = Number(spec.prevProfile && spec.prevProfile.revision) || 0;
+            await bwStoreGlobalProxyProfile(env, { ...changes.proxyProfile, revision: Math.max(prevRev, Number(changes.proxyProfile.revision) || 0) + 1, lastAppliedAt: Date.now(), lastAppliedScope: spec.proxyScope || changes.proxyProfile.scope });
+        }
+        if (mode === "undo" && spec.prevProfile) await bwStoreGlobalProxyProfile(env, spec.prevProfile);
         const loadMaps = async () => {
             const links = ((await env.DB.prepare("SELECT username, client_email, managed, missing_since, external_sub_url, external_sub_state, external_sub_retry_at, external_sub_format FROM xui_links").all()).results) || [];
-            const users = ((await env.DB.prepare("SELECT username, is_active, limit_gb, used_gb, limit_req, used_req, expiry_days, created_at, start_on_first_connect, first_connection_time, enable_direct, frag_len, frag_int, last_frag_len, last_frag_int, ech, last_ech, fingerprint, ips, port, tls, connection_type, block_ads, block_porn, user_socks5, user_proxy_ip, auto_rotate_ip, ip_count, sub_token FROM users").all()).results) || [];
+            const users = ((await env.DB.prepare("SELECT username, is_active, limit_gb, used_gb, limit_req, used_req, expiry_days, created_at, start_on_first_connect, first_connection_time, enable_direct, frag_len, frag_int, last_frag_len, last_frag_int, ech, last_ech, fingerprint, ips, port, tls, connection_type, block_ads, block_porn, user_socks5, user_proxy_ip, auto_rotate_user_proxy, auto_rotate_ip, ip_count, sub_token FROM users").all()).results) || [];
             const map = new Map();
             for (const u of users) map.set(u.username, { user: u, links: [] });
             for (const l of links) {
@@ -7516,7 +7622,7 @@ const XuiService = {
             const writes = [];
             for (const st of chunk) {
                 const entry = maps.get(st.username);
-                if (!entry || (!entry.links.length && !changes.cleanIp && mode !== "undo")) {
+                if (!entry || (!entry.links.length && !changes.cleanIp && spec.proxyScope !== "all" && mode !== "undo")) {
                     st.configStatus = "already"; st.proxyStatus = "skipped"; st.detail = entry ? "دیگر به ثنایی متصل نیست؛ رد شد" : "کاربر پیدا نشد؛ رد شد"; finalizeStep(st); continue;
                 }
                 const user = entry.user;
@@ -7580,52 +7686,6 @@ const XuiService = {
             this.bulkRecount(job);
             await this.saveSyncJob(env, job);
             maps = await loadMaps();
-        }
-        // ---- optional proxy refresh phase (failure never rolls back config) ----
-        if (!stopped && spec.refreshProxies) {
-            let picked = null, pickError = "";
-            const proxySteps = (job.steps || []).filter((st) => ["pending", "failed"].includes(st.proxyStatus) && st.configStatus !== "error");
-            let sinceSave = 0;
-            for (const st of proxySteps) {
-                if (await shouldStop()) { stopped = true; break; }
-                const entry = maps.get(st.username);
-                if (!entry || !entry.links.length) { st.proxyStatus = "skipped"; finalizeStep(st); continue; }
-                if (picked === null) {
-                    try {
-                        const sync = await this.getSyncSettings(env);
-                        const allCountries = await this.vipCountries();
-                        let targets = this.mirrorTargetCountries(sync.countries, allCountries);
-                        if (sync.countries > 0) targets = targets.slice(0, sync.countries);
-                        picked = await this.pickMirrorProxySet(0, targets);
-                    } catch (e) { picked = { proxies: [] }; pickError = String((e && e.message) || e); }
-                }
-                if (!picked.proxies || !picked.proxies.length) {
-                    st.proxyStatus = "failed"; st.status = "warning";
-                    st.error = pickError || "پروکسی تازه پیدا نشد";
-                    st.detail = "رفرش پروکسی ناموفق بود؛ تغییر کانفیگ حفظ شد";
-                    continue;
-                }
-                const fresh = JSON.stringify(picked.proxies);
-                if (!st.prev) st.prev = {};
-                if (!("user_socks5" in st.prev)) st.prev.user_socks5 = entry.user.user_socks5 === undefined ? null : entry.user.user_socks5;
-                try {
-                    await env.DB.prepare("UPDATE users SET user_socks5 = ? WHERE username = ?").bind(fresh, st.username).run();
-                    st.proxyStatus = "done";
-                    if (String(entry.user.user_socks5 || "") !== fresh) st.proxyChanged = true;
-                    st.detail = "پروکسی " + picked.proxies.length + " کشور تازه شد" + (st.changed ? "؛ تغییر کانفیگ هم اعمال شد" : "");
-                    st.error = "";
-                    entry.user.user_socks5 = fresh;
-                    finalizeStep(st);
-                } catch (e) {
-                    st.proxyStatus = "failed"; st.status = "warning";
-                    st.error = String((e && e.message) || e);
-                    st.detail = "رفرش پروکسی ناموفق بود؛ تغییر کانفیگ حفظ شد";
-                }
-                job.counters.currentClient = st.username;
-                if (++sinceSave >= 10) { sinceSave = 0; this.bulkRecount(job); await this.saveSyncJob(env, job); }
-            }
-            this.bulkRecount(job);
-            await this.saveSyncJob(env, job);
         }
         for (const st of (job.steps || [])) finalizeStep(st);
         const c = this.bulkRecount(job);
@@ -7722,6 +7782,10 @@ const XuiService = {
             // Never expose stored previous values (clean IPs / proxy
             // credentials) or the entered clean-IP list to the client.
             counters.canUndo = (!counters.spec || counters.spec.mode !== "undo") && steps.some((st) => st && st.prev && Object.keys(st.prev).length && (st.changed || st.proxyChanged)) ? 1 : 0;
+            if (counters.spec && counters.spec.changes && counters.spec.changes.proxyProfile) {
+                const pp = counters.spec.changes.proxyProfile;
+                counters.spec = { ...counters.spec, prevProfile: undefined, changes: { ...counters.spec.changes, proxyProfile: { enabled: pp.enabled, scope: pp.scope, proxyCount: (pp.proxies || []).length, countries: [...new Set((pp.proxies || []).map((x) => x.country))] } } };
+            } else if (counters.spec && counters.spec.prevProfile) counters.spec = { ...counters.spec, prevProfile: undefined };
             if (counters.spec && counters.spec.changes && counters.spec.changes.cleanIp && counters.spec.changes.cleanIp.list) {
                 counters.spec = { ...counters.spec, prevCleanList: undefined, changes: { ...counters.spec.changes, cleanIp: { mode: counters.spec.changes.cleanIp.mode, listCount: counters.spec.changes.cleanIp.list.length } } };
             }
@@ -8299,6 +8363,49 @@ const XuiService = {
     async handleApi(request, url, env, ctx = null) {
         const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
         try {
+            if (url.pathname === "/api/xui/proxy-profile" && request.method === "GET") {
+                return json({ success: true, profile: await bwGlobalProxyProfile(env) });
+            }
+            if (url.pathname === "/api/xui/proxy-profile/find" && request.method === "POST") {
+                const body = await request.json().catch(() => ({}));
+                const source = body.source === "atlas" ? "atlas" : "vip";
+                const mode = ["curated", "all", "count", "selected"].includes(body.countryMode) ? body.countryMode : "curated";
+                const selected = [...new Set((Array.isArray(body.countries) ? body.countries : []).map((x) => String(x || "").toUpperCase()).filter((x) => /^[A-Z]{2,3}$/.test(x)))].slice(0, 60);
+                const allCountries = await this.vipCountries();
+                let targets = selected.length ? selected : this.mirrorTargetCountries(mode === "all" ? -1 : mode === "count" ? Math.max(1, Math.min(60, parseInt(body.count) || 5)) : 0, allCountries);
+                targets = targets.slice(0, 60);
+                let proxies = [], unavailable = [];
+                const testOne = async (item) => {
+                    try {
+                        const sock = await Promise.race([connectProxy(item.proxy, "1.1.1.1", 443, null, true, "one.one.one.one"), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 2500))]);
+                        if (sock) { try { sock.close(); } catch (_) {} return { ...item, testStatus: "healthy" }; }
+                    } catch (_) {}
+                    return { ...item, testStatus: "untested" };
+                };
+                if (source === "vip") {
+                    const picked = await this.pickMirrorProxySet(0, targets);
+                    const got = new Set(picked.proxies.map((x) => x.country));
+                    unavailable = targets.filter((cc) => !got.has(cc));
+                    for (let i = 0; i < picked.proxies.length; i += 20) proxies.push(...await Promise.all(picked.proxies.slice(i, i + 20).map((x) => testOne({ ...x, source: "vip" }))));
+                } else {
+                    for (let i = 0; i < targets.length; i += 8) {
+                        const batches = await Promise.all(targets.slice(i, i + 8).map(async (cc) => {
+                            let lines = [];
+                            try {
+                                const text = await bwCachedExternalText("proxy-atlas-" + cc, "https://raw.githubusercontent.com/aradava/proxy-atlas/refs/heads/main/results/countries/" + cc + "/all.txt", 3600000, { headers: { "User-Agent": "Mozilla/5.0" } });
+                                lines = parseCleanLines(text || "").slice(0, 200);
+                            } catch (_) {}
+                            return { cc, lines: this.shuffleArr(lines).slice(0, 5) };
+                        }));
+                        for (const b of batches) {
+                            if (!b.lines.length) { unavailable.push(b.cc); continue; }
+                            const tested = await Promise.all(b.lines.map((proxy) => testOne({ proxy, country: b.cc, source: "atlas" })));
+                            proxies.push(tested.find((x) => x.testStatus === "healthy") || tested[0]);
+                        }
+                    }
+                }
+                return json({ success: true, source, countries: targets, proxies, healthy: proxies.filter((x) => x.testStatus === "healthy").length, untested: proxies.filter((x) => x.testStatus !== "healthy").length, unavailableCountries: unavailable, foundAt: Date.now() });
+            }
             if (url.pathname === "/api/xui/settings" && request.method === "GET") {
                 const cfg = await this.getConfig(env, true);
                 const sync = await this.getSyncSettings(env, true);
@@ -8323,12 +8430,7 @@ const XuiService = {
                 else if (body.password) stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_password', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(body.password)));
                 if (body.auto_provision !== undefined) stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_auto_provision', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(body.auto_provision ? "1" : "0"));
                 if (body.external_sub !== undefined) stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_external_sub', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(body.external_sub ? "1" : "0"));
-                if (body.countries_count !== undefined) {
-                    const parsedCountries = parseInt(body.countries_count);
-                    const normalizedCountries = Number.isFinite(parsedCountries) && parsedCountries > 0 ? Math.min(200, parsedCountries) : (parsedCountries < 0 ? -1 : 0);
-                    stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_countries_count', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(normalizedCountries)));
-                    stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_countries_all_migrated', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value"));
-                }
+                if (body.countries_count !== undefined) return json({ success: false, error: "کشورهای پروکسی واحد شده‌اند؛ فقط از صفحه پروکسی‌ها ویرایش می‌شوند" }, 400);
                 if (body.clean_ips !== undefined || body.clean_ip !== undefined) return json({ success: false, error: "لیست آی‌پی تمیز واحد است و فقط از تغییر کاربر کلی ویرایش می‌شود" }, 400);
                 if (body.public_host) stmts.push(env.DB.prepare("INSERT INTO settings (key, value) VALUES ('xui_public_host', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(body.public_host).trim()));
                 await env.DB.batch(stmts);
@@ -13788,7 +13890,13 @@ const HTML_TEMPLATES = {
 		.bw-bulk-foot .bw-bulk-btn{flex:1 1 auto}
 		.bw-bulk-foot .bw-bulk-btn:last-child{margin-inline-start:0}
 	}
-	@media (prefers-reduced-motion:reduce){#bulk-change-modal *{transition:none!important;animation:none!important}}
+	.bw-gp{max-width:980px;margin:0 auto;background:var(--bw-surface,#fff);border:1px solid var(--bw-border,#ddd);border-radius:18px;padding:18px;color:inherit}
+.bw-gp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.bw-gp-row{display:grid;grid-template-columns:76px minmax(0,1fr) 92px 38px;gap:8px;align-items:center;margin:8px 0}
+.bw-gp input,.bw-gp select{width:100%;min-height:44px;border:1px solid #8886;border-radius:10px;padding:8px;background:transparent;color:inherit}
+.bw-gp-btn{min-height:44px;border:1px solid currentColor;border-radius:11px;padding:8px 12px;background:transparent;color:inherit;font-weight:800;cursor:pointer}
+.bw-gp-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.bw-gp-status{white-space:pre-wrap;line-height:1.9}
+@media(max-width:700px){.bw-gp-grid{grid-template-columns:minmax(0,1fr)}.bw-gp-row{grid-template-columns:64px minmax(0,1fr) 38px}.bw-gp-row .bw-gp-src{display:none}}
+@media (prefers-reduced-motion:reduce){#bulk-change-modal *{transition:none!important;animation:none!important}}
 	@media (prefers-reduced-motion:reduce){#single-sync-modal *{transition:none!important;animation:none!important}}
 	</style>
 </head>
@@ -13808,6 +13916,7 @@ const HTML_TEMPLATES = {
 			<button type="button" class="bw-nav-item" data-bw-nav="sanaei" onclick="bwShowSection('sanaei')"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/></svg><span>کلاینت‌های ثنایی</span><span class="bw-nav-count" id="bw-nav-xui-count"></span></button>
 			<button type="button" class="bw-nav-item" data-bw-nav="create" onclick="bwShowSection('create')"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>ساخت کاربر</span></button>
 			<button type="button" class="bw-nav-item" data-bw-nav="sync" onclick="bwShowSection('sync')"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg><span>همگام‌سازی</span><span class="bw-nav-badge" id="bw-nav-sync-badge" aria-label="همگام‌سازی در حال اجرا یا خطای دیده‌نشده">!</span></button>
+			<button type="button" class="bw-nav-item" data-bw-nav="proxies" onclick="bwShowSection('proxies')"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 010 18M12 3a15 15 0 000 18"/></svg><span>پروکسی‌ها</span></button>
 			<button type="button" class="bw-nav-item" data-bw-nav="tools" onclick="bwShowSection('tools')"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4.5 4.5 0 00-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 006-6L14 13l-3-3 3.7-3.7z"/></svg><span>ابزارها</span></button>
 			<div class="bw-nav-group">تنظیمات</div>
 			<button type="button" class="bw-nav-item bw-nav-sub" data-bw-nav="settings-general" onclick="bwShowSection('settings-general')"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.4-6.4l-.7.7M6.3 17.7l-.7.7m12.7 0l-.7-.7M6.3 6.3l-.7-.7M12 15a3 3 0 100-6 3 3 0 000 6z"/></svg><span>عمومی و ظاهر</span></button>
@@ -13931,9 +14040,9 @@ const HTML_TEMPLATES = {
 </div>
 
 		<section id="bw-section-create" class="bw-section-panel hidden" aria-label="ساخت کاربر"><div class="bw-create-grid">
-			<button type="button" onclick="bwOpenCreateWizard('direct')" class="bw-create-card"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 010 20"/></svg><b>مستقیم</b><small>بدون پروکسی، مستقیم روشن و ریجن فعلی پنل</small><span class="bw-create-def">نامحدود · VLESS · مستقیم روشن</span></button>
-			<button type="button" onclick="bwOpenCreateWizard('single')" class="bw-create-card"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-5.5-7-11a7 7 0 1114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="3"/></svg><b>تک‌مکانه</b><small>یک کشور و بهترین پروکسی اسکن‌شده همان کشور</small><span class="bw-create-def">نامحدود · یک کشور · مسدودسازی تبلیغات</span></button>
-			<button type="button" onclick="bwOpenCreateWizard('multi')" class="bw-create-card"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg><b>چندمکانه</b><small>چند کشور با بهترین پروکسی‌ها و مستقیم روشن</small><span class="bw-create-def">نامحدود · تا ۵ کشور · مستقیم روشن</span></button>
+			<button type="button" onclick="bwOpenCreateWizard('direct')" class="bw-create-card"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 010 20"/></svg><b>مستقیم</b><small>مستقیم روشن؛ پروکسی از پروفایل سراسری</small><span class="bw-create-def">نامحدود · VLESS · مستقیم روشن</span></button>
+			<button type="button" onclick="bwOpenCreateWizard('single')" class="bw-create-card"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-5.5-7-11a7 7 0 1114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="3"/></svg><b>تک‌مکانه</b><small>پروفایل پروکسی سراسری روی کاربر جدید</small><span class="bw-create-def">نامحدود · یک کشور · مسدودسازی تبلیغات</span></button>
+			<button type="button" onclick="bwOpenCreateWizard('multi')" class="bw-create-card"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg><b>چندمکانه</b><small>پروفایل پروکسی سراسری و مستقیم روشن</small><span class="bw-create-def">نامحدود · تا ۵ کشور · مستقیم روشن</span></button>
 			<button type="button" id="bw-new-user-btn" onclick="bwOpenCreateWizard('manual')" class="bw-create-card"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>دستی</b><small>فرم کامل با همه تنظیمات و پیش‌نمایش زنده</small><span class="bw-create-def">سفارشی کامل</span></button>
 		</div></section>
 		<section id="bw-section-sync" class="bw-section-panel hidden" aria-label="همگام‌سازی"><div class="bw-section-grid">
@@ -13941,6 +14050,29 @@ const HTML_TEMPLATES = {
 			<button type="button" onclick="syncExternalLinksNow()" class="bw-section-btn"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg><span>همگام‌سازی لینک‌های ساب</span></button>
 			<button type="button" onclick="reopenSyncJob()" class="bw-section-btn"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><span>وضعیت کار همگام‌سازی</span></button>
 		</div></section>
+		<section id="bw-section-proxies" class="bw-section-panel hidden" aria-label="پروکسی‌ها"><div class="bw-gp">
+<h2>پروفایل پروکسی سراسری</h2><p>یک پروفایل برای همه؛ اول پیش‌نمایش بگیرید، بعد اعمال کنید. پیش‌فرض فقط کاربران لوکال متصل به ثنایی‌اند. ثنایی فقط از صف externalLinks به‌روز می‌شود و ترافیک، حجم، انقضا و کلاینت‌هایش دست نمی‌خورند.</p>
+<div class="bw-gp-grid">
+<label>فعال بودن پروکسی‌ها<select id="gp-enabled"><option value="1">فعال</option><option value="0">غیرفعال</option></select></label>
+<label>دامنه اعمال<select id="gp-scope"><option value="linked">فقط متصل‌های ثنایی</option><option value="all">همه کاربران لوکال</option></select></label>
+<label>جایگزینی خودکار خراب<select id="gp-auto"><option value="1">روشن</option><option value="0">خاموش</option></select></label>
+<label>حالت کشورها<select id="gp-country-mode"><option value="curated">کشورهای منتخب</option><option value="all">همه کشورها</option><option value="count">تعداد دلخواه</option><option value="selected">کشورهای انتخابی</option></select></label>
+<label>تعداد کشور<input id="gp-count" type="number" min="1" max="60" value="5"></label>
+<label>کشورهای انتخابی (مثل DE,NL,TR)<input id="gp-countries" dir="ltr" placeholder="DE,NL,TR"></label>
+</div>
+<div class="bw-gp-actions">
+<button type="button" class="bw-gp-btn" onclick="bwGpFind('vip',this)">پیدا کردن از VIP</button>
+<button type="button" class="bw-gp-btn" onclick="bwGpFind('atlas',this)">پیدا و اسکن از Proxy Atlas</button>
+<button type="button" class="bw-gp-btn" onclick="bwGpTestAll(this)">تست همه</button>
+<button type="button" class="bw-gp-btn" onclick="bwGpStop()">توقف تست/پیدا کردن</button>
+<button type="button" class="bw-gp-btn" onclick="bwGpAddRow()">افزودن ردیف دستی</button>
+<button type="button" class="bw-gp-btn" onclick="toggleDonateModal(true)">اهدای پروکسی</button>
+<button type="button" class="bw-gp-btn" onclick="copyScannerCode('bash <(curl -sL https://raw.githubusercontent.com/paliparsa/Z-E-U-S/main/blue-worker-relay.sh | tr -d &quot;\\r&quot;)', this)">ساخت پروکسی ریلی</button>
+</div>
+<div id="gp-rows"></div>
+<div class="bw-gp-actions"><button type="button" class="bw-gp-btn" onclick="bwGpPreview(this)">پیش‌نمایش اعمال</button><button type="button" id="gp-apply-btn" class="bw-gp-btn" onclick="bwGpApply(this)" disabled>اعمال پروفایل</button></div>
+<p id="gp-status" class="bw-gp-status" aria-live="polite">در حال دریافت پروفایل…</p>
+</div></section>
 		<section id="bw-section-tools" class="bw-section-panel hidden" aria-label="ابزارها"><div class="bw-section-grid">
 			<button type="button" onclick="openIpScannerModal()" class="bw-section-btn"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M11 8v3l2 2"/></svg><span>اسکنر آی‌پی تمیز</span></button>
 			<button type="button" onclick="openTgProxyModal()" class="bw-section-btn"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg><span>پروکسی تلگرام</span><span id="tg-header-online-dot" class="hidden" aria-hidden="true"></span></button>
@@ -14338,7 +14470,7 @@ const HTML_TEMPLATES = {
 				<label class="bw-qm-proto-chip"><input type="checkbox" id="qm-proto-shadowsocks" onchange="quickModalProtocolChange(this)">SS</label>
 			</div>
 			<div class="bw-qm-row bw-qm-actions">
-				<button type="button" id="qm-refresh-proxies-btn" onclick="quickModalSetting({action:'refresh_proxies'},this)" class="bw-qm-action">رفرش پروکسی</button>
+				<button type="button" id="qm-refresh-proxies-btn" onclick="bwShowSection('proxies')" class="bw-qm-action">مدیریت پروکسی‌ها</button>
 				<button type="button" id="qm-reset-volume-btn" title="فقط لوکال؛ ثنایی دست نمی‌خورد" onclick="quickModalReset('reset_volume',this)" class="bw-qm-action">ریست حجم لوکال</button>
 				<button type="button" id="qm-reset-time-btn" title="فقط لوکال؛ ثنایی دست نمی‌خورد" onclick="quickModalReset('reset_time',this)" class="bw-qm-action">ریست زمان لوکال</button>
 				<button type="button" id="qm-enable-btn" title="فقط کاربر لوکال" onclick="quickModalToggleEnable(this)" class="bw-qm-action">فعال / غیرفعال لوکال</button>
@@ -14423,7 +14555,7 @@ const HTML_TEMPLATES = {
 				<div class="bw-bulk-field"><label for="bulk-ech">ECH</label><select id="bulk-ech" onchange="bulkChangeChanged()"><option value="unchanged">بدون تغییر</option><option value="on">روشن با حفظ مقدار سفارشی هر کاربر</option><option value="off">خاموش (مقدار سفارشی حفظ می‌شود)</option></select></div>
 				<div class="bw-bulk-field"><label for="bulk-fingerprint">فینگرپرینت</label><select id="bulk-fingerprint" onchange="bulkChangeChanged()" dir="ltr"><option value="unchanged">بدون تغییر</option><option value="chrome">Chrome</option><option value="safari">Safari</option><option value="firefox">Firefox</option><option value="edge">Edge</option><option value="android">Android</option><option value="ios">iOS</option></select></div>
 				<label class="bw-bulk-check" for="bulk-iphone"><input type="checkbox" id="bulk-iphone" onchange="bulkChangeChanged()">حالت آیفون (فرگمنت خاموش + Safari)</label>
-				<label class="bw-bulk-check" for="bulk-refresh-proxies"><input type="checkbox" id="bulk-refresh-proxies" onchange="bulkChangeChanged()">رفرش پروکسی کشورها هم انجام شود</label>
+				<input type="checkbox" id="bulk-refresh-proxies" hidden>
 				<div class="bw-bulk-field"><label for="bulk-clean-mode">آی‌پی تمیز</label><select id="bulk-clean-mode" onchange="bulkChangeChanged()"><option value="unchanged">بدون تغییر</option><option value="custom">ویرایش لیست واحد زیر و اعمال روی همه</option><option value="clear">پاک‌کردن لیست واحد از همه</option></select></div>
 				<div class="bw-bulk-field"><label for="bulk-port">پورت (خالی یعنی بدون تغییر)</label><input id="bulk-port" dir="ltr" inputmode="numeric" placeholder="443" oninput="bulkChangeChanged()"></div>
 				<div class="bw-bulk-field"><label for="bulk-clean-ips">لیست واحد آی‌پی تمیز (هر خط یکی؛ روی همه کاربران لوکال)</label><textarea id="bulk-clean-ips" dir="ltr" rows="3" placeholder="1.0.0.168" oninput="bulkChangeChanged()"></textarea></div>
@@ -15070,7 +15202,7 @@ const HTML_TEMPLATES = {
 										<div class="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-black peer-checked:bg-green-600 transition-colors after:content-[''] after:absolute after:top-[2px] after:right-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-transform peer-checked:after:-translate-x-[16px]"></div>
 									</label>
 								</div>
-								<div class="transition-opacity duration-300 opacity-50 pointer-events-none space-y-3 pt-1" id="user-socks5-container">
+								<p class="text-[11px]">پروکسی این کاربر از پروفایل سراسری می‌آید و جدا ویرایش نمی‌شود.</p><button type="button" class="bw-gp-btn" onclick="bwShowSection('proxies')">مدیریت پروکسی‌ها</button><div class="hidden" id="user-socks5-container">
 									<div id="proxies-fields-wrapper" class="flex flex-col gap-2 w-full"></div>
 									<button type="button" id="add-proxy-field-btn" onclick="addProxyFieldUI()" class="w-full py-2.5 bg-transparent border-2 border-green-500 text-green-600 dark:text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20 rounded-lg text-xs font-black transition flex items-center justify-center gap-1.5 shadow-sm">
 										<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
@@ -15125,7 +15257,7 @@ const HTML_TEMPLATES = {
 									<button type="button" id="bw-op-reset-req-btn" onclick="bwEditReset('req', this)" class="bw-edit-op-btn">ریست ریکوئست</button>
 									<button type="button" id="bw-op-reset-time-btn" onclick="bwEditReset('time', this)" class="bw-edit-op-btn">ریست زمان</button>
 									<button type="button" id="bw-op-iphone-btn" onclick="bwEditIphonePreset(this)" class="bw-edit-op-btn">حالت آیفون یک‌کلیکی</button>
-									<button type="button" id="bw-op-refresh-proxies-btn" onclick="bwEditRefreshProxies(this)" class="bw-edit-op-btn">رفرش پروکسی کشورها</button>
+									<button type="button" id="bw-op-refresh-proxies-btn" onclick="bwShowSection('proxies')" class="bw-edit-op-btn">مدیریت پروکسی‌ها</button>
 								</div>
 							</div>
 							<div class="p-4 bw-edit-ops-group">
@@ -15441,8 +15573,8 @@ const HTML_TEMPLATES = {
 							<div class="bw-settings-row"><div class="bw-settings-row-main"><label class="bw-settings-row-label" for="xui-auto-provision">ساخت خودکار کاربر لوکال برای هر کلاینت ثنایی</label><div class="bw-settings-row-meta">با ذخیره فرم ثنایی اعمال می‌شود.</div></div><span class="bw-settings-switch"><input type="checkbox" id="xui-auto-provision" role="switch" checked aria-label="ساخت خودکار کاربر لوکال برای هر کلاینت ثنایی"><span class="bw-settings-switch-track" aria-hidden="true"></span></span></div>
 							<div class="bw-settings-row"><div class="bw-settings-row-main"><label class="bw-settings-row-label" for="xui-external-sub">افزودن خودکار اکسترنال ساب به کلاینت ثنایی</label><div class="bw-settings-row-meta">با ذخیره فرم ثنایی اعمال می‌شود؛ فقط لینک اکسترنال خودمان با خواندن و تأیید دوباره تغییر می‌کند.</div></div><span class="bw-settings-switch"><input type="checkbox" id="xui-external-sub" role="switch" checked aria-label="افزودن خودکار اکسترنال ساب به کلاینت ثنایی"><span class="bw-settings-switch-track" aria-hidden="true"></span></span></div>
 							<p class="bw-settings-note">همگام‌سازی خودکار فقط وقتی کلاینت جدیدی به ثنایی اضافه شود انجام می‌شود؛ چک مصرف هر ۱ دقیقه جداست.</p>
-							<div class="bw-settings-field"><label for="settings-countries-mode">کشورهای پروکسی آینه‌ها</label><select id="settings-countries-mode" onchange="bwSettingsCountriesMode(this.value)"><option value="curated">۱۲ کشور منتخب (TR, AZ, DE, NL, GB, FR, FI, SE, RO, SG, JP, CA)</option><option value="custom">تعداد دلخواه</option><option value="all">همه کشورها</option></select></div>
-							<div class="bw-settings-field" id="settings-countries-custom-wrap" hidden><label for="xui-countries-count">تعداد دلخواه کشورها</label><input type="number" id="xui-countries-count" min="1" max="200" value="0" aria-describedby="xui-countries-count-error"><span id="xui-countries-count-error" class="bw-settings-error" role="alert"></span></div>
+							<div class="bw-settings-field" hidden><label for="settings-countries-mode">کشورهای پروکسی آینه‌ها</label><select id="settings-countries-mode" onchange="bwSettingsCountriesMode(this.value)"><option value="curated">۱۲ کشور منتخب (TR, AZ, DE, NL, GB, FR, FI, SE, RO, SG, JP, CA)</option><option value="custom">تعداد دلخواه</option><option value="all">همه کشورها</option></select></div>
+							<div class="bw-settings-field" id="settings-proxy-shortcut"><label>پروکسی‌ها و کشورها</label><button type="button" class="bw-gp-btn" onclick="bwShowSection('proxies')">مدیریت پروکسی‌ها</button></div><div class="bw-settings-field" id="settings-countries-custom-wrap" hidden><label for="xui-countries-count">تعداد دلخواه کشورها</label><input type="number" id="xui-countries-count" min="1" max="200" value="0" aria-describedby="xui-countries-count-error"><span id="xui-countries-count-error" class="bw-settings-error" role="alert"></span></div>
 							<div class="bw-settings-row"><div class="bw-settings-row-main"><div class="bw-settings-row-label">لیست واحد آی‌پی تمیز</div><div class="bw-settings-row-meta"><span class="bw-global-clean-count">تعداد نامشخص</span>؛ ویرایش و اعمال فقط در تغییر کاربر کلی و روی همه کاربران لوکال است.</div></div><button type="button" id="settings-clean-ip-shortcut" class="bw-settings-btn bw-settings-btn-primary" onclick="bwGoBulkClean()">تغییر کلی</button></div>
 							<div class="bw-settings-actions"><button type="button" class="bw-settings-btn" onclick="openIpScannerModal()">اسکنر آی‌پی تمیز (مرورگر)</button><button type="button" class="bw-settings-btn" onclick="bwCopyScannerLink(this)">کپی لینک اسکنر مشتری</button></div>
 						</div>
@@ -20028,7 +20160,7 @@ window.removeProxyFieldUI = function(idx) {
 					block_ads: bulkVal('bulk-block-ads') || 'unchanged',
 					block_porn: bulkVal('bulk-block-porn') || 'unchanged'
 				},
-				refresh_proxies: bulkChecked('bulk-refresh-proxies'),
+				refresh_proxies: false,
 				idempotency_key: window.bulkIdempotencyKey || ''
 			};
 		}
@@ -20952,7 +21084,6 @@ window.fillPatternihaValues = function() {
 					username: document.getElementById('xui-username').value.trim(),
 					auto_provision: document.getElementById('xui-auto-provision').checked,
 					external_sub: document.getElementById('xui-external-sub').checked,
-					countries_count: (function() { const raw = String(document.getElementById('xui-countries-count').value || '').trim(); return raw === '' ? 0 : Math.max(-1, parseInt(raw) || 0); })(),
 					public_host: window.location.host,
 					api_token: document.getElementById('xui-api-token').value.trim(),
 					password: document.getElementById('xui-password').value,
@@ -22512,8 +22643,44 @@ window.fillPatternihaValues = function() {
 			const badge = document.getElementById('bw-nav-sync-badge');
 			if (badge && badge.classList) badge.classList.toggle('is-on', !!(ind && ind.classList && !ind.classList.contains('hidden')));
 		}
+
+		let bwGpProfile=null,bwGpPreviewOk=false,bwGpAbort=null;
+		function bwGpStatus(t){const e=document.getElementById('gp-status');if(e)e.textContent=t;}
+		function bwGpRow(x){x=x||{proxy:'',country:'UN',source:'manual',testStatus:'unknown'};const d=document.createElement('div');d.className='bw-gp-row';
+		 const c=document.createElement('input');c.className='gp-country';c.value=x.country||'UN';c.maxLength=3;c.dir='ltr';c.setAttribute('aria-label','کشور');
+		 const p=document.createElement('input');p.className='gp-proxy';p.type='password';p.value=x.proxy||'';p.dir='ltr';p.placeholder='socks5://user:pass@host:port';p.setAttribute('aria-label','پروکسی');
+		 const src=document.createElement('span');src.className='bw-gp-src';src.textContent=(x.source||'manual')+' · '+(x.testStatus||'unknown');src.dataset.source=x.source||'manual';src.dataset.test=x.testStatus||'unknown';
+		 const del=document.createElement('button');del.type='button';del.className='bw-gp-btn';del.textContent='×';del.onclick=function(){d.remove();bwGpPreviewOk=false;document.getElementById('gp-apply-btn').disabled=true;};
+		 d.append(c,p,src,del);return d;}
+		function bwGpRender(){const w=document.getElementById('gp-rows');if(!w||!bwGpProfile)return;w.innerHTML='';(bwGpProfile.proxies||[]).forEach(function(x){w.appendChild(bwGpRow(x));});
+		 document.getElementById('gp-enabled').value=bwGpProfile.enabled?'1':'0';document.getElementById('gp-scope').value=bwGpProfile.scope||'linked';
+		 document.getElementById('gp-auto').value=bwGpProfile.autoReplace?'1':'0';document.getElementById('gp-country-mode').value=bwGpProfile.countryMode||'curated';
+		 document.getElementById('gp-countries').value=(bwGpProfile.countries||[]).join(',');}
+		async function bwGpLoad(){try{const r=await fetch('/api/xui/proxy-profile');const d=await r.json();if(!d.success)throw new Error(d.error||'خطا');bwGpProfile=d.profile;bwGpRender();
+		 bwGpStatus((bwGpProfile.draft?'پیش‌نویس از رایج‌ترین پروکسی متصل‌ها ساخته شد و هنوز روی کاربرها اعمال نشده است. ':'پروفایل ذخیره‌شده. ')+(bwGpProfile.proxies||[]).length+' پروکسی؛ دامنه پیش‌فرض فقط متصل‌های ثنایی.');}catch(e){bwGpStatus('دریافت پروفایل ناموفق بود: '+e.message);}}
+		function bwGpCollect(){const proxies=[...document.querySelectorAll('#gp-rows .bw-gp-row')].map(function(r){const src=r.querySelector('.bw-gp-src');return{country:r.querySelector('.gp-country').value.trim().toUpperCase()||'UN',proxy:r.querySelector('.gp-proxy').value.trim(),source:src?src.dataset.source:'manual',testStatus:src?src.dataset.test:'unknown'};}).filter(function(x){return x.proxy;});
+		 return{enabled:document.getElementById('gp-enabled').value==='1',scope:document.getElementById('gp-scope').value,autoReplace:document.getElementById('gp-auto').value==='1',countryMode:document.getElementById('gp-country-mode').value,countries:document.getElementById('gp-countries').value.split(/[,\s]+/).filter(Boolean),proxies:proxies,revision:bwGpProfile?bwGpProfile.revision:0};}
+		function bwGpAddRow(){document.getElementById('gp-rows').appendChild(bwGpRow());}
+		function bwGpStop(){if(bwGpAbort)bwGpAbort.abort();bwGpStatus('توقف درخواست شد.');}
+		async function bwGpFind(source,btn){btn.disabled=true;bwGpAbort=new AbortController();bwGpStatus('در حال پیدا کردن و تست محدود پروکسی‌ها…');
+		 try{const prof=bwGpCollect();const r=await fetch('/api/xui/proxy-profile/find',{method:'POST',headers:{'Content-Type':'application/json'},signal:bwGpAbort.signal,body:JSON.stringify({source:source,countryMode:prof.countryMode,countries:prof.countries,count:Number(document.getElementById('gp-count').value)||5})});const d=await r.json();if(!d.success)throw new Error(d.error||'خطا');
+		  bwGpProfile={...prof,proxies:d.proxies,countries:d.countries,lastFindAt:d.foundAt};bwGpRender();bwGpPreviewOk=false;document.getElementById('gp-apply-btn').disabled=true;
+		  bwGpStatus(d.proxies.length+' پروکسی پیدا شد؛ سالم '+d.healthy+'، تست‌نشده/نامطمئن '+d.untested+'، کشورهای بدون پروکسی: '+((d.unavailableCountries||[]).join(', ')||'ندارد')+'. قبل از اعمال پیش‌نمایش بگیرید.');}
+		 catch(e){bwGpStatus(e.name==='AbortError'?'پیدا کردن متوقف شد.':'پیدا کردن ناموفق بود: '+e.message);}finally{btn.disabled=false;}}
+		async function bwGpTestAll(btn){btn.disabled=true;bwGpAbort=new AbortController();const rows=[...document.querySelectorAll('#gp-rows .bw-gp-row')];let done=0,ok=0;
+		 for(const r of rows){if(bwGpAbort.signal.aborted)break;const p=r.querySelector('.gp-proxy').value.trim();if(!p)continue;bwGpStatus('تست '+(done+1)+' از '+rows.length+'…');
+		  try{const res=await fetch('/api/test-proxy',{method:'POST',headers:{'Content-Type':'application/json'},signal:bwGpAbort.signal,body:JSON.stringify({proxy:p,skip_country:true})});const d=await res.json();const src=r.querySelector('.bw-gp-src');src.dataset.test=d.success?'healthy':'failed';src.textContent=src.dataset.source+' · '+src.dataset.test;if(d.success)ok++;}catch(e){if(e.name==='AbortError')break;}done++;}
+		 bwGpStatus('تست تمام شد: '+ok+' سالم از '+done+'؛ بقیه سالم حساب نمی‌شوند.');btn.disabled=false;}
+		async function bwGpPreview(btn){btn.disabled=true;try{const prof=bwGpCollect();const q='/api/xui/bulk-change/preview?link=all&status=all&changes='+encodeURIComponent(JSON.stringify({proxy_profile:prof}));const r=await fetch(q);const d=await r.json();if(!d.success)throw new Error(d.error||'خطا');
+		  bwGpPreviewOk=true;document.getElementById('gp-apply-btn').disabled=false;const g=d.proxyGlobal||{};
+		  bwGpStatus('پیش‌نمایش: '+d.total+' کاربر در دامنه، '+d.willChangeUsers+' تغییر می‌کنند، '+d.alreadyUsers+' از قبل همین‌اند، '+(g.noProxyUsers||0)+' الان پروکسی ندارند، '+(g.differentUsers||0)+' پروکسی متفاوت/دستی بازنویسی می‌شود، '+(g.directOffEmptyProfile||0)+' مستقیم خاموش با پروفایل خالی بی‌کانفیگ محلی می‌مانند. سالم '+g.healthy+'، تست‌نشده '+g.untested+'، کشورهای بدون پروکسی: '+((g.unavailableCountries||[]).join(', ')||'ندارد')+'.');}
+		 catch(e){bwGpStatus('پیش‌نمایش ناموفق بود: '+e.message);}finally{btn.disabled=false;}}
+		async function bwGpApply(btn){if(!bwGpPreviewOk)return;const prof=bwGpCollect();if(prof.proxies.some(function(x){return x.testStatus!=='healthy';})&&!confirm('بعضی پروکسی‌ها سالم تأیید نشده‌اند. با همین پروفایل اعمال شود؟'))return;
+		 btn.disabled=true;try{const r=await fetch('/api/xui/bulk-change',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({changes:{proxy_profile:prof},idempotency_key:'gp-'+Date.now()})});const d=await r.json();if(!d.success)throw new Error(d.error||'خطا');
+		  bwGpStatus('اعمال شروع شد؛ پیشرفت، توقف، ادامه، خطای هر کاربر و برگرداندن در کار تغییر کلی است.');if(typeof renderSyncJob==='function')renderSyncJob(d.job);if(typeof reopenSyncJob==='function')reopenSyncJob();}
+		 catch(e){bwGpStatus('اعمال ناموفق بود: '+e.message);btn.disabled=false;}}
 		function bwShowSection(name) {
-			const titles = { dashboard:'داشبورد', local:'کاربران لوکال', sanaei:'کلاینت‌های ثنایی', create:'ساخت کاربر', sync:'همگام‌سازی', tools:'ابزارها', 'settings-general':'تنظیمات — عمومی و ظاهر', 'settings-xui':'تنظیمات — ثنایی و همگام‌سازی', 'settings-security':'تنظیمات — امنیت و پشتیبان', 'settings-system':'تنظیمات — سیستم و ابزارها' };
+			const titles = { dashboard:'داشبورد', local:'کاربران لوکال', sanaei:'کلاینت‌های ثنایی', create:'ساخت کاربر', sync:'همگام‌سازی', proxies:'پروکسی‌ها', tools:'ابزارها', 'settings-general':'تنظیمات — عمومی و ظاهر', 'settings-xui':'تنظیمات — ثنایی و همگام‌سازی', 'settings-security':'تنظیمات — امنیت و پشتیبان', 'settings-system':'تنظیمات — سیستم و ابزارها' };
 			if (!titles[name]) name = 'local';
 			window.bwCurrentSection = name;
 			try { if (location.hash !== '#/' + name) history.replaceState(null, '', '#/' + name); } catch (e) {}
@@ -22532,10 +22699,11 @@ window.fillPatternihaValues = function() {
 			if (stats && stats.classList) stats.classList.toggle('hidden', name !== 'dashboard');
 			if (main && main.classList) main.classList.toggle('hidden', name === 'dashboard');
 			if (frame && frame.classList) frame.classList.toggle('hidden', !(name === 'local' || name === 'sanaei' || isSettings));
-			['create','sync','tools'].forEach(function(k) {
+			['create','sync','proxies','tools'].forEach(function(k) {
 				const panel = document.getElementById('bw-section-' + k);
 				if (panel && panel.classList) panel.classList.toggle('hidden', name !== k);
 			});
+			if (name === 'proxies' && typeof bwGpLoad === 'function') bwGpLoad();
 			if (name === 'local') switchUsersSourceTab('local');
 			if (name === 'sanaei') switchUsersSourceTab('xui');
 			if (isSettings && typeof bwOpenSettingsTab === 'function') bwOpenSettingsTab(name.slice('settings-'.length));
@@ -22930,8 +23098,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.45.0';
+		const CURRENT_VERSION = '1.46.0';
 		const CHANGELOG = {
+			'1.46.0': 'پروکسی‌ها یکپارچه شدند: صفحه مستقل پروکسی‌ها در منو، یک پروفایل سراسری در D1، انتخاب دامنه همه کاربران لوکال یا فقط متصل‌های ثنایی با پیش‌فرض متصل‌ها، پیش‌نمایش و اعمال دسته‌ای با توقف و ادامه و خطای هر کاربر و برگرداندن، کاربر و میرور جدید از همان پروفایل، جایگزینی پروکسی خراب در سطح پروفایل، حذف و بستن مسیرهای پراکنده ویرایش پروکسی و حفظ ثنایی فقط‌خواندنی با صف externalLinks',
 			'1.45.0': 'همگام‌سازی کلی بازطراحی شد: یک اسنپ‌شات و یک صف کار با کلاینت‌های یکتا، بدون تکرار کار معمولی و بدون دورهای دوباره خواندن ثنایی؛ ساخت و ترمیم پروکسی در دسته‌های ده‌تایی داخل همان صف با انتخاب پروکسی مشترک، کلاینت کند یا خطادار جدا می‌شود و بقیه ادامه پیدا می‌کنند، صف و بک‌آف و کول‌داون اکسترنال و مهلت نبودن کلاینت پایان کار را نگه نمی‌دارند و نتیجه با شمارش دقیق دلیل انتظار و زمان تلاش بعدی با هشدار کامل می‌شود، پیشرفت واقعی انجام‌شده از کل و کلاینت و فاز و زمان گذشته است و توقف و ادامه از همان نشانگر صف است؛ ثنایی فقط‌خواندنی و خواندن تأییدی externalLinks و سقف subrequest حفظ شد',
 			'1.44.0': 'فرگمنت واقعی برای v2rayNG و PattNG و PattN: از طول و فاصله فرگمنت ساده برای VLESS و Trojan روی TLS پارامتر fm با FinalMask معتبر ساخته می‌شود و فرگمنت قدیمی برای کلاینت‌های سازگار می‌ماند؛ Advanced Fragment معتبر اولویت دارد و فرگمنت ساده دوباره اضافه نمی‌شود تا دوبار اعمال نشود، بازه‌ها و JSON پیشرفته در سرور اعتبارسنجی و مقدار نامعتبر رد یا از کانفیگ حذف می‌شود، تولید ساب و کپی و تست یکی شد و روی پورت غیر TLS فرگمنت ساخته‌شده اضافه نمی‌شود؛ ثنایی فقط‌خواندنی ماند',
 			'1.43.0': 'لیست آی‌پی تمیز واحد شد؛ فقط در تغییر کاربر کلی ویرایش و روی همه کاربران لوکال اعمال می‌شود، تنظیمات و ساخت و ویرایش و تنظیم سریع فقط تعداد و میانبر دارند، اسکنر ادمین نتیجه را به تغییر کلی می‌فرستد و کاربر جدید و آینه همان لیست را می‌گیرند',
