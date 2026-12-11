@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.46.3";
+const BLUE_WORKER_VERSION = "1.47.0";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -74,6 +74,10 @@ const APP_RELEASES_CONFIG = [
 		targets: [{ id: "android-pattng", match: [/(universal).*\.apk$/i, /(arm64-v8a).*\.apk$/i, /\.apk$/i] }]
 	},
 	{
+		repo: "ArasTey/ArasClient",
+		targets: [{ id: "android-aras", match: [/arm64-v8a.*\.apk$/i, /universal.*\.apk$/i, /\.apk$/i] }]
+	},
+	{
 		repo: "2dust/v2rayNG",
 		targets: [{ id: "android-v2rayng", match: [/^(?!.*fdroid).*universal.*\.apk$/i, /(universal).*\.apk$/i, /(arm64-v8a).*\.apk$/i, /\.apk$/i] }]
 	},
@@ -127,6 +131,7 @@ const APP_RELEASES_CONFIG = [
 const STORE_APPS_CONFIG = {
 	ios: [
 		{ id: "ios-v2box", trackId: "6446814690", url: "https://apps.apple.com/us/app/v2box-v2ray-client/id6446814690" },
+		{ id: "ios-incy", trackId: "6756943388", url: "https://apps.apple.com/us/app/incy/id6756943388" },
 		{ id: "ios-streisand", trackId: "6450534064", url: "https://apps.apple.com/us/app/streisand/id6450534064" },
 		{ id: "ios-npv", trackId: "1629465476", url: "https://apps.apple.com/us/app/npv-tunnel/id1629465476" },
 		{ id: "ios-happ", trackId: "6504287215", url: "https://apps.apple.com/us/app/happ-proxy-utility/id6504287215" },
@@ -4024,6 +4029,7 @@ const Router = {
 								// no sync_jobs scan on every list poll.
 							}
 						} catch (_) {}
+						for (const u of enrichedUsers) { const linked = Array.isArray(u.xui_links) && u.xui_links.length > 0; const totalGb = Math.max(0, Number(u.used_gb) || 0); const xuiGb = linked ? Math.min(totalGb, Math.max(0, Number(u.xui_used_gb) || 0)) : 0; u.traffic_breakdown = { linked, xui_gb: xuiGb, local_gb: Math.max(0, totalGb - xuiGb), total_gb: totalGb, remaining_gb: u.limit_gb ? Math.max(0, Number(u.limit_gb) - totalGb) : null }; }
 						let cfReqs = { today: 0, total: 0, d1Reads: 0, d1Writes: 0 };
 						let deletedGb = null;
 						let tgProxyOnline = null;
@@ -8365,6 +8371,14 @@ const XuiService = {
         try {
             if (url.pathname === "/api/xui/proxy-profile" && request.method === "GET") {
                 return json({ success: true, profile: await bwGlobalProxyProfile(env) });
+            }
+            if (url.pathname === "/api/xui/proxy-profile/auto-replace" && request.method === "POST") {
+                const body = await request.json().catch(() => ({}));
+                const profile = await bwGlobalProxyProfile(env);
+                if (!profile.enabled || !(profile.proxies || []).length) return json({ success: false, error: "پروفایل سراسری پروکسی فعال نیست" }, 400);
+                profile.autoReplace = body.autoReplace !== false;
+                await bwStoreGlobalProxyProfile(env, profile);
+                return json({ success: true, autoReplace: profile.autoReplace });
             }
             if (url.pathname === "/api/xui/proxy-profile/find" && request.method === "POST") {
                 const body = await request.json().catch(() => ({}));
@@ -13175,12 +13189,13 @@ const HTML_TEMPLATES = {
 		.bw-updating{display:none;font-size:.72rem;font-weight:900;color:var(--bw-muted)}
 		.bw-updating.bw-show{display:inline-flex}
 		#tg-header-online-dot:not(.hidden){display:inline-block;width:8px;height:8px;border-radius:9999px;background:#16a34a;flex:0 0 8px}
+		@media(max-width:639px){.bw-select-all{flex:1 1 100%;justify-content:center;min-height:48px}}
 		.bw-select-all{display:inline-flex;align-items:center;gap:.45rem;min-height:44px;padding:0 .7rem;border:1px solid var(--bw-border);border-radius:var(--bw-control-radius);font-size:.75rem;font-weight:900;color:var(--bw-text);cursor:pointer;background:var(--bw-surface)}
 		.bw-local-frame input[type="checkbox"]{width:20px;height:20px;accent-color:#000!important;cursor:pointer;flex:0 0 20px}
 		html.dark .bw-local-frame input[type="checkbox"]{accent-color:#fff!important}
 		.bw-local-frame :focus-visible{outline:2px solid var(--bw-invert);outline-offset:2px}
 		.bw-users-list{display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem;align-items:stretch;width:100%;max-width:100%;min-width:0}
-		.bw-local-frame .bw-user-card{filter:none;display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"rail" "identity" "metrics" "meta" "footer";gap:.65rem;height:100%;min-width:0;max-width:100%;box-sizing:border-box;background:var(--bw-surface);border:1px solid var(--bw-border);border-radius:var(--bw-radius);padding:var(--bw-card-padding);color:var(--bw-text)}
+		.bw-local-frame .bw-user-card{filter:none;display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"rail" "identity" "metrics" "traffic" "meta" "footer";gap:.65rem;height:100%;min-width:0;max-width:100%;box-sizing:border-box;background:var(--bw-surface);border:1px solid var(--bw-border);border-radius:var(--bw-radius);padding:var(--bw-card-padding);color:var(--bw-text)}
 		.bw-local-frame .bw-user-card.bw-selected{outline:2px solid var(--bw-invert);outline-offset:-2px;background:var(--bw-surface-2)}
 		.bw-card-rail{grid-area:rail;display:flex;align-items:center;gap:.5rem;min-width:0}
 		.bw-drag-handle{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;border-radius:var(--bw-control-radius);color:var(--bw-muted);font-weight:900;cursor:grab;user-select:none;touch-action:none}
@@ -13207,6 +13222,14 @@ const HTML_TEMPLATES = {
 		.bw-split-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
 		.bw-split-row span:first-child{color:var(--bw-muted);font-weight:700}
 		.bw-split-row span:last-child{color:var(--bw-text);font-weight:900;white-space:nowrap}
+		/* v1.47.0 local traffic breakdown: visible in linear + card views */
+		.bw-traffic-split{grid-area:traffic;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.45rem;min-width:0;border:1px solid var(--bw-border);border-radius:14px;padding:.5rem;background:var(--bw-surface-2)}
+		.bw-traffic-item{display:flex;flex-direction:column;gap:.12rem;min-width:0;padding-inline:.35rem}
+		.bw-traffic-item+.bw-traffic-item{border-inline-start:1px solid var(--bw-border)}
+		.bw-traffic-label{font-size:.68rem;font-weight:900;color:var(--bw-muted);white-space:nowrap}
+		.bw-traffic-value{font-size:.8rem;font-weight:900;color:var(--bw-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.bw-view-row .bw-traffic-split{padding:.42rem .5rem;gap:.35rem}
+		@media (max-width:639px){.bw-traffic-split{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem .35rem}.bw-traffic-item:nth-child(3){border-inline-start:0}}
 		.bw-card-meta{grid-area:meta;display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;min-height:44px;min-width:0;border-top:1px solid var(--bw-border);padding-top:.6rem}
 		.bw-meta-label{font-size:.72rem;font-weight:900;color:var(--bw-muted)}
 		.bw-config-count{display:inline-flex;align-items:center;gap:.35rem}
@@ -13252,7 +13275,7 @@ const HTML_TEMPLATES = {
 			.bw-skeleton{grid-template-columns:repeat(2,minmax(0,1fr))}
 		}
 		@media (min-width:1280px){
-			.bw-local-frame .bw-user-card{grid-template-columns:3.2rem minmax(11rem,1fr) minmax(0,2.4fr);grid-template-areas:"rail identity metrics" "rail meta footer";grid-template-rows:auto 1fr;min-height:282px}
+			.bw-local-frame .bw-user-card{grid-template-columns:3.2rem minmax(11rem,1fr) minmax(0,2.4fr);grid-template-areas:"rail identity metrics" "rail traffic traffic" "rail meta footer";grid-template-rows:auto auto 1fr;min-height:282px}
 			.bw-card-rail{flex-direction:column;justify-content:flex-start}
 			.bw-card-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
 			.bw-card-meta{border-top:0;padding-top:0;align-content:flex-start}
@@ -13292,7 +13315,7 @@ const HTML_TEMPLATES = {
 		.bw-status-dot.bw-on{animation:bwDotPulse 1.8s ease-in-out infinite}
 		@keyframes bwDotPulse{0%,100%{box-shadow:0 0 0 0 rgba(22,163,74,.45)}50%{box-shadow:0 0 0 5px rgba(22,163,74,0)}}
 		.bw-users-list.bw-view-row{grid-template-columns:minmax(0,1fr)!important;gap:.45rem}
-		.bw-view-row .bw-user-card{grid-template-columns:3rem minmax(10rem,1.1fr) minmax(0,2.2fr) auto;grid-template-areas:"rail identity metrics footer" "rail meta meta meta";grid-template-rows:auto auto;min-height:0!important;height:auto;padding:.55rem .7rem;gap:.35rem .7rem;border-radius:16px}
+		.bw-view-row .bw-user-card{grid-template-columns:3rem minmax(10rem,1.1fr) minmax(0,2.2fr) auto;grid-template-areas:"rail identity metrics footer" "rail traffic traffic traffic" "rail meta meta meta";grid-template-rows:auto auto auto;min-height:0!important;height:auto;padding:.55rem .7rem;gap:.35rem .7rem;border-radius:16px}
 		.bw-view-row .bw-card-rail{flex-direction:column;justify-content:center;gap:.15rem}
 		.bw-view-row .bw-drag-handle{min-width:36px;min-height:36px}
 		.bw-view-row .bw-card-identity{gap:.2rem;justify-content:center}
@@ -13304,7 +13327,7 @@ const HTML_TEMPLATES = {
 		.bw-view-row .bw-metric-reset{min-width:0;min-height:32px;padding:0 .45rem;font-size:.65rem}
 		.bw-view-row .bw-warn-btn{min-width:32px;min-height:32px}
 		.bw-view-row .bw-metric-value{font-size:.82rem}
-		.bw-view-row .bw-metric-sub,.bw-view-row .bw-split-rows{display:none}
+		.bw-view-row .bw-metric-sub{display:none}
 		.bw-view-row .bw-card-meta{border-top:1px solid var(--bw-border);padding-top:.35rem;min-height:0;flex-wrap:nowrap;overflow:hidden;white-space:nowrap}
 		.bw-view-row .bw-card-footer{border-top:0;padding-top:0;margin-top:0;flex-direction:row;align-items:center;gap:.4rem}
 		.bw-view-row .bw-footer-main{grid-template-columns:minmax(0,1fr);gap:.3rem}
@@ -13319,11 +13342,11 @@ const HTML_TEMPLATES = {
 		.bw-view-card .bw-user-card{min-height:0}
 		@media (min-width:1280px){.bw-view-card .bw-user-card{min-height:248px}}
 		@media (max-width:1279px){
-			.bw-view-row .bw-user-card{grid-template-columns:3rem minmax(0,1fr) auto;grid-template-areas:"rail identity footer" "rail metrics metrics" "rail meta meta"}
+			.bw-view-row .bw-user-card{grid-template-columns:3rem minmax(0,1fr) auto;grid-template-areas:"rail identity footer" "rail metrics metrics" "rail traffic traffic" "rail meta meta"}
 			.bw-view-row .bw-card-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
 		}
 		@media (max-width:639px){
-			.bw-view-row .bw-user-card{grid-template-columns:2.6rem minmax(0,1fr);grid-template-areas:"rail identity" "rail metrics" "rail meta" "rail footer";padding:.5rem}
+			.bw-view-row .bw-user-card{grid-template-columns:2.6rem minmax(0,1fr);grid-template-areas:"rail identity" "rail metrics" "rail traffic" "rail meta" "rail footer";padding:.5rem}
 			.bw-view-row .bw-card-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
 			.bw-view-row .bw-card-footer{flex-wrap:wrap}
 			.bw-view-row .bw-footer-main{flex:1 1 100%}
@@ -16134,6 +16157,7 @@ ${COMMON_TOAST_HTML}
     <div id="bwcr-countries" class="bwcr-countries"></div>
     <label class="bwcr-field">پروکسی از هر کشور<input id="bwcr-per-country" type="number" min="1" max="5" value="1"></label>
   </div>
+  <details id="bwcr-advanced" class="bwcr-group hidden"><summary style="cursor:pointer;font-weight:900">تنظیمات پیشرفته</summary><div class="bwcr-switches" style="margin-top:.6rem"><label class="bwcr-switch-row"><span>تعویض خودکار پروکسی خراب<small id="bwcr-auto-replace-note">تنظیم سراسری پروفایل پروکسی است و فهرست کاربران را بازنویسی نمی‌کند</small></span><span class="bw-switch"><input id="bwcr-auto-replace" type="checkbox" role="switch" aria-label="تعویض خودکار پروکسی خراب"><span class="bw-switch-track" aria-hidden="true"></span></span></label></div></details>
   <div id="bwcr-region-wrap" class="bwcr-actions"><span id="bwcr-region">ریجن فعلی: —</span><button type="button" class="bwcr-ghost" onclick="openPlacementModal()">تغییر ریجن</button></div>
   <div class="bwcr-form">
     <label class="bwcr-field">نام کاربری<input id="bwcr-username" dir="ltr"></label>
@@ -17336,6 +17360,8 @@ ${COMMON_TOAST_HTML}
 			document.getElementById('bwcr-block-porn').checked=false; document.getElementById('bwcr-ech').checked=false; document.getElementById('bwcr-iphone').checked=false;
 			document.getElementById('bwcr-per-country').value='1';
 			document.getElementById('bwcr-country-wrap').classList.toggle('hidden',type==='direct');
+			document.getElementById('bwcr-advanced').classList.toggle('hidden',type!=='single');
+			if(type==='single'){ const ar=document.getElementById('bwcr-auto-replace'); ar.disabled=true; fetch('/api/xui/proxy-profile').then(r=>r.json()).then(d=>{ const prof=d.profile||{}; ar.checked=prof.autoReplace!==false; ar.disabled=!prof.enabled||!(prof.proxies||[]).length; document.getElementById('bwcr-auto-replace-note').textContent=ar.disabled?'پروفایل سراسری پروکسی فعال نیست':'تنظیم سراسری پروفایل پروکسی است و فهرست کاربران را بازنویسی نمی‌کند'; window.bwCreateAutoReplaceOriginal=ar.checked; }).catch(()=>{}); }
 			document.getElementById('bwcr-region-wrap').classList.toggle('hidden',type!=='direct');
 			document.getElementById('bwcr-status').textContent=''; document.getElementById('bwcr-result').classList.add('hidden');
 			bwRandomCreateName(); setModalState('bw-create-modal',true); bwUpdateCreatePreview();
@@ -17358,7 +17384,7 @@ ${COMMON_TOAST_HTML}
 			const el=document.getElementById('bwcr-preview'); if(!el||!document.getElementById('bwcr-username')) return;
 			const x=bwCreateValues(); const type=window.bwCreateType;
 			const countries=type==='direct'?'بدون پروکسی':(x.countries.length?x.countries.join('، '):(type==='single'?'کشور انتخاب نشده':'خودکار تا ۵ کشور'));
-			const rows=[['نام',x.username||'—'],['نوع',{direct:'مستقیم',single:'تک‌مکانه',multi:'چندمکانه'}[type]],['کشورها',countries],['مستقیم',x.direct?'روشن':'خاموش'],['حجم',x.limit_gb==null?'نامحدود':x.limit_gb+' GB'],['زمان',x.expiry_days==null?'نامحدود':x.expiry_days+' روز'],['درخواست',x.limit_req==null?'نامحدود':x.limit_req],['IP',x.ip_limit==null?'نامحدود':x.ip_limit],['پروتکل و پورت',x.protocol.toUpperCase()+' · '+x.port],['فرگمنت',x.fragPreset||'خاموش'],['ECH',x.ech?'روشن':'خاموش'],['فینگرپرینت',x.iphone?'آیفون':x.fingerprint],['کلین‌آی‌پی',(window.bwGlobalCleanIpCount||0)+' لیست واحد'],['مسدودسازی',(x.ads?'تبلیغات ':'')+(x.porn?'پورن':'')||'ندارد']];
+			const rows=[['نام',x.username||'—'],['نوع',{direct:'مستقیم',single:'تک‌مکانه',multi:'چندمکانه'}[type]],['کشورها',countries],['مستقیم',x.direct?'روشن':'خاموش'],['حجم',x.limit_gb==null?'نامحدود':x.limit_gb+' GB'],['زمان',x.expiry_days==null?'نامحدود':x.expiry_days+' روز'],['درخواست',x.limit_req==null?'نامحدود':x.limit_req],['IP',x.ip_limit==null?'نامحدود':x.ip_limit],['پروتکل و پورت',x.protocol.toUpperCase()+' · '+x.port],['فرگمنت',x.fragPreset||'خاموش'],['ECH',x.ech?'روشن':'خاموش'],['فینگرپرینت',x.iphone?'آیفون':x.fingerprint],['کلین‌آی‌پی',(window.bwGlobalCleanIpCount||0)+' لیست واحد'],['مسدودسازی',(x.ads?'تبلیغات ':'')+(x.porn?'پورن':'')||'ندارد']]; if(type==='single') rows.push(['تعویض خودکار پروکسی',(document.getElementById('bwcr-auto-replace')||{}).checked?'روشن (سراسری)':'خاموش (سراسری)']);
 			el.innerHTML=rows.map(r=>'<span>'+r[0]+': <b>'+String(r[1]).replace(/[<>&"]/g,'')+'</b></span>').join('');
 			const submit=document.getElementById('bwcr-submit'); if(submit) submit.disabled=(type==='single'&&!x.countries.length)||!x.username;
 		}
@@ -17385,6 +17411,7 @@ ${COMMON_TOAST_HTML}
 			try{
 				let proxies=[];
 				if(window.bwCreateType!=='direct'){ proxies=await bwScanCreateProxies(x); if(!proxies.length) throw new Error('هیچ پروکسی سالمی پیدا نشد؛ دوباره تلاش کنید'); }
+				if(window.bwCreateType==='single'){ const ar=document.getElementById('bwcr-auto-replace'); if(ar&&!ar.disabled&&ar.checked!==window.bwCreateAutoReplaceOriginal){ const rr=await fetch('/api/xui/proxy-profile/auto-replace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({autoReplace:ar.checked})}); if(!rr.ok) throw new Error('ذخیره تنظیم تعویض خودکار ناموفق بود'); window.bwCreateAutoReplaceOriginal=ar.checked; } }
 				status.textContent='در حال ساخت کاربر…';
 				const frag=(typeof QUICK_FRAG_PRESETS!=='undefined'&&QUICK_FRAG_PRESETS[x.fragPreset])?QUICK_FRAG_PRESETS[x.fragPreset]:['',''];
 				const payload={username:x.username,limit_gb:x.limit_gb,expiry_days:x.expiry_days,limit_req:x.limit_req,ip_limit:x.ip_limit,auto_reset_vol_days:0,auto_reset_req_days:0,frag_len:x.iphone?'':frag[0],frag_int:x.iphone?'':frag[1],fingerprint:x.iphone?'safari':x.fingerprint,block_ads:x.ads?1:0,block_porn:x.porn?1:0,port:x.port,tls:'on',ips:'',ip_operator:'all',ip_count:window.bwGlobalCleanIpCount||0,auto_rotate_ip:0,rotate_time:5,user_socks5:proxies.length?JSON.stringify(proxies.map(p=>({proxy:p.proxy,country:p.country}))):null,user_proxy_iata:null,auto_rotate_user_proxy:proxies.length?1:0,connection_type:x.protocol,enable_direct:x.direct,ech:x.ech?'cloudflare-ech.com+udp://1.1.1.1':''};
@@ -17868,16 +17895,21 @@ function openTgInTelegram() {
 }
 async function testTgHealth() {
 	const btn = document.getElementById('tg-health-btn');
+	if (btn && btn.disabled) return;
+	const setState = (label, cls, disabled) => { if (!btn) return; btn.textContent = label; btn.disabled = !!disabled; btn.className = 'px-4 py-2 border text-white font-bold rounded-xl text-xs transition shadow-sm ' + cls + (disabled ? ' opacity-70 cursor-wait' : ' cursor-pointer'); btn.title = 'آخرین بررسی: ' + new Date().toLocaleTimeString('fa-IR'); };
+	setState('در حال تست…', 'bg-zinc-500 border-zinc-500', true);
 	try {
 		const res = await fetch('/healthz?t=' + Date.now());
 		if (res.ok) {
 			await res.json().catch(() => ({}));
-			if (btn) {
-				btn.className = 'px-3 py-2 bg-green-600 hover:bg-green-700 border border-green-600 text-white font-bold rounded-xl text-xs transition cursor-pointer shadow-sm';
-			}
+			setState('سالم است', 'bg-green-600 hover:bg-green-700 border-green-600', false);
 			if (typeof showToast === 'function') showToast('پروکسی آنلاین و سالم است', 'success');
-		} else { if (typeof showToast === 'function') showToast('پاسخ ناموفق از سرور (' + res.status + ')', 'error'); }
+		} else {
+			setState('خراب است', 'bg-red-600 hover:bg-red-700 border-red-600', false);
+			if (typeof showToast === 'function') showToast('پاسخ ناموفق از سرور (' + res.status + ')', 'error');
+		}
 	} catch (err) {
+		setState('پاسخ نداد', 'bg-red-600 hover:bg-red-700 border-red-600', false);
 		if (typeof showToast === 'function') showToast('خطا در تست سلامت پروکسی', 'error');
 	}
 }
@@ -19021,14 +19053,18 @@ async function executeRocketCreate() {
 					const formattedUsed = usedGb < 1 ? (usedGb * 1024).toFixed(0) + ' MB' : usedGb.toFixed(2) + ' GB';
 					const usedReq = user.used_req || 0;
 					const fmtVolGb = function(v) { v = Math.max(0, Number(v) || 0); if (v < 1) { const mb = v * 1024; return (mb < 10 ? mb.toFixed(1) : mb.toFixed(0)) + ' MB'; } return v.toFixed(2) + ' GB'; };
-					const splitLocalGb = (user.local_used_gb !== undefined && user.local_used_gb !== null) ? (Number(user.local_used_gb) || 0) : Math.max(0, usedGb - (Number(user.xui_used_gb) || 0));
-					const splitXuiGb = Number(user.xui_used_gb) || 0;
-					const splitRow = function(label, val) { return '<div class="bw-split-row"><span>' + label + '</span><span dir="ltr">' + val + '</span></div>'; };
-					const splitHtml = '<div class="bw-split-rows">'
-						+ splitRow('کل حجم', user.limit_gb ? fmtVolGb(user.limit_gb) : 'نامحدود')
-						+ splitRow('مصرف لوکال', fmtVolGb(splitLocalGb))
-						+ splitRow('مصرف ثنایی', fmtVolGb(splitXuiGb))
-						+ splitRow('باقی‌مانده', user.limit_gb ? fmtVolGb(Math.max(0, user.limit_gb - usedGb)) : 'نامحدود')
+					const hasXuiLink = Array.isArray(user.xui_links) && user.xui_links.length > 0;
+					const tb = user.traffic_breakdown || null;
+					const splitXuiGb = tb ? Math.max(0, Number(tb.xui_gb) || 0) : (hasXuiLink ? Math.min(Math.max(0, usedGb), Math.max(0, Number(user.xui_used_gb) || 0)) : 0);
+					const splitLocalGb = tb ? Math.max(0, Number(tb.local_gb) || 0) : Math.max(0, usedGb - splitXuiGb);
+					const splitTotalGb = tb ? Math.max(0, Number(tb.total_gb) || 0) : usedGb;
+					const splitRemainGb = tb ? tb.remaining_gb : (user.limit_gb ? Math.max(0, user.limit_gb - usedGb) : null);
+					const splitItem = function(label, val, ltr) { return '<div class="bw-traffic-item"><span class="bw-traffic-label">' + label + '</span><span class="bw-traffic-value"' + (ltr ? ' dir="ltr"' : '') + '>' + val + '</span></div>'; };
+					const trafficHtml = '<div class="bw-traffic-split" aria-label="تفکیک ترافیک">'
+						+ splitItem('ثنایی', hasXuiLink ? fmtVolGb(splitXuiGb) : 'بدون لینک', hasXuiLink)
+						+ splitItem('لوکال', fmtVolGb(splitLocalGb), true)
+						+ splitItem('مجموع', fmtVolGb(splitTotalGb), true)
+						+ splitItem('باقی‌مانده', splitRemainGb == null ? 'نامحدود' : fmtVolGb(splitRemainGb), splitRemainGb != null)
 						+ '</div>';
 					const resetBtn = function(action, label) { return '<button type="button" data-user="' + encodeURIComponent(user.username) + '" data-action="' + action + '" onclick="resetUserData(this.dataset.user, this.dataset.action)" title="ریست ' + label + '" aria-label="ریست ' + label + ' کاربر" class="bw-metric-reset">ریست</button>'; };
 					const metricBar = function(percent, danger) { return '<div class="bw-metric-track"><div class="bw-metric-fill' + (danger ? ' bw-danger-fill' : '') + '" style="width:' + Math.max(0, Math.min(100, percent)) + '%"></div></div>'; };
@@ -19037,11 +19073,11 @@ async function executeRocketCreate() {
 						const limitPercent = Math.min((usedGb / user.limit_gb) * 100, 100);
 						volumeHtml = '<div class="bw-metric"><div class="bw-metric-head"><span class="bw-metric-label">حجم</span>' + resetBtn('volume', 'حجم') + '</div>'
 							+ '<div class="bw-metric-value" dir="ltr">' + fmtVolGb(usedGb) + ' / ' + fmtVolGb(user.limit_gb) + '</div>'
-							+ '<div class="bw-metric-sub">مصرف از کل حجم</div>' + metricBar(limitPercent, limitPercent >= 90) + splitHtml + '</div>';
+							+ '<div class="bw-metric-sub">مصرف از کل حجم</div>' + metricBar(limitPercent, limitPercent >= 90) + '</div>';
 					} else {
 						volumeHtml = '<div class="bw-metric"><div class="bw-metric-head"><span class="bw-metric-label">حجم</span>' + resetBtn('volume', 'حجم') + '</div>'
 							+ '<div class="bw-metric-value" dir="ltr">' + fmtVolGb(usedGb) + '</div>'
-							+ '<div class="bw-metric-sub">نامحدود</div>' + metricBar(100, false) + splitHtml + '</div>';
+							+ '<div class="bw-metric-sub">نامحدود</div>' + metricBar(100, false) + '</div>';
 					}
 					let expiryHtml = '';
 					if (user.expiry_days) {
@@ -19265,7 +19301,7 @@ async function executeRocketCreate() {
 							'<div class="bw-flags-slot">' + (locBadge || '<span class="bw-mini-chip">بدون لوکیشن</span>') + (xuiBadge || '') + '</div>' +
 							'<div class="bw-sync-state">' + qSyncState + '</div>' +
 						'</div>' +
-						'<div class="bw-card-metrics">' + volumeHtml + expiryHtml + reqHtml + onlineHtml + '</div>' +
+						'<div class="bw-card-metrics">' + volumeHtml + expiryHtml + reqHtml + onlineHtml + '</div>' + trafficHtml +
 						'<div class="bw-card-meta">' +
 							'<span class="bw-meta-group"><span class="bw-meta-label">پروتکل:</span>' + protoHtml + '</span>' +
 							'<span class="bw-meta-group"><span class="bw-meta-label">پورت‌ها:</span>' + portsHtml + '</span>' +
@@ -23205,8 +23241,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.46.3';
+		const CURRENT_VERSION = '1.47.0';
 		const CHANGELOG = {
+			'1.47.0': 'تفکیک ترافیک کارت کاربر لوکال با محاسبه سمت سرور در هر دو نما، پروکسی‌های VIP تازه upstream برای کشورهای جدید و به‌روزشده بدون بازنویسی خودکار کاربران، کلاینت‌های ArasClient و incy، تنظیم پیشرفته تعویض خودکار در ساخت تک‌مکانه هماهنگ با پروفایل سراسری، انتخاب همه این صفحه در موبایل با وضعیت نیمه‌انتخاب‌شده و وضعیت گرافیکی سلامت پروکسی تلگرام؛ ثنایی فقط‌خواندنی ماند',
 			'1.46.3': 'رفع بازشدن خودکار پاپ‌آپ تغییر کاربر کلی و همگام‌سازی هنگام رفرش و جابه‌جایی بخش‌ها؛ کار فعال فقط نشانگر بالای صفحه و وضعیت صفحه پروکسی‌ها را به‌روز می‌کند و پاپ‌آپ فقط با کلیک دستی باز می‌شود، پیشرفت و توقف و ادامه و برگرداندن حفظ شد',
 			'1.46.2': 'بخش کنترل و اعمال پروکسی‌ها ساده و گرافیکی شد: جریان سه‌مرحله‌ای آماده‌سازی و انتخاب کاربران و بررسی و اعمال، پیدا کردن خودکار در پاپ‌آپ با کارت منبع و انتخاب کشور با چیپ پرچم‌دار، کارت‌های بزرگ دامنه، یک دکمه اصلی بررسی و اعمال با کارت آماری و هشدار، پیشرفت و توقف و ادامه و تلاش دوباره و برگرداندن داخل همان صفحه و دکمه چسبان موبایل؛ پروفایل و ایمنی و ثنایی فقط‌خواندنی حفظ شد',
 			'1.46.1': 'اصلاح طراحی کارت کاربران در موبایل و تبلت و انتقال عین بخش پروکسی ادیتور کلاینت لوکال به صفحه پروکسی‌ها با همان ظاهر و مکانیسم، پیش‌نویس پروفایل تا زمان اعمال و حفظ دامنه و برگرداندن',
@@ -24526,6 +24563,7 @@ async function fetchAndLoadProxy() {
 					</div>
 					<div class="flex flex-col gap-1.5">
 						<a data-app-id="android-pattng" href="https://github.com/patterniha/PattNG/releases/latest" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-green-300 dark:border-green-800 px-2 py-1.5 rounded text-[10px] font-bold text-green-700 dark:text-green-400 hover:border-green-500 dark:hover:border-green-500 transition shadow-sm"><span>PattNG (پیشنهادی)</span><span class="text-green-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="android-aras" href="https://github.com/ArasTey/ArasClient/releases/latest" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>ArasClient</span><span class="text-gray-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
 						<a data-app-id="android-v2rayng" href="https://github.com/2dust/v2rayNG/releases/latest" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>v2rayNG</span><span class="text-green-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
 						<a data-app-id="android-happ" href="https://github.com/Happ-proxy/happ-android/releases/latest/download/Happ.apk" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>happ</span><span class="text-green-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
 						<a data-app-id="android-hiddify" href="https://github.com/hiddify/hiddify-app/releases/latest/download/Hiddify-Android-universal.apk" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-green-400 dark:hover:border-green-500 transition shadow-sm"><span>Hiddify</span><span class="text-green-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
@@ -24560,6 +24598,7 @@ async function fetchAndLoadProxy() {
 					</div>
 					<div class="flex flex-col gap-1.5">
 						<a data-app-id="ios-v2box" href="https://apps.apple.com/us/app/v2box-v2ray-client/id6446814690" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>V2Box</span><span class="text-gray-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
+						<a data-app-id="ios-incy" href="https://apps.apple.com/us/app/incy/id6756943388" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>incy</span><span class="text-gray-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
 						<a data-app-id="ios-streisand" href="https://apps.apple.com/us/app/streisand/id6450534064" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>Streisand</span><span class="text-gray-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
 						<a data-app-id="ios-npv" href="https://apps.apple.com/us/app/npv-tunnel/id1629465476" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>NapsternetV</span><span class="text-gray-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
 						<a data-app-id="ios-happ" href="https://apps.apple.com/us/app/happ-proxy-utility/id6504287215" target="_blank" class="flex justify-between items-center bg-white dark:bg-amoled-card border border-gray-100 dark:border-amoled-border px-2 py-1.5 rounded text-[10px] font-semibold text-gray-700 dark:text-zinc-300 hover:border-gray-400 dark:hover:border-gray-500 transition shadow-sm"><span>happ</span><span class="text-gray-500 text-[12px]"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></span></a>
