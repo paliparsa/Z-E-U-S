@@ -14,8 +14,8 @@ for (const fn of ['loadXuiSettings','saveXuiSettings','testXuiConnection','loadX
   assert.ok(src.includes('function ' + fn), 'missing UI fn ' + fn);
 for (const dead of ['toggleInfoModal','toggleSupportModal','closeFreePanelWarning','id="info-modal"','id="support-modal"','free-panel-warning'])
   assert.ok(!src.includes(dead), 'dead ref remains: ' + dead);
-assert.ok(src.includes("CURRENT_VERSION = '1.47.0'") && src.includes('BLUE_WORKER_VERSION = "1.47.0"') && (src.match(/v\$\{BLUE_WORKER_VERSION\}/g) || []).length === 7, 'version 1.39.0 single-source badges');
-for (const needle of ['traffic_breakdown','bw-traffic-split','android-aras','ArasTey/ArasClient','ios-incy','6756943388','bwcr-advanced','bwcr-auto-replace','/api/xui/proxy-profile/auto-replace','در حال تست…','سالم است','خراب است','پاسخ نداد','selectAllCheckbox.indeterminate']) assert.ok(src.includes(needle), 'v1.47.0 missing '+needle);
+assert.ok(src.includes("CURRENT_VERSION = '1.48.0'") && src.includes('BLUE_WORKER_VERSION = "1.48.0"') && (src.match(/v\$\{BLUE_WORKER_VERSION\}/g) || []).length === 7, 'version 1.39.0 single-source badges');
+for (const needle of ['traffic_breakdown','bw-traffic-split','android-aras','ArasTey/ArasClient','ios-incy','6756943388','bwcr-advanced','bwcr-auto-replace','/api/xui/proxy-profile/auto-replace','در حال تست…','سالم است','خراب است','پاسخ نداد','selectAllCheckbox.indeterminate']) assert.ok(src.includes(needle), 'v1.48.0 missing '+needle);
 assert.ok(src.includes('.bw-dash-card{display:flex;flex-direction:column') && src.includes('@media (max-width:1280px){.bw-dash-grid{grid-template-columns:repeat(2') && src.includes('bwDashIn') && src.includes('bw-live-dot') && src.includes('bw-dash-quick-btn') && src.includes("is-open") && src.includes('prefers-reduced-motion'), 'v1.39.0 dashboard polish/animation');
 assert.ok(src.includes('bw-view-switch') && src.includes("bwSetLocalView('row')") && src.includes("bwSetLocalView('card')") && src.includes('blue_worker_local_view') && src.includes('.bw-users-list.bw-view-row{grid-template-columns:minmax(0,1fr)!important') && src.includes('bwUserIn') && src.includes('bwDotPulse') && src.includes('@media (max-width:639px)') && src.includes('prefers-reduced-motion'), 'v1.39.0 local linear default + card toggle + animation');
 assert.ok(src.includes('bw-xui-view-row') && src.includes("bwSetXuiView('row')") && src.includes("bwSetXuiView('card')") && src.includes('blue_worker_xui_view') && src.includes('bwUpdateXuiCategoryCounts') && src.includes('near-volume') && src.includes('external-pending') && src.includes('sanaeiUsedBytes') && src.includes('localUsedBytes') && src.includes('totalUsedBytes') && src.includes('bw-xui-split'), 'v1.39.0 Sanaei linear/card + categories + usage split');
@@ -24,7 +24,7 @@ assert.ok(src.includes('curatedMirrorCountries: ["TR", "AZ", "DE", "NL", "GB", "
 assert.ok((src.match(/linkedQuotaExceeded\(env, username, liveLocalGb\)/g) || []).length >= 2, 'relay connect + heartbeat check linked quota');
 assert.ok(!/2\.4\.[345]/.test(src), 'no old 2.4.x version strings remain');
 assert.ok(!src.includes('checkForUpdates(false)'), 'no auto update check/popup on init');
-for (const v of ['1.1.0','1.2.0','1.3.0','1.4.0','1.4.1','1.5.0','1.5.1','1.5.2','1.5.3','1.5.4','1.6.0','1.6.1','1.6.2','1.6.3','1.6.4','1.7.0','1.8.0','1.8.1','1.8.2','1.8.3','1.9.0','1.9.1','1.10.0','1.10.1','1.10.2','1.11.0','1.11.1','1.12.1','1.12.2','1.13.0','1.14.0','1.15.0','1.16.0','1.17.0','1.17.1','1.18.0','1.19.0','1.20.0','1.21.0','1.22.0','1.23.0','1.24.0','1.25.0','1.25.1','1.25.2','1.25.3','1.25.4','1.25.5','1.25.6','1.26.0','1.27.0','1.28.0','1.29.0','1.30.0','1.31.0','1.32.0','1.33.0','1.34.0','1.34.1','1.34.2','1.35.0','1.35.1','1.36.0','1.36.1','1.36.2','1.36.3','1.37.0','1.37.1','1.38.0','1.38.1','1.39.0','1.40.0','1.41.0','1.41.1','1.42.0','1.43.0','1.44.0','1.45.0','1.46.3','1.47.0']) assert.ok(src.includes("'" + v + "'"), 'changelog missing ' + v);
+for (const v of ['1.1.0','1.2.0','1.3.0','1.4.0','1.4.1','1.5.0','1.5.1','1.5.2','1.5.3','1.5.4','1.6.0','1.6.1','1.6.2','1.6.3','1.6.4','1.7.0','1.8.0','1.8.1','1.8.2','1.8.3','1.9.0','1.9.1','1.10.0','1.10.1','1.10.2','1.11.0','1.11.1','1.12.1','1.12.2','1.13.0','1.14.0','1.15.0','1.16.0','1.17.0','1.17.1','1.18.0','1.19.0','1.20.0','1.21.0','1.22.0','1.23.0','1.24.0','1.25.0','1.25.1','1.25.2','1.25.3','1.25.4','1.25.5','1.25.6','1.26.0','1.27.0','1.28.0','1.29.0','1.30.0','1.31.0','1.32.0','1.33.0','1.34.0','1.34.1','1.34.2','1.35.0','1.35.1','1.36.0','1.36.1','1.36.2','1.36.3','1.37.0','1.37.1','1.38.0','1.38.1','1.39.0','1.40.0','1.41.0','1.41.1','1.42.0','1.43.0','1.44.0','1.45.0','1.46.3','1.47.0','1.48.0']) assert.ok(src.includes("'" + v + "'"), 'changelog missing ' + v);
 // v1.6.3 fragment toggle display: off stays empty/off, on fills defaults
 assert.ok(src.includes('id="frag-status-text"') && src.includes("status.textContent = isOn ? 'روشن' : 'خاموش'"), 'fragment روشن/خاموش status capsule');
 assert.ok(src.includes("fragLenInput.value = user.frag_len || ''") && src.includes("fragIntInput.value = user.frag_int || ''") && !src.includes("fragLenInput.value = user.frag_len || '200-3000'") && !src.includes("fragIntInput.value = user.frag_int || '1-2'"), 'edit load keeps fragment-off inputs empty');
@@ -91,6 +91,8 @@ const db = {
   sync_jobs: [],
   xui_client_snapshot: [],
   panel_sessions: [],
+  subscription_events: [],
+  internal_event_nonces: [],
   _id: 1,
   _reads: 0, _writes: 0, _scanned: 0, _queries: [],
   _resetCounters() { this._reads = 0; this._writes = 0; this._scanned = 0; this._queries = []; },
@@ -99,7 +101,7 @@ const db = {
   // indexed equality/IN lookups scan only matched rows.
   _estimateScanned(sql, results) {
     const q = sql.replace(/\s+/g, ' ');
-    const lens = { users: this.users.length, xui_links: this.xui_links.length, xui_external_queue: this.xui_external_queue.length, settings: this.settings.size, xui_client_snapshot: this.xui_client_snapshot.length, sync_jobs: this.sync_jobs.length, xui_sync_log: this.xui_sync_log.length, xui_retry: this.xui_retry.length, panel_sessions: this.panel_sessions.length };
+    const lens = { users: this.users.length, xui_links: this.xui_links.length, xui_external_queue: this.xui_external_queue.length, settings: this.settings.size, xui_client_snapshot: this.xui_client_snapshot.length, sync_jobs: this.sync_jobs.length, xui_sync_log: this.xui_sync_log.length, xui_retry: this.xui_retry.length, panel_sessions: this.panel_sessions.length, subscription_events: (this.subscription_events||[]).length, internal_event_nonces: (this.internal_event_nonces||[]).length };
     if (/JOIN users/i.test(q)) return lens.xui_links + lens.users;
     const m = q.match(/FROM (\w+)/i);
     if (!m || !(m[1] in lens)) return results.length;
@@ -171,6 +173,11 @@ const db = {
       const row = { client_email: b[0], kind: b[1], retry_count: 1, next_retry_at: b[2], last_error: b[3], updated_at: b[4] };
       this.xui_retry.push(row); return [{ retry_count: 1, next_retry_at: row.next_retry_at }];
     }
+    if (s.includes('FROM subscription_events WHERE event_id = ?')) return this.subscription_events.filter(r => r.event_id === b[0]);
+    if (s.includes('FROM subscription_events')) return [...this.subscription_events].sort((a,b2)=>(b2.created_at||0)-(a.created_at||0)).slice(0,20);
+    if (s.includes('FROM internal_event_nonces WHERE nonce = ?')) return this.internal_event_nonces.filter(r => r.nonce === b[0]);
+    if (s.includes('FROM xui_links WHERE sub_id = ?')) return this.xui_links.filter(l => l.sub_id === b[0]);
+    if (s.includes('FROM xui_links WHERE subscription_id = ?')) return this.xui_links.filter(l => l.subscription_id === b[0]);
     if (s.includes('SELECT DISTINCT username FROM xui_links')) return [...new Set(this.xui_links.map(l => l.username))].map(username => ({ username }));
     if (s.includes('FROM xui_links l JOIN users u ON')) return this.xui_links.filter(l => (b[0] && l.client_email === b[1]) || (b[2] && l.sub_id === b[3])).map(l => { const u = this.users.find(x => x.username === l.username); return u ? { username: l.username, local_baseline_gb: l.local_baseline_gb, counted_bytes: l.counted_bytes, client_used_bytes: l.client_used_bytes, local_used_gb: u.local_used_gb } : null; }).filter(Boolean).slice(0, 1);
     if (s.includes('JOIN users u ON')) return this.xui_links.map(l => { const u = this.users.find(x => x.username === l.username); return u ? { ...u, ...l } : null; }).filter(Boolean);
@@ -294,6 +301,8 @@ const db = {
     if (s.startsWith('UPDATE xui_client_snapshot SET up = ?')) { const r0 = this.xui_client_snapshot.find(x => x.email === b[2] && x.panel_base === b[3]); if (r0) { r0.up = b[0]; r0.down = b[1]; return { meta: { changes: 1 } }; } return { meta: { changes: 0 } }; }
     if (s.startsWith('DELETE FROM xui_client_snapshot')) { this.xui_client_snapshot = this.xui_client_snapshot.filter(r => !(r.email === b[0] && r.panel_base === b[1])); return {}; }
     if (s.startsWith('INSERT INTO xui_links')) { genericInsert('xui_links', this.xui_links); return {}; }
+    if (s.startsWith('INSERT INTO subscription_events')) { genericInsert('subscription_events', this.subscription_events); return {}; }
+    if (s.startsWith('INSERT INTO internal_event_nonces')) { genericInsert('internal_event_nonces', this.internal_event_nonces); return {}; }
     const genericUpdate = (table, arr) => {
       const m = s.match(new RegExp('UPDATE ' + table + ' SET (.+) WHERE (.+)$'));
       if (!m) return false;
@@ -314,7 +323,7 @@ const db = {
     if (s.startsWith('UPDATE xui_links SET last_up = 0') && s.includes('local_baseline_gb')) { for (const l of this.xui_links) if (l.client_email === b[2]) { l.last_up = 0; l.last_down = 0; l.client_used_bytes = 0; l.client_total_bytes = b[0]; l.local_baseline_gb = b[1]; } return {}; }
     if (s.startsWith('UPDATE xui_links SET last_up = 0')) { for (const l of this.xui_links) if (l.client_email === b[0]) { l.last_up = 0; l.last_down = 0; l.client_used_bytes = 0; } return {}; }
     if (s.startsWith('UPDATE xui_links SET local_baseline_gb')) { for (const l of this.xui_links) if (l.client_email === b[4]) { l.local_baseline_gb = b[0]; l.client_total_bytes = b[1]; l.client_used_bytes = b[2]; l.counted_bytes = b[3]; } return {}; }
-    if (s.startsWith('UPDATE xui_links SET last_up') && s.includes('AND last_up = ? AND last_down = ?')) { const l = this.xui_links.find(x => x.id === b[8]); if (l && (l.last_up || 0) === b[9] && (l.last_down || 0) === b[10]) { l.last_up = b[0]; l.last_down = b[1]; l.sub_id = b[2]; l.inbound_ids = b[3]; l.local_baseline_gb = b[4]; l.client_total_bytes = b[5]; l.client_used_bytes = b[6]; l.counted_bytes = b[7]; l.missing_since = 0; return { meta: { changes: 1 } }; } return { meta: { changes: 0 } }; }
+    if (s.startsWith('UPDATE xui_links SET last_up') && s.includes('AND last_up = ? AND last_down = ?')) { const l = this.xui_links.find(x => x.id === b[11]); if (l && (l.last_up || 0) === b[12] && (l.last_down || 0) === b[13]) { l.last_up = b[0]; l.last_down = b[1]; l.sub_id = b[2]; l.inbound_ids = b[3]; l.local_baseline_gb = b[4]; l.client_total_bytes = b[5]; l.client_used_bytes = b[6]; l.counted_bytes = b[7]; l.client_enable = b[8]; l.client_expiry_time = b[9]; l.disable_reason = b[10]; l.missing_since = 0; return { meta: { changes: 1 } }; } return { meta: { changes: 0 } }; }
     if (s.startsWith('UPDATE xui_links SET last_up')) { const l = this.xui_links.find(x => x.id === b[8]); if (l) { l.last_up = b[0]; l.last_down = b[1]; l.sub_id = b[2]; l.inbound_ids = b[3]; l.local_baseline_gb = b[4]; l.client_total_bytes = b[5]; l.client_used_bytes = b[6]; l.counted_bytes = b[7]; l.missing_since = 0; } return {}; }
     if (s.startsWith('UPDATE xui_links SET username = ?, managed = 0')) { const l = this.xui_links.find(x => x.client_email === b[2]); if (l) { l.username = b[0]; l.managed = 0; l.local_baseline_gb = b[1]; l.external_sub_state = ''; l.external_sub_retry_at = 0; l.external_sub_format = 0; } return {}; }
     if (s.startsWith('UPDATE users SET used_gb = MAX(COALESCE(local_used_gb')) { const u = this.users.find(x => x.username === b[2]); if (u) { u.used_gb = Math.max(u.local_used_gb || 0, (u.used_gb || 0) - b[0]); u.xui_used_gb = Math.max(0, (u.xui_used_gb || 0) - b[1]); } return {}; }
@@ -341,7 +350,7 @@ const db = {
     if (s.includes('UPDATE users SET used_gb = used_gb + ?')) { const u = this.users.find(x => x.username === b[2]); if (u) { u.used_gb += b[0]; u.lifetime_used_gb += b[1]; } return {}; }
     if (s.includes('UPDATE users SET is_active = 0, xui_quota_disabled = 1')) { const u = this.users.find(x => x.username === b[0]); if (u) { u.is_active = 0; u.xui_quota_disabled = 1; } return {}; }
     if (s.includes('UPDATE users SET is_active = 1, xui_quota_disabled = 0')) { const u = this.users.find(x => x.username === b[0]); if (u) { u.is_active = 1; u.xui_quota_disabled = 0; } return {}; }
-    if (s.includes('UPDATE users SET is_active = CASE')) { const u = this.users.find(x => x.username === b[0]); if (u) { u.is_active = u.is_active === 1 ? 0 : 1; u.xui_quota_disabled = 0; } return {}; }
+    if (s.includes('UPDATE users SET is_active = CASE')) { const u = this.users.find(x => x.username === b[0]); if (u) { u.disable_reason = u.is_active === 1 ? 'manual' : ''; u.is_active = u.is_active === 1 ? 0 : 1; u.xui_quota_disabled = 0; } return {}; }
     if (s.includes('UPDATE users SET used_gb = 0, local_used_gb = 0, xui_used_gb = 0, is_active = 1 WHERE username = ?')) { const u = this.users.find(x => x.username === b[0]); if (u) { u.used_gb = 0; u.local_used_gb = 0; u.xui_used_gb = 0; u.is_active = 1; } return {}; }
     if (s.startsWith('UPDATE users SET username = ?') && s.includes('frag_len = ?')) { const u = this.users.find(x => x.username === b[36]); if (u) { u.username = b[0]; u.last_frag_len = b[33]; u.last_frag_int = b[34]; u.last_ech = b[35]; u.limit_gb = b[1]; u.expiry_days = b[2]; u.tls = b[5]; u.port = b[6]; u.fingerprint = b[7]; u.frag_len = b[12]; u.frag_int = b[13]; u.advanced_frag = b[14]; u.ech = b[17]; u.user_socks5 = b[19]; u.user_proxy_ip = b[20]; u.rotate_time = b[24]; u.start_on_first_connect = b[28]; u.enable_direct = b[29]; if (b[30] != null) u.connection_type = b[31]; } return {}; }
     if (s.startsWith('UPDATE users SET sort_order = (SELECT COUNT(*)')) { [...this.users].sort((a, b2) => (a.id || 0) - (b2.id || 0)).forEach((u, i) => { if (u.sort_order == null) u.sort_order = (i + 1) * 1000; }); return {}; }
@@ -705,7 +714,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   let parseOk = scripts.length > 0 && dashJs1254.length > 300000;
   for (const sc of [...scripts, dashJs1254]) { try { new vm.Script(sc); } catch (e) { parseOk = false; console.error('dashboard script parse fail:', e.message); } }
   ok('authenticated dashboard scripts parse (inline shell + dashboard.js asset)', panelStatus1254 === 200 && r.status === 200 && parseOk && text.includes('pattng-info-modal') && text.includes('xui-users-section') && text.includes('xui-client-modal'));
-  ok('dashboard shows v1.39.0, versioned assets, no Sortable/QR in head, Tailwind kept', text.includes('v1.47.0') && dashJsUrl1254 === '/panel-assets/1.47.0/dashboard.js' && dashCssUrl1254 === '/panel-assets/1.47.0/dashboard.css' && !text.includes('sortablejs') && !text.includes('qr-code-styling') && text.includes('cdn.tailwindcss.com') && !text.includes('>v1.8.1<') && !text.includes('>v1.8.0<') && text.includes('id="frag-status-text"') && !/2\.4\.[345]/.test(text) && !dashJs1254.includes('checkForUpdates(false)'));
+  ok('dashboard shows v1.39.0, versioned assets, no Sortable/QR in head, Tailwind kept', text.includes('v1.48.0') && dashJsUrl1254 === '/panel-assets/1.48.0/dashboard.js' && dashCssUrl1254 === '/panel-assets/1.48.0/dashboard.css' && !text.includes('sortablejs') && !text.includes('qr-code-styling') && text.includes('cdn.tailwindcss.com') && !text.includes('>v1.8.1<') && !text.includes('>v1.8.0<') && text.includes('id="frag-status-text"') && !/2\.4\.[345]/.test(text) && !dashJs1254.includes('checkForUpdates(false)'));
   const handlerNames = [...new Set([...text.matchAll(/\bon(?:click|change|input|submit)="([A-Za-z_$][\w$]*)\s*\(/g)].map(m => m[1]))];
   const allScripts = scripts.join('\n') + '\n' + dashJs1254;
   const missing = handlerNames.filter(n => !new RegExp('(function\\s+' + n + '\\s*\\()|(window\\.' + n + '\\s*=)|((?:const|let|var)\\s+' + n + '\\s*=)|(^|\\n)\\s*' + n + '\\s*=\\s*(?:async\\s*)?(?:function|\\()').test(allScripts));
@@ -1735,9 +1744,9 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   const judyLimitBefore = judy111.limit_gb;
   extraClients.get('judy@xui').client.totalGB = 99 * GB;
   await worker.scheduled({}, env, ctx);
-  ok('cron no-new: no provision/quota writes, external queue drains at most 3',
+  ok('cron no-new: no provision, external queue drains at most 3, v1.48 mirror quota follows Sanaei without manual sync',
     db.users.length === usersBefore && db.xui_links.length === linksBefore && externalPosts.length - postsBefore111 <= 3
-    && judy111.limit_gb === judyLimitBefore && Number(db.settings.get('xui_last_check_at')) > 0);
+    && judy111.limit_gb === 99 && Number(db.settings.get('xui_last_check_at')) > 0);
   // cron: new client detected + provisioned with clean-IP list + external
   db.settings.set('xui_external_sub_unsupported_until', '0');
   extraClients.set('new111@xui', { client: { email: 'new111@xui', subId: 'new111sub', enable: true, totalGB: GB, expiryTime: 0, id: 'new111-uuid', externalLinks: [] }, inboundIds: [7], up: 0, down: 0 });
@@ -1761,7 +1770,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   r = await rawCall('/panel'); text = await r.text();
   ok('login redesign: glass card, logo/version, autofocus, reduced-motion, no WebGL waves',
     r.status === 200 && text.includes('id="auth-card"') && text.includes('auth-card') && text.includes('Blue Worker')
-    && text.includes('v1.47.0') && text.includes('autofocus') && text.includes('prefers-reduced-motion')
+    && text.includes('v1.48.0') && text.includes('autofocus') && text.includes('prefers-reduced-motion')
     && text.includes('id="password-toggle"') && text.includes('id="login-error"') && !text.includes('three.min.js'));
   ok('setup page consistent redesign markers', (src.match(/id="auth-card"/g) || []).length === 2 && src.includes('id="setup-error"') && src.includes("togglePasswordVisibility('confirm-password'"));
   const vm111 = await import('node:vm');
@@ -1907,7 +1916,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   const header113 = text.slice(hStart, hEnd);
   ok('topbar: sticky flat bar, logo/name/version, no Zeus look/text/emoji/stretched letters',
     r.status === 200 && hStart >= 0 && header113.includes('class="bw-topbar"') && header113.includes('bw-logo')
-    && header113.includes('Blue Worker') && header113.includes('id="panel-version"') && header113.includes('v1.47.0')
+    && header113.includes('Blue Worker') && header113.includes('id="panel-version"') && header113.includes('v1.48.0')
     && !/zeus/i.test(header113) && !header113.includes('زئوس') && !header113.includes('⚡') && !header113.includes('پـ')
     && src.includes('.bw-topbar{position:sticky;top:0') && !/zoom\s*:/.test(src) && !header113.includes('backdrop-blur') && !header113.includes('shadow'));
   const headerIds = [...header113.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
@@ -2074,7 +2083,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     && src.includes('if (document.hidden) return;') && src.includes("document.addEventListener('visibilitychange'")
     && src.includes('Date.now() - (window.lastUsersStatsAt || 0) >= 60000') && src.includes("stats=' + (wantStats ? '1' : '0')"));
   ok('v1.15 server: indexes, schema gate, settings cache, queue due/count, no sync_jobs poll',
-    src.includes('idx_users_uuid_unique') && src.includes('idx_users_trojan_hash') && src.includes('BLUE_WORKER_SCHEMA_VERSION = 11')
+    src.includes('idx_users_uuid_unique') && src.includes('idx_users_trojan_hash') && src.includes('BLUE_WORKER_SCHEMA_VERSION = 12')
     && src.includes('XUI_SETTINGS_CACHE') && src.includes('SELECT 1 AS due FROM xui_external_queue WHERE next_attempt_at <= ?')
     && src.includes('COUNT(*) AS total FROM xui_external_queue') && !src.includes('FROM sync_jobs WHERE username IN')
     && src.includes('proxy_countries') && src.includes('xui_last_sync_status'));
@@ -2340,7 +2349,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
 {
   const auth171 = { Cookie: sessionCookie };
   ok('v1.17.1 wiring: schema v5 heal, usage-first cron, background propagation',
-    src.includes('BLUE_WORKER_SCHEMA_VERSION = 11') && src.includes('seedGb')
+    src.includes('BLUE_WORKER_SCHEMA_VERSION = 12') && src.includes('seedGb')
     && src.indexOf('syncUsageCron(env, { cfg, sync, clients: cronClients })') < src.indexOf('detectNewClients(env, { source: "cron"')
     && src.includes('propagateLocalChange(env, username, host, ctx = null)')
     && src.includes('last_up = -1, last_down = -1')
@@ -2482,8 +2491,8 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   const auth119 = { headers: { Cookie: sessionCookie } };
   const json119 = (method, body) => ({ method, headers: { 'Content-Type': 'application/json', Cookie: sessionCookie }, body: JSON.stringify(body) });
   ok('v1.19 schema v6 counted_bytes + missing_since + backup cols',
-    src.includes('BLUE_WORKER_SCHEMA_VERSION = 11') && src.includes('{ name: "counted_bytes"') && src.includes('{ name: "missing_since"')
-    && src.includes('"counted_bytes","missing_since"]'));
+    src.includes('BLUE_WORKER_SCHEMA_VERSION = 12') && src.includes('{ name: "counted_bytes"') && src.includes('{ name: "missing_since"')
+    && src.includes('"counted_bytes","missing_since","disable_reason","client_expiry_time","event_sequence","event_occurred_at","subscription_id"]'));
   ok('v1.19 reliable flush: subtract cache only after write + cron awaits flush/auto-reset',
     (src.match(/GLOBAL_TRAFFIC_CACHE\.set\((?:uname|username), Math\.max\(0, \(GLOBAL_TRAFFIC_CACHE\.get\((?:uname|username)\) \|\| 0\) - (?:cachedBytes|toCommit)\)\)/g) || []).length === 3
     && src.includes('await flushExpiredTraffic(env)') && src.includes('await checkAutoResets(env, ctx)'));
@@ -3547,7 +3556,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     && src.includes('zone.status === "active"'));
   // authenticated dashboard still renders with the new version badge
   r = await call('/panel'); text = await r.text();
-  ok('authenticated dashboard renders v1.39.0 after recovery', r.status === 200 && text.includes('v1.47.0') && text.includes('id="panel-version"'));
+  ok('authenticated dashboard renders v1.39.0 after recovery', r.status === 200 && text.includes('v1.48.0') && text.includes('id="panel-version"'));
 }
 
 
@@ -3558,28 +3567,28 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   const shellCache1254 = r.headers.get('Cache-Control') || '';
   ok('panel shell: authenticated HTML no-store, versioned asset links, no inline dashboard JS/CSS bulk',
     r.status === 200 && shellCache1254.includes('no-store')
-    && text.includes('/panel-assets/1.47.0/dashboard.js') && text.includes('/panel-assets/1.47.0/dashboard.css')
+    && text.includes('/panel-assets/1.48.0/dashboard.js') && text.includes('/panel-assets/1.48.0/dashboard.css')
     && !text.includes('function renderFilteredUsers') && !text.includes('/* v1.25.2 desktop readability')
     && text.length < 300000);
-  r = await call('/panel-assets/1.47.0/dashboard.js', auth1254); const js1254 = await r.text();
+  r = await call('/panel-assets/1.48.0/dashboard.js', auth1254); const js1254 = await r.text();
   const jsHead1254 = [r.status, r.headers.get('Content-Type') || '', r.headers.get('Cache-Control') || '', r.headers.get('Vary') || ''];
-  r = await call('/panel-assets/1.47.0/dashboard.css', auth1254); const css1254 = await r.text();
+  r = await call('/panel-assets/1.48.0/dashboard.css', auth1254); const css1254 = await r.text();
   const cssHead1254 = [r.status, r.headers.get('Content-Type') || '', r.headers.get('Cache-Control') || ''];
   ok('dashboard assets: private immutable cache, correct types, real JS/CSS bodies',
     jsHead1254[0] === 200 && jsHead1254[1].includes('javascript') && jsHead1254[2] === 'private, max-age=31536000, immutable' && jsHead1254[3].includes('Cookie')
     && cssHead1254[0] === 200 && cssHead1254[1].includes('text/css') && cssHead1254[2] === 'private, max-age=31536000, immutable'
     && js1254.length > 300000 && js1254.includes('function renderFilteredUsers') && js1254.includes('bwEnsureUsersSortable')
     && css1254.length > 20000 && css1254.includes('/* v1.25.2 desktop readability'));
-  r = await rawCall('/panel-assets/1.47.0/dashboard.js'); await r.text();
+  r = await rawCall('/panel-assets/1.48.0/dashboard.js'); await r.text();
   const noSessJs1254 = r.status;
-  r = await rawCall('/panel-assets/1.47.0/dashboard.css'); await r.text();
+  r = await rawCall('/panel-assets/1.48.0/dashboard.css'); await r.text();
   const noSessCss1254 = r.status;
-  r = await rawCall('/panel-assets/1.47.0/dashboard.js', { headers: { Cookie: 'panel_session=' + 'x'.repeat(64) } }); await r.text();
+  r = await rawCall('/panel-assets/1.48.0/dashboard.js', { headers: { Cookie: 'panel_session=' + 'x'.repeat(64) } }); await r.text();
   ok('dashboard assets: valid session only (no session / bogus session rejected)',
     noSessJs1254 === 401 && noSessCss1254 === 401 && r.status === 401);
   r = await call('/panel-assets/1.25.3/dashboard.js', auth1254); await r.text();
   const oldVer1254 = r.status;
-  r = await call('/panel-assets/1.47.0/other.js', auth1254); await r.text();
+  r = await call('/panel-assets/1.48.0/other.js', auth1254); await r.text();
   ok('dashboard assets: stale version / unknown asset 404', oldVer1254 === 404 && r.status === 404);
   // login head: no Sortable/QR, Tailwind unchanged
   r = await rawCall('/panel'); text = await r.text();
@@ -3811,11 +3820,11 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     && db.xui_links.some(l => l.client_email === 'ordmirror1255@xui' && l.managed === 1));
   // UI contract: manual option + persisted sort + dashboard parse/handlers
   r = await call('/panel'); text = await r.text();
-  const dashJs1255 = await (await call('/panel-assets/1.47.0/dashboard.js')).text();
+  const dashJs1255 = await (await call('/panel-assets/1.48.0/dashboard.js')).text();
   let dashParse1255 = true;
   try { new Function(dashJs1255); } catch (e) { dashParse1255 = false; }
   ok('manual order UI: option, persisted sort value, drag/save handlers, dashboard JS parses',
-    text.includes('v1.47.0') && dashJs1255.includes('<option value="manual">ترتیب دستی</option>') === false
+    text.includes('v1.48.0') && dashJs1255.includes('<option value="manual">ترتیب دستی</option>') === false
     && src.includes('<option value="manual">ترتیب دستی</option>')
     && dashJs1255.includes("'manual'") && dashJs1255.includes('bwUsersManualSortActive')
     && dashJs1255.includes('/api/users/order') && dashJs1255.includes('bwSaveUsersManualOrder')
@@ -3829,12 +3838,12 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   const critAt1256 = text.indexOf('id="bw-modal-critical"');
   const crit1256 = critAt1256 >= 0 ? text.slice(critAt1256, text.indexOf('</style>', critAt1256)) : '';
   ok('critical modal style inline in panel head before Tailwind and dashboard.css',
-    r.status === 200 && text.includes('v1.47.0') && critAt1256 >= 0
+    r.status === 200 && text.includes('v1.48.0') && critAt1256 >= 0
     && critAt1256 < text.indexOf('cdn.tailwindcss.com')
-    && critAt1256 < text.indexOf('/panel-assets/1.47.0/dashboard.css')
+    && critAt1256 < text.indexOf('/panel-assets/1.48.0/dashboard.css')
     && crit1256.includes('div[id$="-modal"]{position:fixed;inset:0;opacity:0;visibility:hidden;pointer-events:none;background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}')
     && crit1256.includes('div[id$="-modal"].bw-modal-open{opacity:1;visibility:visible;pointer-events:auto;background:rgba(0,0,0,.75)!important;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}'));
-  const css1256 = await (await call('/panel-assets/1.47.0/dashboard.css')).text();
+  const css1256 = await (await call('/panel-assets/1.48.0/dashboard.css')).text();
   const closedRule1256 = (css1256.match(/div\[id\$="-modal"\]\{[^}]*\}/) || [''])[0];
   const openRule1256 = (css1256.match(/div\[id\$="-modal"\]\.bw-modal-open\{[^}]*\}/) || [''])[0];
   ok('dashboard CSS: closed modal fixed/hidden/no blur, open modal dark+blur, visibility after close fade',
@@ -3846,7 +3855,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     && openRule1256.includes('opacity:1') && openRule1256.includes('visibility:visible')
     && openRule1256.includes('pointer-events:auto') && openRule1256.includes('background:rgba(0,0,0,.75)!important')
     && openRule1256.includes('backdrop-filter:blur(6px)'));
-  const js1256 = await (await call('/panel-assets/1.47.0/dashboard.js')).text();
+  const js1256 = await (await call('/panel-assets/1.48.0/dashboard.js')).text();
   let parse1256 = true;
   try { new Function(js1256); } catch (e) { parse1256 = false; }
   ok('dashboard JS parses; modal manager handlers intact (open/close/Escape/backdrop)',
@@ -3863,7 +3872,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   const frameHtml126 = text.slice(frameStart126, text.indexOf('id="xui-users-section"', frameStart126));
   const css126 = src.slice(src.indexOf('/* v1.26.0 redesign step 1'), src.indexOf('</style>', src.indexOf('/* v1.26.0 redesign step 1')));
   ok('v1.26 header: one flat frame, labeled tools, ghost syncs, one primary add, search clear + labeled selects',
-    text.includes('v1.47.0') && frameHtml126.includes('bw-local-frame') && !frameHtml126.includes('<table')
+    text.includes('v1.48.0') && frameHtml126.includes('bw-local-frame') && !frameHtml126.includes('<table')
     && ['مستقیم', 'لوکیشن', 'تک‌لوکیشن', 'مولتی‌لوکیشن', 'پروکسی تلگرام', 'افزودن کاربر', 'همه این صفحه'].every(x => frameHtml126.includes(x))
     && (frameHtml126.match(/bw-tool-primary/g) || []).length === 1
     && frameHtml126.includes('id="search-clear-btn"') && frameHtml126.includes('bw-control-label')
@@ -3985,7 +3994,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
       apiS126.bwAttachUsersSortable() === true && opts126.handle === '.drag-handle'
       && opts126.ghostClass === 'bw-drag-ghost' && opts126.chosenClass === 'bw-drag-chosen');
   }
-  const js126 = await (await call('/panel-assets/1.47.0/dashboard.js', { headers: { Cookie: sessionCookie } })).text();
+  const js126 = await (await call('/panel-assets/1.48.0/dashboard.js', { headers: { Cookie: sessionCookie } })).text();
   let parse126 = true; try { new Function(js126); } catch (e) { parse126 = false; }
   ok('v1.26 dashboard JS parses, local handlers present, popup untouched markers kept',
     parse126 && js126.includes('function bwUpdateLocalListMeta') && js126.includes('function bwClearLocalFilters')
@@ -4000,7 +4009,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   const modalHtml127 = text.slice(mStart127, text.indexOf('id="ip-scanner-modal"', mStart127));
   const css127 = src.slice(src.indexOf('/* v1.27.0 redesign step 2'), src.indexOf('</style>', src.indexOf('/* v1.27.0 redesign step 2')));
   ok('v1.27 header/tabs/footer: summary, renamed tabs, ops tab hidden in create, one save, no duplicate',
-    text.includes('v1.47.0') && modalHtml127.includes('id="bw-edit-summary"') && modalHtml127.includes('id="bw-edit-status"')
+    text.includes('v1.48.0') && modalHtml127.includes('id="bw-edit-summary"') && modalHtml127.includes('id="bw-edit-status"')
     && modalHtml127.includes('id="bw-edit-dirty"') && modalHtml127.includes('تغییرات ذخیره‌نشده')
     && ['مشخصات و محدودیت‌ها', 'شبکه و فرگمنت', 'پروکسی و ثنایی', 'عملیات و لینک‌ها'].every(x => modalHtml127.includes(x))
     && modalHtml127.includes('id="tab-btn-operations"') && modalHtml127.includes('user-modal-tab-btn hidden')
@@ -4120,7 +4129,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     && src.includes('id="quick-settings-modal"') && src.includes('function openQuickSettings')
     && src.includes("bwEditFieldError('tab-user-info', 'input-name', 'bw-err-input-name'")
     && !src.includes("alert('⚠️ وارد کردن نام کاربری"));
-  const js127 = await (await call('/panel-assets/1.47.0/dashboard.js', { headers: { Cookie: sessionCookie } })).text();
+  const js127 = await (await call('/panel-assets/1.48.0/dashboard.js', { headers: { Cookie: sessionCookie } })).text();
   let parse127 = true; try { new Function(js127); } catch (e) { parse127 = false; }
   ok('v1.27 dashboard JS parses, edit ops + modal manager handlers present',
     parse127 && js127.includes('function bwEditRenderSummary') && js127.includes('function bwEditDelete')
@@ -4135,7 +4144,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   const xuiHtml128 = text.slice(xStart128, text.indexOf('id="xui-client-modal"', xStart128));
   const css128 = src.slice(src.indexOf('/* v1.28.0 redesign step 3'), src.indexOf('</style>', src.indexOf('/* v1.28.0 redesign step 3')));
   ok('v1.28 header: Sanaei inside shared frame, labeled controls, full filters, freshness + error rows',
-    text.includes('v1.47.0') && text.indexOf('id="users-source-tabs"') < xStart128
+    text.includes('v1.48.0') && text.indexOf('id="users-source-tabs"') < xStart128
     && xuiHtml128.includes('bw-list-scope bw-xui-scope') && xuiHtml128.includes('لیست کلاینت‌های ثنایی')
     && xuiHtml128.includes('id="xui-search-clear-btn"') && xuiHtml128.includes('bw-control-label')
     && ['all','active','inactive','expired-volume','expired-time','expired','pending','linked','unlinked']
@@ -4286,7 +4295,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     && src.includes('xui_client_snapshot') && src.includes('function renderXuiUpdated')
     && src.includes('id="xui-client-modal"') && src.includes('function openXuiClientEdit')
     && !xuiHtml128.includes('client/delete') && !xuiHtml128.includes('client/reset'));
-  const js128 = await (await call('/panel-assets/1.47.0/dashboard.js', { headers: { Cookie: sessionCookie } })).text();
+  const js128 = await (await call('/panel-assets/1.48.0/dashboard.js', { headers: { Cookie: sessionCookie } })).text();
   let parse128 = true; try { new Function(js128); } catch (e) { parse128 = false; }
   ok('v1.28 dashboard JS parses, Sanaei handlers present',
     parse128 && js128.includes('function renderXuiUsersTab') && js128.includes('function bwClearXuiFilters')
@@ -4303,7 +4312,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   const modal129 = text129.slice(mStart129, mEnd129);
   const css129 = src.slice(src.indexOf('/* v1.29.0 redesign step 4'), src.indexOf('</style>', src.indexOf('/* v1.29.0 redesign step 4')));
   ok('v1.29 popup: flat frame, 3 tabs, read-only note, sticky footer, aria dialog',
-    r129.status === 200 && text129.includes('v1.47.0')
+    r129.status === 200 && text129.includes('v1.48.0')
     && modal129.includes('bw-xpop-head') && modal129.includes('role="dialog"') && modal129.includes('aria-modal="true"')
     && modal129.includes('aria-labelledby="xui-client-modal-title"') && modal129.includes('فقط‌خواندنی')
     && modal129.includes('مشخصات و مصرف') && modal129.includes('اینباند و کانفیگ‌ها') && modal129.includes('اتصال لوکال و عملیات')
@@ -4505,7 +4514,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
       && det129.client && Array.isArray(det129.client.inbounds));
     extraClients.delete('manual129');
   }
-  const js129 = await (await call('/panel-assets/1.47.0/dashboard.js', auth129)).text();
+  const js129 = await (await call('/panel-assets/1.48.0/dashboard.js', auth129)).text();
   let parse129 = true; try { new Function(js129); } catch (e) { parse129 = false; }
   ok('v1.29 dashboard JS parses + popup handlers present, snapshot/cron/sync kept',
     parse129 && js129.includes('function bwXuiPopTab') && js129.includes('function moveXuiFromModal')
@@ -4521,7 +4530,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   const modal130 = text130.slice(mStart130, mEnd130);
   const css130 = src.slice(src.indexOf('/* v1.30.0 redesign step 5'), src.indexOf('</style>', src.indexOf('/* v1.30.0 redesign step 5')));
   ok('v1.30 settings: flat frame, 4 tabs/panels, header status, sticky footer, aria dialog',
-    r130.status === 200 && text130.includes('v1.47.0')
+    r130.status === 200 && text130.includes('v1.48.0')
     && modal130.includes('role="dialog"') && modal130.includes('aria-modal="true"') && modal130.includes('aria-labelledby="settings-modal-title"')
     && ['عمومی و ظاهر','ثنایی و همگام‌سازی','امنیت و پشتیبان','سیستم و ابزارها'].every(x => modal130.includes(x))
     && (modal130.match(/role="tab"/g) || []).length === 4 && (modal130.match(/role="tabpanel"/g) || []).length === 4
@@ -4565,7 +4574,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     && modal130.includes('role="switch"') && modal130.includes('settings-clean-ip-shortcut') && !modal130.includes('id="xui-clean-ips"')
     && ['update-modal','token-modal','tg-proxy-modal','placement-modal','pwa-install-modal'].every(id => text130.includes('id="' + id + '" class="bw-settings-child ')));
 
-  const js130asset = await (await call('/panel-assets/1.47.0/dashboard.js', auth130)).text();
+  const js130asset = await (await call('/panel-assets/1.48.0/dashboard.js', auth130)).text();
   // Fake-DOM click/behavior simulation over the real settings handlers.
   const els130 = {}; const calls130 = []; const fetchCalls130 = [];
   let confirm130 = true; let fetchRouter130 = async () => ({ ok: true, status: 200, json: async () => ({ success: true }) });
@@ -4824,7 +4833,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   }
 
   const js130 = js130asset;
-  const cssAsset130 = await (await call('/panel-assets/1.47.0/dashboard.css', auth130)).text();
+  const cssAsset130 = await (await call('/panel-assets/1.48.0/dashboard.css', auth130)).text();
   let parse130 = true; try { new Function(js130); } catch (e) { parse130 = false; }
   ok('v1.30 authenticated dashboard + versioned assets parse + settings handlers present',
     parse130 && cssAsset130.includes('.bw-settings-tab') && js130.includes('function bwSettingsTab')
@@ -4840,7 +4849,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   const qHtml = text131.slice(qStart, qEnd);
   const css131 = src.slice(src.indexOf('/* v1.31.0 redesign step 6'), src.indexOf('/* v1.32.0 redesign step 7'));
   ok('v1.31 quick: lean single screen, no tabs/boxes/duplicate chips, header+rows+footer status/edit',
-    r131.status === 200 && text131.includes('v1.47.0') && qStart >= 0 && qEnd > qStart
+    r131.status === 200 && text131.includes('v1.48.0') && qStart >= 0 && qEnd > qStart
     && !qHtml.includes('role="tab"') && !qHtml.includes('<section') && !qHtml.includes('qm-chip-')
     && qHtml.includes('bw-qm-head') && qHtml.includes('id="qm-user-status"') && qHtml.includes('bw-qm-toggles')
     && qHtml.includes('bw-qm-selects') && qHtml.includes('bw-qm-network') && qHtml.includes('bw-qm-actions')
@@ -5006,8 +5015,8 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     const dd = await rr.json();
     ok('v1.46 server single refresh_proxies closed', rr.status === 400 && dd.success === false);
   }
-  const js131 = await (await call('/panel-assets/1.47.0/dashboard.js', auth131)).text();
-  const cssAsset131 = await (await call('/panel-assets/1.47.0/dashboard.css', auth131)).text();
+  const js131 = await (await call('/panel-assets/1.48.0/dashboard.js', auth131)).text();
+  const cssAsset131 = await (await call('/panel-assets/1.48.0/dashboard.css', auth131)).text();
   let parse131 = true; try { new Function(js131); } catch (e) { parse131 = false; }
   ok('v1.31 authenticated dashboard assets parse + lean quick handlers present',
     parse131 && cssAsset131.includes('.bw-qm-toggle') && js131.includes('function quickModalApplyField')
@@ -5023,7 +5032,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   const sEnd = text132.indexOf('id="user-modal"', sStart);
   const sHtml = text132.slice(sStart, sEnd);
   const css132 = src.slice(src.indexOf('/* v1.32.0 redesign step 7'), src.indexOf('</style>', src.indexOf('/* v1.32.0 redesign step 7')));
-  ok('v1.32 sync: one shared flat popup, header/status/progress/tools/footer, no amber', r132.status === 200 && text132.includes('v1.47.0')
+  ok('v1.32 sync: one shared flat popup, header/status/progress/tools/footer, no amber', r132.status === 200 && text132.includes('v1.48.0')
     && sStart >= 0 && sEnd > sStart && !sHtml.includes('amber') && !sHtml.includes('backdrop-blur') && !sHtml.includes('shadow-2xl')
     && sHtml.includes('bw-ss-head') && sHtml.includes('id="ss-status"') && sHtml.includes('role="progressbar"') && sHtml.includes('aria-valuenow')
     && sHtml.includes('id="ss-time"') && sHtml.includes('id="ss-counters"') && sHtml.includes('id="ss-cooldown"')
@@ -5162,8 +5171,8 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     closedBg132 && els132['single-sync-modal'].classList.contains('pointer-events-auto')
     && src.includes("if (modalId === 'single-sync-modal') { closeSingleSync(); return true; }"));
 
-  const js132 = await (await call('/panel-assets/1.47.0/dashboard.js', auth132)).text();
-  const cssAsset132 = await (await call('/panel-assets/1.47.0/dashboard.css', auth132)).text();
+  const js132 = await (await call('/panel-assets/1.48.0/dashboard.js', auth132)).text();
+  const cssAsset132 = await (await call('/panel-assets/1.48.0/dashboard.css', auth132)).text();
   let parse132 = true; try { new Function(js132); } catch (e) { parse132 = false; }
   ok('v1.32 authenticated dashboard assets parse + sync handlers present',
     parse132 && cssAsset132.includes('.bw-ss-row') && js132.includes('function reopenSyncJob')
@@ -5179,7 +5188,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   const header133 = text133.slice(hStart133, hEnd133);
   const css133 = src.slice(src.indexOf('/* v1.33.0 redesign step 8'), src.indexOf('/* v1.14.0 user lists'));
   ok('v1.33 header: flat B/W, only main row sticky, stats sibling scrolls, mobile non-sticky, no blur/shadow/amber',
-    r133.status === 200 && text133.includes('v1.47.0') && hStart133 >= 0 && hEnd133 > hStart133
+    r133.status === 200 && text133.includes('v1.48.0') && hStart133 >= 0 && hEnd133 > hStart133
     && css133.includes('.bw-topbar{position:sticky;top:0') && css133.includes('background:#fff')
     && css133.includes('html.dark .bw-topbar{background:#000') && !/backdrop-filter|box-shadow|#f59e0b|#d97706/.test(css133)
     && text133.indexOf('</header>') < text133.indexOf('bw-stats-section')
@@ -5306,8 +5315,8 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     && src.includes("if (typeof loadXuiSettings === 'function') loadXuiSettings();")
     && header133.includes('ثنایی: در حال بررسی'));
 
-  const js133 = await (await call('/panel-assets/1.47.0/dashboard.js', auth133)).text();
-  const cssAsset133 = await (await call('/panel-assets/1.47.0/dashboard.css', auth133)).text();
+  const js133 = await (await call('/panel-assets/1.48.0/dashboard.js', auth133)).text();
+  const cssAsset133 = await (await call('/panel-assets/1.48.0/dashboard.css', auth133)).text();
   let parse133 = true; try { new Function(js133); } catch (e) { parse133 = false; }
   ok('v1.33 authenticated dashboard assets parse + header handlers present',
     parse133 && cssAsset133.includes('.bw-tools-menu') && cssAsset133.includes('.bw-sync-slot')
@@ -5321,7 +5330,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   const r136 = await call('/panel', auth136); const text136 = await r136.text();
   const css136 = src.slice(src.indexOf('/* v1.36.0 sidebar layout'), src.indexOf('/* v1.14.0 user lists'));
   ok('v1.36 sidebar: left full-height menu, sections, settings subsections, bottom theme/update/logout, minimal header',
-    r136.status === 200 && text136.includes('v1.47.0') && text136.includes('id="bw-sidebar"')
+    r136.status === 200 && text136.includes('v1.48.0') && text136.includes('id="bw-sidebar"')
     && ['dashboard','local','sanaei','create','sync','tools','settings-general','settings-xui','settings-security','settings-system'].every(k => text136.includes('data-bw-nav="' + k + '"'))
     && text136.indexOf('id="theme-toggle"') > text136.indexOf('bw-sidebar-foot')
     && text136.includes('id="bw-page-title"') && text136.includes('id="bw-sync-indicator"')
@@ -5331,7 +5340,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     && css136.includes('@media (max-width:640px)') && css136.includes('transform:translateX(-105%)')
     && css136.includes('body.bw-sidebar-open .bw-sidebar{transform:translateX(0);visibility:visible;pointer-events:auto}')
     && !/backdrop-filter|box-shadow|#f59e0b|#d97706/.test(css136));
-  const js136 = await (await call('/panel-assets/1.47.0/dashboard.js', auth136)).text();
+  const js136 = await (await call('/panel-assets/1.48.0/dashboard.js', auth136)).text();
   let parse136 = true; try { new Function(js136); } catch (e) { parse136 = false; }
   ok('v1.36 section switch: hash persistence, list tabs wired, settings subsections open modal tab',
     parse136 && js136.includes('function bwShowSection') && js136.includes("history.replaceState(null, '', '#/' + name)")
@@ -5384,7 +5393,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     && bulkCss134.includes('@media (max-width:639px)') && bulkCss134.includes('grid-template-columns:minmax(0,1fr)')
     && bulkCss134.includes('min-height:44px') && bulkCss134.includes('html.dark #bulk-change-modal{--bw-surface:#000')
     && bulkCss134.includes('prefers-reduced-motion') && bulkCss134.includes('box-shadow:none')
-    && src.includes("BLUE_WORKER_SCHEMA_VERSION = 11") && src.includes('last_frag_len') && src.includes('last_ech'));
+    && src.includes("BLUE_WORKER_SCHEMA_VERSION = 12") && src.includes('last_frag_len') && src.includes('last_ech'));
 
   const snap134 = { users: db.users, links: db.xui_links, jobs: db.sync_jobs, queue: db.xui_external_queue, log: db.xui_sync_log, settings: new Map(db.settings) };
   const mkUser134 = (username, extra = {}) => ({ id: 9000 + db.users.length, username, uuid: 'uuid-' + username, limit_gb: null, used_gb: 0, lifetime_used_gb: 0, expiry_days: null, is_active: 1, port: '443', tls: 'on', connection_type: 'vless', ips: null, fingerprint: 'chrome', created_at: new Date().toISOString(), start_on_first_connect: 0, first_connection_time: null, used_req: 0, limit_req: null, block_porn: 0, block_ads: 0, enable_direct: 1, xui_quota_disabled: 0, auto_rotate_ip: 1, ip_count: 0, user_socks5: '[{"proxy":"socks5://1.1.1.1:1080","country":"DE"}]', user_proxy_ip: null, frag_len: '', frag_int: '', last_frag_len: null, last_frag_int: null, ech: null, last_ech: null, sub_token: 'a'.repeat(32), ...extra });
@@ -5644,11 +5653,11 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     previewDom134 && confirmDom134 && applyDom134 && conflictDom134);
 
   const dash134 = await (await call('/panel')).text();
-  const js134 = await (await call('/panel-assets/1.47.0/dashboard.js')).text();
-  const css134 = await (await call('/panel-assets/1.47.0/dashboard.css')).text();
+  const js134 = await (await call('/panel-assets/1.48.0/dashboard.js')).text();
+  const css134 = await (await call('/panel-assets/1.48.0/dashboard.css')).text();
   let parse134 = true; try { new Function(js134); } catch (e) { parse134 = false; }
   ok('v1.34 authenticated dashboard parse + bulk modal/handlers/assets',
-    parse134 && dash134.includes('v1.47.0') && dash134.includes('id="bulk-change-modal"') && dash134.includes('id="bulk-change-btn"')
+    parse134 && dash134.includes('v1.48.0') && dash134.includes('id="bulk-change-modal"') && dash134.includes('id="bulk-change-btn"')
     && js134.includes('function openBulkChangeModal') && js134.includes('function undoBulkChange')
     && css134.includes('.bw-bulk-grid') && css134.includes('#bulk-change-modal'));
 
@@ -5662,7 +5671,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   ok('v1.34.1 wiring: upsert settings, schema v10 index drops, tg route gate, light config, volatile cache, hourly candidate detect, pace-only-on-change, queue count skip',
     !src.includes('INSERT OR REPLACE')
     && src.includes('ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-    && src.includes('BLUE_WORKER_SCHEMA_VERSION = 11')
+    && src.includes('BLUE_WORKER_SCHEMA_VERSION = 12')
     && src.includes('DROP INDEX IF EXISTS idx_users_uuid') && src.includes('DROP INDEX IF EXISTS idx_users_created_at')
     && src.includes('DROP INDEX IF EXISTS idx_xui_sync_log_ts') && src.includes('DROP INDEX IF EXISTS idx_sync_jobs_email_started')
     && !src.includes('CREATE INDEX IF NOT EXISTS idx_users_created_at')
@@ -5888,7 +5897,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
 {
   const ensure1351 = src.slice(src.indexOf('async ensureSchema(db)'), src.indexOf('async getPanelPassword'));
   ok('v1.36.0 schema v11 DDL: uuid NOCASE index in ensureSchema (upgrade + fresh), username NOCASE already indexed',
-    src.includes('BLUE_WORKER_SCHEMA_VERSION = 11')
+    src.includes('BLUE_WORKER_SCHEMA_VERSION = 12')
     && ensure1351.includes('CREATE INDEX IF NOT EXISTS idx_users_uuid_nocase ON users(uuid COLLATE NOCASE)')
     && ensure1351.includes('CREATE INDEX IF NOT EXISTS idx_users_username_nocase ON users(username COLLATE NOCASE)')
     && (src.match(/WHERE uuid = \? COLLATE NOCASE/g) || []).length === 2);
@@ -6078,7 +6087,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
 }
 
 
-// ---- v1.47.0 overall sync redesign ----
+// ---- v1.48.0 overall sync redesign ----
 {
   const auth145 = { 'Content-Type': 'application/json', Cookie: sessionCookie };
   const post145 = (body) => ({ method: 'POST', headers: auth145, body: JSON.stringify(body) });
@@ -6188,7 +6197,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     && db.users.filter(u => u.username === 'v145slow@xui').length <= 1);
 }
 
-// ---- v1.47.0 unified global proxy profile ----
+// ---- v1.48.0 unified global proxy profile ----
 {
   const mk146 = (username, over = {}) => db.users.push({ id: 146000 + db.users.length, username, uuid: '14600000-2222-4333-8444-' + String(db.users.length).padStart(12,'0'), limit_gb: null, used_gb: 0, local_used_gb: 0, xui_used_gb: 0, lifetime_used_gb: 0, expiry_days: null, is_active: 1, port: '443', tls: 'on', connection_type: 'vless', ips: '104.16.0.1', fingerprint: 'chrome', frag_len: '', frag_int: '', ech: null, created_at: new Date().toISOString(), start_on_first_connect: 0, first_connection_time: null, used_req: 0, limit_req: null, xui_quota_disabled: 0, auto_rotate_ip: 0, auto_rotate_user_proxy: 0, user_proxy_ip: null, enable_direct: 1, sub_token: 'tok146_' + username, sub_token_strict: 0, user_socks5: null, ...over });
   mk146('gp_linked', { user_socks5: JSON.stringify([{proxy:'socks5://user:secret@9.9.9.9:1080',country:'DE'}]) });
@@ -6234,7 +6243,7 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
   ok('v1.46 sidebar proxies page + responsive controls + scattered paths redirected',
     src.includes('data-bw-nav="proxies"') && src.includes('id="bw-section-proxies"') && src.includes('id="gp-proxy-mode-toggle"') && src.includes('id="proxies-fields-wrapper"') && src.includes('bw-meta-group') && !src.includes('user-socks5-container') && !src.includes('bwGpRow') && src.includes("bwShowSection('proxies')")
     && !src.includes('onclick="bwEditRefreshProxies(this)"'));
-  ok('v1.47.0 three-step proxy flow, no confusing selects',
+  ok('v1.48.0 three-step proxy flow, no confusing selects',
     src.includes('bw-gp-steps') && src.includes('id="gp-step-3"') && src.includes('id="gp-scope-linked"') && src.includes('id="gp-scope-all"')
     && src.includes('id="gp-find-modal"') && src.includes('id="gp-src-vip"') && src.includes('id="gp-cm-custom"') && src.includes('id="gp-country-chips"')
     && src.includes('id="gp-primary-btn"') && src.includes('بررسی تغییرات') && src.includes('bw-gp-stats') && src.includes('id="gp-job-box"')
@@ -6242,11 +6251,159 @@ ok('panel 200 + no free claim', r.status === 200 && !text.includes('کاملاً
     && !src.includes('id="gp-scope"') && !src.includes('id="gp-country-mode"') && !src.includes('id="gp-apply-btn"'));
 }
 
-ok('v1.47.0 local traffic breakdown visible linear+card, unlinked handled, no hidden split',
+ok('v1.48.0 local traffic breakdown visible linear+card, unlinked handled, no hidden split',
   src.includes('class="bw-traffic-split"') && src.includes("splitItem('ثنایی'") && src.includes("splitItem('لوکال'")
   && src.includes("splitItem('مجموع'") && src.includes("splitItem('باقی‌مانده'") && src.includes("'بدون لینک'")
   && src.includes('grid-area:traffic') && !src.includes('.bw-view-row .bw-split-rows{display:none}')
   && src.includes('traffic_breakdown') && src.includes('u.traffic_breakdown ='));
+
+// ---- v1.48.0 subscription renewal events + cron safety ----
+{
+  const crypto148 = await import('node:crypto');
+  const secret148 = 'shop-secret-148';
+  db.settings.set('internal_usage_secret', secret148);
+  let nonce148 = 0;
+  const send148 = async (body, opts = {}) => {
+    const raw = typeof body === 'string' ? body : JSON.stringify(body);
+    const ts = String(opts.ts ?? Date.now());
+    const nonce = opts.nonce || ('nonce148-' + (++nonce148) + '-abcdefgh');
+    const sig = opts.sig || crypto148.createHmac('sha256', opts.secret || secret148).update(ts + '.' + nonce + '.' + raw).digest('hex');
+    const headers = { 'Content-Type': 'application/json', 'CF-Connecting-IP': opts.ip || '10.48.0.1', 'X-Internal-Timestamp': ts, 'X-Internal-Nonce': nonce, 'X-Internal-Signature': sig };
+    if (!opts.omitSecret) headers['X-Internal-Secret'] = opts.secretHeader || secret148;
+    const res = await rawCall('/api/internal/subscription-events', { method: 'POST', headers, body: raw });
+    return { res, data: await res.json().catch(() => null), nonce, raw, ts, sig };
+  };
+  const mkUser148 = (username, over = {}) => { const u = { id: 148000 + db.users.length, username, uuid: '14800000-2222-4333-8444-' + String(db.users.length).padStart(12, '0'), limit_gb: 10, used_gb: 9, local_used_gb: 3, xui_used_gb: 6, lifetime_used_gb: 25, expiry_days: 1, is_active: 0, port: '443', tls: 'on', connection_type: 'vless', ips: '1.2.3.4', fingerprint: 'chrome', created_at: new Date(Date.now() - 29 * 86400000).toISOString(), start_on_first_connect: 0, first_connection_time: null, used_req: 7, limit_req: null, xui_quota_disabled: 1, disable_reason: 'quota', auto_rotate_ip: 0, auto_rotate_user_proxy: 0, enable_direct: 1, sub_token: 'tok148_' + username, sub_token_strict: 0, user_socks5: null, ...over }; db.users.push(u); return u; };
+  const mkLink148 = (username, email, sub, over = {}) => { const l = { id: 148000 + db.xui_links.length, username, client_email: email, sub_id: sub, inbound_ids: '[7]', last_up: 3 * GB, last_down: 3 * GB, local_baseline_gb: 1, client_total_bytes: 10 * GB, client_used_bytes: 6 * GB, counted_bytes: 6 * GB, missing_since: 0, managed: 1, client_enable: 1, client_expiry_time: Date.now() - 86400000, disable_reason: 'quota', event_sequence: 0, event_occurred_at: 0, subscription_id: '', external_sub_url: '', external_sub_state: 'added', external_sub_retry_at: 0, external_sub_format: 1, ...over }; db.xui_links.push(l); return l; };
+  const future148 = Date.now() + 30 * 86400000;
+  const xuiReqBefore148 = xuiRequests.length;
+
+  // auth: bad signature, stale timestamp, missing secret -> 401; invalid body/type -> 400
+  const u1 = mkUser148('ev148fresh'); const l1 = mkLink148('ev148fresh', 'ev148fresh@xui', 'sub148fresh');
+  let out = await send148({ eventId: 'ev148-badsig', type: 'renew_fresh', email: 'ev148fresh@xui', subId: 'sub148fresh', totalBytes: 20 * GB, expiryTime: future148, enable: true, occurredAt: Date.now(), sequence: 1, subscriptionId: 'shopsub1' }, { sig: '0'.repeat(64), ip: '10.48.0.2' });
+  ok('v1.48 event auth: bad HMAC 401', out.res.status === 401 && out.data.status === 'unauthorized' && u1.used_gb === 9);
+  out = await send148({ eventId: 'ev148-stale-ts', type: 'enable', email: 'ev148fresh@xui', subId: 'sub148fresh' }, { ts: Date.now() - 600000, ip: '10.48.0.3' });
+  ok('v1.48 event auth: stale timestamp >5min 401', out.res.status === 401);
+  out = await send148({ eventId: 'ev148-nosecret', type: 'enable', email: 'ev148fresh@xui' }, { omitSecret: true, ip: '10.48.0.4' });
+  ok('v1.48 event auth: missing shared secret 401', out.res.status === 401);
+  out = await send148({ eventId: 'ev148-badtype', type: 'explode', email: 'ev148fresh@xui' });
+  ok('v1.48 event validation: unknown type 400', out.res.status === 400 && out.data.status === 'invalid');
+  out = await send148('not-json');
+  ok('v1.48 event validation: malformed JSON 400', out.res.status === 400);
+
+  // fresh renewal: zero period usage, lifetime preserved, req reset, time restart, final total/expiry/enable
+  const freshBody = { eventId: 'ev148-fresh-1', type: 'renew_fresh', email: 'ev148fresh@xui', subId: 'sub148fresh', totalBytes: 20 * GB, expiryTime: future148, enable: true, occurredAt: Date.now(), sequence: 1, subscriptionId: 'shopsub1' };
+  out = await send148(freshBody);
+  ok('v1.48 renew_fresh applied: usage zeroed, lifetime kept, req reset, limit/expiry/enable final, baseline/counted zeroed',
+    out.res.status === 200 && out.data.status === 'applied' && u1.used_gb === 0 && u1.local_used_gb === 0 && u1.xui_used_gb === 0
+    && u1.lifetime_used_gb === 25 && u1.used_req === 0 && u1.limit_gb === 20 && u1.is_active === 1 && u1.xui_quota_disabled === 0
+    && u1.expiry_days >= 29 && u1.expiry_days <= 31 && l1.counted_bytes === 0 && l1.local_baseline_gb === 0
+    && l1.client_total_bytes === 20 * GB && l1.client_expiry_time === future148 && l1.event_sequence === 1 && l1.subscription_id === 'shopsub1');
+  // idempotent replay of same event (new nonce) + exact replay (same nonce) both duplicate, no re-apply
+  u1.used_gb = 2; u1.local_used_gb = 2;
+  out = await send148(freshBody);
+  ok('v1.48 duplicate eventId: 200 duplicate, not re-applied', out.res.status === 200 && out.data.status === 'duplicate' && out.data.originalStatus === 'applied' && u1.used_gb === 2);
+  const firstNonce148 = db.internal_event_nonces.find(n => n.event_id === 'ev148-fresh-1');
+  out = await send148({ ...freshBody, eventId: 'ev148-other-event' }, { nonce: firstNonce148.nonce, ip: '10.48.0.5' });
+  ok('v1.48 nonce replay for different event: 401', out.res.status === 401);
+  // stale sequence
+  out = await send148({ eventId: 'ev148-stale-seq', type: 'extra_traffic', email: 'ev148fresh@xui', subId: 'sub148fresh', totalBytes: 99 * GB, expiryTime: future148, enable: true, occurredAt: Date.now() + 1000, sequence: 1, subscriptionId: 'shopsub1' });
+  ok('v1.48 stale sequence: 200 stale, total unchanged, recorded', out.res.status === 200 && out.data.status === 'stale' && l1.client_total_bytes === 20 * GB
+    && db.subscription_events.some(e => e.event_id === 'ev148-stale-seq' && e.status === 'stale'));
+  // extra_traffic raises total, preserves usage
+  out = await send148({ eventId: 'ev148-extra-1', type: 'extra_traffic', email: 'ev148fresh@xui', subId: 'sub148fresh', totalBytes: 25 * GB, expiryTime: future148, enable: true, occurredAt: Date.now() + 2000, sequence: 2, subscriptionId: 'shopsub1' });
+  ok('v1.48 extra_traffic: final total applied, usage preserved', out.data.status === 'applied' && l1.client_total_bytes === 25 * GB && u1.limit_gb === 25 && u1.used_gb === 2);
+  // set_total below usage -> quota disable; then adjust_expiry past -> expiry; enable explicit after expiry fix via adjust
+  out = await send148({ eventId: 'ev148-settotal-1', type: 'set_total', email: 'ev148fresh@xui', subId: 'sub148fresh', totalBytes: 1 * GB, expiryTime: future148, enable: true, occurredAt: Date.now() + 3000, sequence: 3, subscriptionId: 'shopsub1' });
+  ok('v1.48 set_total below usage: quota-disabled', out.data.status === 'applied' && u1.is_active === 0 && u1.xui_quota_disabled === 1 && u1.disable_reason === 'quota');
+  out = await send148({ eventId: 'ev148-extra-2', type: 'extra_traffic', email: 'ev148fresh@xui', subId: 'sub148fresh', totalBytes: 25 * GB, expiryTime: future148, enable: true, occurredAt: Date.now() + 4000, sequence: 4, subscriptionId: 'shopsub1' });
+  ok('v1.48 extra_traffic reactivates quota-disabled', out.data.status === 'applied' && u1.is_active === 1 && u1.disable_reason === '');
+  out = await send148({ eventId: 'ev148-expiry-past', type: 'adjust_expiry', email: 'ev148fresh@xui', subId: 'sub148fresh', totalBytes: 25 * GB, expiryTime: Date.now() - 3600000, enable: true, occurredAt: Date.now() + 5000, sequence: 5, subscriptionId: 'shopsub1' });
+  ok('v1.48 adjust_expiry to past: expiry-disabled', out.data.status === 'applied' && u1.is_active === 0 && u1.disable_reason === 'expiry');
+  out = await send148({ eventId: 'ev148-expiry-future', type: 'adjust_expiry', email: 'ev148fresh@xui', subId: 'sub148fresh', totalBytes: 25 * GB, expiryTime: future148, enable: true, occurredAt: Date.now() + 6000, sequence: 6, subscriptionId: 'shopsub1' });
+  ok('v1.48 adjust_expiry to future: reactivated, usage preserved', out.data.status === 'applied' && u1.is_active === 1 && u1.used_gb === 2);
+  // disable / enable + manual preservation
+  out = await send148({ eventId: 'ev148-disable-1', type: 'disable', email: 'ev148fresh@xui', subId: 'sub148fresh', totalBytes: 25 * GB, expiryTime: future148, enable: false, occurredAt: Date.now() + 7000, sequence: 7, subscriptionId: 'shopsub1' });
+  ok('v1.48 disable event: inactive reason event', out.data.status === 'applied' && u1.is_active === 0 && u1.disable_reason === 'event' && l1.client_enable === 0);
+  out = await send148({ eventId: 'ev148-extra-blocked', type: 'extra_traffic', email: 'ev148fresh@xui', subId: 'sub148fresh', totalBytes: 30 * GB, expiryTime: future148, occurredAt: Date.now() + 8000, sequence: 8, subscriptionId: 'shopsub1' });
+  ok('v1.48 extra_traffic does not silently override event disable', out.data.status === 'applied' && u1.is_active === 0);
+  out = await send148({ eventId: 'ev148-enable-1', type: 'enable', email: 'ev148fresh@xui', subId: 'sub148fresh', totalBytes: 30 * GB, expiryTime: future148, enable: true, occurredAt: Date.now() + 9000, sequence: 9, subscriptionId: 'shopsub1' });
+  ok('v1.48 explicit enable reactivates', out.data.status === 'applied' && u1.is_active === 1 && l1.client_enable === 1);
+  u1.is_active = 0; u1.disable_reason = 'manual'; u1.xui_quota_disabled = 0;
+  out = await send148({ eventId: 'ev148-extra-manual', type: 'extra_traffic', email: 'ev148fresh@xui', subId: 'sub148fresh', totalBytes: 40 * GB, expiryTime: future148, enable: true, occurredAt: Date.now() + 10000, sequence: 10, subscriptionId: 'shopsub1' });
+  ok('v1.48 manual disable preserved against extra_traffic', out.data.status === 'applied' && u1.is_active === 0 && u1.disable_reason === 'manual' && u1.limit_gb === 40);
+
+  // carry renewal preserves usage/time, reactivates quota/time-disabled, clears manual (explicit renew)
+  const u2 = mkUser148('ev148carry', { used_gb: 8, local_used_gb: 2, xui_used_gb: 6, used_req: 3 });
+  const l2 = mkLink148('ev148carry', 'ev148carry@xui', 'sub148carry');
+  const createdBefore148 = u2.created_at;
+  out = await send148({ eventId: 'ev148-carry-1', type: 'renew_carry', email: 'ev148carry@xui', subId: 'sub148carry', totalBytes: 20 * GB, expiryTime: future148, enable: true, occurredAt: Date.now(), sequence: 1, subscriptionId: 'shopsub2' });
+  ok('v1.48 renew_carry: usage/counted/baseline/req preserved, total/expiry applied, reactivated',
+    out.data.status === 'applied' && u2.used_gb === 8 && u2.local_used_gb === 2 && l2.counted_bytes === 6 * GB && l2.local_baseline_gb === 1
+    && u2.used_req === 3 && u2.limit_gb === 20 && u2.is_active === 1 && u2.lifetime_used_gb === 25);
+  // reset_traffic zeroes period but preserves expiry/total
+  out = await send148({ eventId: 'ev148-reset-1', type: 'reset_traffic', email: 'ev148carry@xui', subId: 'sub148carry', totalBytes: 20 * GB, expiryTime: future148, enable: true, occurredAt: Date.now() + 1000, sequence: 2, subscriptionId: 'shopsub2' });
+  ok('v1.48 reset_traffic: period zeroed, lifetime kept, total/expiry kept', out.data.status === 'applied' && u2.used_gb === 0 && l2.counted_bytes === 0 && u2.lifetime_used_gb === 25 && u2.limit_gb === 20 && u2.is_active === 1);
+  // identity_sync updates subId
+  out = await send148({ eventId: 'ev148-identity-1', type: 'identity_sync', email: 'ev148carry@xui', subId: 'sub148carry-new', totalBytes: 20 * GB, expiryTime: future148, enable: true, occurredAt: Date.now() + 2000, sequence: 3, subscriptionId: 'shopsub2' });
+  ok('v1.48 identity_sync updates sub_id', out.data.status === 'applied' && l2.sub_id === 'sub148carry-new');
+
+  // conflict: email of one, subId of another; ambiguous subId; not found recorded
+  out = await send148({ eventId: 'ev148-conflict-1', type: 'renew_fresh', email: 'ev148fresh@xui', subId: 'sub148carry-new', totalBytes: 20 * GB, expiryTime: future148, enable: true, occurredAt: Date.now(), sequence: 99, subscriptionId: 'shopsubX' });
+  ok('v1.48 conflict email/subId different links: 409 recorded, no reset', out.res.status === 409 && out.data.status === 'conflict' && u1.used_gb === 2
+    && db.subscription_events.some(e => e.event_id === 'ev148-conflict-1' && e.status === 'conflict'));
+  const uAmb = mkUser148('ev148amb', { is_active: 1, xui_quota_disabled: 0, disable_reason: '' });
+  mkLink148('ev148amb', 'ev148amb1@xui', 'sub148amb', { disable_reason: '', client_expiry_time: future148 });
+  mkLink148('ev148amb', 'ev148amb2@xui', 'sub148amb', { disable_reason: '', client_expiry_time: future148 });
+  out = await send148({ eventId: 'ev148-amb-1', type: 'enable', email: 'ev148amb1@xui', subId: 'sub148amb', enable: true, occurredAt: Date.now(), sequence: 1 });
+  ok('v1.48 ambiguous subId: 409 conflict', out.res.status === 409 && out.data.status === 'conflict');
+  out = await send148({ eventId: 'ev148-notfound-1', type: 'renew_fresh', email: 'ghost148@xui', subId: 'ghost148', totalBytes: 20 * GB, expiryTime: future148, enable: true, occurredAt: Date.now(), sequence: 1, subscriptionId: 'shopsubG' });
+  ok('v1.48 not_found: 404 recorded for admin, name-only never resets', out.res.status === 404 && out.data.status === 'not_found'
+    && db.subscription_events.some(e => e.event_id === 'ev148-notfound-1' && e.status === 'not_found'));
+  out = await send148({ eventId: 'ev148-nameonly-1', type: 'renew_fresh', email: 'ev148carry', totalBytes: 20 * GB, expiryTime: future148, enable: true, occurredAt: Date.now(), sequence: 50 });
+  ok('v1.48 local username as email does not match link', out.res.status === 404 && out.data.status === 'not_found');
+
+  // multi-link: only target reset; other link disable blocks final enable
+  const u3 = mkUser148('ev148multi', { used_gb: 12, local_used_gb: 4, xui_used_gb: 8, limit_gb: 10 });
+  const l3a = mkLink148('ev148multi', 'ev148multi-a@xui', 'sub148ma', { counted_bytes: 5 * GB, client_used_bytes: 5 * GB, local_baseline_gb: 1 });
+  const l3b = mkLink148('ev148multi', 'ev148multi-b@xui', 'sub148mb', { counted_bytes: 3 * GB, client_used_bytes: 3 * GB, local_baseline_gb: 2, client_enable: 0, disable_reason: 'event', client_expiry_time: future148, client_total_bytes: 15 * GB });
+  out = await send148({ eventId: 'ev148-multi-fresh', type: 'renew_fresh', email: 'ev148multi-a@xui', subId: 'sub148ma', totalBytes: 20 * GB, expiryTime: future148, enable: true, occurredAt: Date.now(), sequence: 1, subscriptionId: 'shopsub3' });
+  ok('v1.48 multi-link fresh: only target counted/baseline reset, sibling untouched, final enable blocked by sibling',
+    out.data.status === 'applied' && l3a.counted_bytes === 0 && l3a.local_baseline_gb === 4 && l3b.counted_bytes === 3 * GB && l3b.local_baseline_gb === 2
+    && Math.abs(u3.used_gb - (12 - 5 - 3)) < 1e-9 && u3.is_active === 0 && u3.lifetime_used_gb === 25);
+  out = await send148({ eventId: 'ev148-multi-enable-b', type: 'enable', email: 'ev148multi-b@xui', subId: 'sub148mb', totalBytes: 15 * GB, expiryTime: future148, enable: true, occurredAt: Date.now() + 1000, sequence: 1, subscriptionId: 'shopsub3b' });
+  ok('v1.48 multi-link enable sibling: all links allow -> active, aggregate limit is min total',
+    out.data.status === 'applied' && u3.is_active === 1 && u3.limit_gb === 15);
+
+  ok('v1.48 events made zero Sanaei calls', xuiRequests.length === xuiReqBefore148);
+  // admin-visible status in settings + rendered UI element
+  r = await call('/api/xui/settings'); d = await r.json();
+  ok('v1.48 admin settings lists recent subscription events incl not_found/conflict',
+    d.success && Array.isArray(d.subscription_events) && d.subscription_events.some(e => e.event_id === 'ev148-notfound-1' && e.status === 'not_found')
+    && src.includes('id="subscription-events-list"') && src.includes('data.subscription_events'));
+
+  // cron safety: inferred fresh renewal vs ordinary counter reset
+  const u4 = mkUser148('cron148renew', { used_gb: 11, local_used_gb: 3, xui_used_gb: 8, limit_gb: 10, used_req: 5 });
+  const l4 = mkLink148('cron148renew', 'cron148renew@xui', 'subcron148r', { last_up: 4 * GB, last_down: 4 * GB, counted_bytes: 8 * GB, client_used_bytes: 8 * GB, local_baseline_gb: 1, client_total_bytes: 10 * GB });
+  extraClients.set('cron148renew@xui', { client: { email: 'cron148renew@xui', subId: 'subcron148r', enable: true, totalGB: 20 * GB, expiryTime: future148, id: 'cron148r-uuid', externalLinks: [] }, inboundIds: [7], up: Math.floor(0.05 * GB), down: Math.floor(0.05 * GB) });
+  const u5 = mkUser148('cron148plain', { used_gb: 5, local_used_gb: 3, xui_used_gb: 2, limit_gb: 20, is_active: 1, xui_quota_disabled: 0, disable_reason: '', expiry_days: 30, used_req: 4 });
+  const l5 = mkLink148('cron148plain', 'cron148plain@xui', 'subcron148p', { last_up: 1 * GB, last_down: 1 * GB, counted_bytes: 2 * GB, client_used_bytes: 2 * GB, local_baseline_gb: 1, client_total_bytes: 20 * GB, client_expiry_time: future148, disable_reason: '' });
+  extraClients.set('cron148plain@xui', { client: { email: 'cron148plain@xui', subId: 'subcron148p', enable: true, totalGB: 20 * GB, expiryTime: future148, id: 'cron148p-uuid', externalLinks: [] }, inboundIds: [7], up: Math.floor(0.1 * GB), down: Math.floor(0.1 * GB) });
+  const prevAuto148 = db.settings.get('xui_auto_provision'); const prevExt148 = db.settings.get('xui_external_sub');
+  db.settings.set('xui_auto_provision', '0'); db.settings.set('xui_external_sub', '0');
+  db.settings.set('xui_cron_next_try_at', '0'); db.settings.set('xui_cron_fail_count', '0');
+  await worker.scheduled({}, env, ctx); await flushJobs();
+  if (prevAuto148 === undefined) db.settings.delete('xui_auto_provision'); else db.settings.set('xui_auto_provision', prevAuto148);
+  if (prevExt148 === undefined) db.settings.delete('xui_external_sub'); else db.settings.set('xui_external_sub', prevExt148);
+  ok('v1.48 cron inferred renewal: counter reset + blocked + extended -> local period cleared, mirror limit/expiry updated, active, lifetime kept',
+    u4.is_active === 1 && u4.limit_gb === 20 && l4.client_total_bytes === 20 * GB && l4.client_expiry_time === future148
+    && l4.local_baseline_gb === 3 && Math.abs(l4.counted_bytes - Math.floor(0.1 * GB)) <= 2 && Math.abs(u4.used_gb - 1.1) < 0.01 && u4.used_req === 0 && u4.lifetime_used_gb === 25);
+  ok('v1.48 cron ordinary counter reset: counted rebased only, local baseline/usage preserved',
+    u5.is_active === 1 && l5.local_baseline_gb === 1 && Math.abs(l5.counted_bytes - Math.floor(0.2 * GB)) <= 2
+    && Math.abs(u5.used_gb - (5 - 2 + 0.2)) < 0.01 && u5.used_req === 4 && u5.lifetime_used_gb === 25);
+  extraClients.delete('cron148renew@xui'); extraClients.delete('cron148plain@xui');
+}
+
 {
   const forbidden = xuiRequests.filter(q => /resetTraffic|updateTraffic|updateClientTraffic|delClient|\/clients\/(del|delete|add|update)(\/|$)|addClient|updateClient\//.test(q.url));
   const nonGet = xuiRequests.filter(q => q.method !== 'GET' && !q.url.includes('/externalLinks') && !q.url.endsWith('/login'));
