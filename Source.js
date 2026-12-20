@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-const BLUE_WORKER_VERSION = "1.49.0";
+const BLUE_WORKER_VERSION = "1.49.1";
 const GLOBAL_TRAFFIC_CACHE = new Map();
 const ACTIVE_CONNECTIONS_COUNT = new Map();
 const GLOBAL_ACTIVE_IPS = new Map();
@@ -2457,6 +2457,7 @@ export default {
 			// routes, not on every sub/API/panel/WebSocket request.
 			const tgRoute = url.pathname === "/api/v1/ws" || url.pathname === "/api/v1/session" || url.pathname === "/healthz" || url.pathname === "/";
 			const tgConfig = tgRoute ? await getTgProxyConfig(env) : null;
+			if (url.pathname === "/healthz" && request.method === "GET" && !(tgConfig && tgConfig.secret && tgConfig.status === "active")) { return Response.json({ ok: false, carrier: "websocket", relay: "direct-telegram-dc" }, { status: 503, headers: tgNoStore() }); }
 			if (tgConfig && tgConfig.secret && tgConfig.status === "active") {
 				if (url.pathname === "/api/v1/ws" && Router.isWebSocketUpgrade(request)) { return await handleTelegramProxyWs(request, env, ctx, tgConfig, url); }
 				if (url.pathname === "/api/v1/session") { return await handleTelegramProxySession(request, env, ctx, tgConfig, url); }
@@ -3278,7 +3279,7 @@ const Router = {
 							const listRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects`, { headers: cfHeaders });
 							const listData = await listRes.json().catch(() => ({}));
 							if (listData.success && Array.isArray(listData.result) && listData.result.length > 0) {
-								const match = listData.result.find(p => p.name === targetProject || (url.hostname && url.hostname.includes(p.name))) || listData.result[0];
+								const match = listData.result.find(p => p.name === targetProject || (url.hostname && url.hostname.includes(p.name)));
 								if (match) {
 									targetProject = match.name;
 									const configs = match.deployment_configs || {};
@@ -3405,6 +3406,9 @@ const Router = {
 			let currentToken = body.cf_token || env.CF_API_TOKEN || (dbTokenRow ? dbTokenRow.value : null) || null;
 			let currentAccountId = env.CF_ACCOUNT_ID;
 			if (!currentToken) return new Response(JSON.stringify({ error: "TOKEN_REQUIRED" }), { status: 400, headers: { "Content-Type": "application/json" } });
+			const _earlyRegion = String(body.region || "smart").trim().toLowerCase();
+			if (!["smart", "off"].includes(_earlyRegion) && !/^[a-z][a-z0-9-]{1,40}$/.test(_earlyRegion)) return new Response(JSON.stringify({ error: "ریجن نامعتبر است" }), { status: 400, headers: { "Content-Type": "application/json" } });
+			if (body.iso !== undefined && body.iso !== null && body.iso !== "" && !/^(?:[A-Z]{2}|SMART)$/.test(String(body.iso))) return new Response(JSON.stringify({ error: "کد کشور ریجن نامعتبر است" }), { status: 400, headers: { "Content-Type": "application/json" } });
 			try {
 				const cfHeaders = { Authorization: "Bearer " + currentToken, "User-Agent": "Mozilla/5.0" };
 				if (!currentAccountId) {
@@ -3450,7 +3454,7 @@ const Router = {
 							const listRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects`, { headers: cfHeaders });
 							const listData = await listRes.json().catch(() => ({}));
 							if (listData.success && Array.isArray(listData.result) && listData.result.length > 0) {
-								const match = listData.result.find(p => p.name === projectName || (url.hostname && url.hostname.includes(p.name))) || listData.result[0];
+								const match = listData.result.find(p => p.name === projectName || (url.hostname && url.hostname.includes(p.name)));
 								if (match) {
 									projectName = match.name;
 									currentConfigs = match.deployment_configs || {};
@@ -3459,31 +3463,18 @@ const Router = {
 							}
 						} catch (e) { }
 					}
+					if (!projectFound) throw new Error("پروژه Pages پیدا نشد؛ ریجن تغییر نکرد");
+					const prodConfig = currentConfigs.production || {};
+					prodConfig.placement = placementConfig;
+					currentConfigs.production = prodConfig;
+					const prevConfig = currentConfigs.preview || {};
+					prevConfig.placement = placementConfig;
+					currentConfigs.preview = prevConfig;
 					let patchRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${projectName}`, {
 						method: "PATCH",
 						headers: { ...cfHeaders, "Content-Type": "application/json" },
-						body: JSON.stringify({
-							deployment_configs: {
-								production: { placement: placementConfig },
-								preview: { placement: placementConfig }
-							}
-						})
+						body: JSON.stringify({ deployment_configs: currentConfigs })
 					});
-					if (!patchRes.ok) {
-						const prodConfig = currentConfigs.production || {};
-						prodConfig.placement = placementConfig;
-						currentConfigs.production = prodConfig;
-						const prevConfig = currentConfigs.preview || {};
-						prevConfig.placement = placementConfig;
-						currentConfigs.preview = prevConfig;
-						patchRes = await bwFetchTimeout(`https://api.cloudflare.com/client/v4/accounts/${currentAccountId}/pages/projects/${projectName}`, {
-							method: "PATCH",
-							headers: { ...cfHeaders, "Content-Type": "application/json" },
-							body: JSON.stringify({
-								deployment_configs: currentConfigs
-							})
-						});
-					}
 					if (!patchRes.ok) {
 						const errText = await patchRes.text().catch(() => "");
 						let cfErrorMsg = errText.substring(0, 150);
@@ -9210,6 +9201,8 @@ function subBlockedReason(user) {
 	if (!user || user.is_active === 0) return "اشتراک غیرفعال است";
 	const usedGb = (Number(user.used_gb) || 0) + ((GLOBAL_TRAFFIC_CACHE.get(user.username) || 0) / 1073741824);
 	if (user.limit_gb && usedGb >= user.limit_gb) return "حجم اشتراک تمام شده است";
+	const usedReq = (Number(user.used_req) || 0) + (USER_REQ_CACHE.get(user.username) || 0);
+	if (user.limit_req && usedReq >= user.limit_req) return "تعداد درخواست اشتراک تمام شده است";
 	const expire = subExpireTimestamp(user);
 	if (expire && expire * 1000 <= Date.now()) return "اشتراک منقضی شده است";
 	return "";
@@ -18357,8 +18350,8 @@ async function testTgHealth() {
 	setState('در حال تست…', 'bg-zinc-500 border-zinc-500', true);
 	try {
 		const res = await fetch('/healthz?t=' + Date.now());
-		if (res.ok) {
-			await res.json().catch(() => ({}));
+		const healthData = await res.json().catch(() => ({}));
+		if (res.ok && healthData && healthData.ok === true) {
 			setState('سالم است', 'bg-green-600 hover:bg-green-700 border-green-600', false);
 			if (typeof showToast === 'function') showToast('پروکسی آنلاین و سالم است', 'success');
 		} else {
@@ -23715,8 +23708,9 @@ async function testUserSocksProxy() {
 // Versioning scheme (renumbered from 1): MAJOR.MINOR.PATCH
 		// feature update = minor+1 (1.4.0 -> 1.5.0), fix = patch+1 (1.4.0 -> 1.4.1),
 		// big rewrite = major+1 (1.x -> 2.0.0). CURRENT_VERSION is the single source of truth.
-		const CURRENT_VERSION = '1.49.0';
+		const CURRENT_VERSION = '1.49.1';
 		const CHANGELOG = {
+			'1.49.1': 'اصلاح ایمنی: ساب کاربرِ تمام‌شده از نظر تعداد درخواست دیگر کانفیگ زنده نمی‌دهد؛ سلامت پروکسی تلگرام وقتی خاموش است سالم گزارش نمی‌شود و دکمه تست فقط با ok واقعی سبز می‌شود؛ تغییر ریجن Pages با کانفیگ کامل فعلی PATCH می‌شود تا تنظیمات پروژه پاک نشود و پروژه اشتباه انتخاب نمی‌شود',
 			'1.49.0': 'dialMode فقط PattNG/PattN با ۵۴ پریست و مقدار سفارشی، فقط VLESS/Trojan روی TLS و ناسازگار با فرگمنت و Advanced و ECH در فرم و ویزارد و تنظیم سریع و تغییر کلی و ساب و کپی و وضعیت (بدون Shadowsocks و YAML)؛ بستن نشت سکرت پروکسی تلگرام در درخواست نامعتبر و سلامت واقعی اتصال به دیتاسنتر تلگرام و راه چرخش سکرت؛ اولویت ریجن واقعی کلودفلر و نام کشور در کانفیگ مستقیم؛ نمایش فوری کاربر تازه و جلوگیری از برگشت کاربر حذف‌شده در پولینگ؛ کشورهای VIP پیشنهادی CA/DE/GL/PR/RO/US بدون حذف بقیه؛ برچسب صادقانه بررسی دستی آپدیت',
 			'1.48.0': 'همگام‌سازی تمدید فروشگاه: رویداد امضاشده POST /api/internal/subscription-events با کلید مشترک و HMAC و ضدتکرار و ایدمپوتنت، هویت دقیق ایمیل و subId بدون ریست نام‌محور، تمدید تازه و انتقالی و حجم اضافه و ریست و تغییر سقف و انقضا و فعال و غیرفعال و همگام هویت با حفظ مصرف عمر و غیرفعال دستی، وضعیت رویدادها در تنظیمات ثنایی و ایمنی کرون برای تشخیص تمدید ثنایی بدون دست‌کاری ثنایی',
 			'1.47.0': 'تفکیک ترافیک کارت کاربر لوکال با محاسبه سمت سرور در هر دو نما، پروکسی‌های VIP تازه upstream برای کشورهای جدید و به‌روزشده بدون بازنویسی خودکار کاربران، کلاینت‌های ArasClient و incy، تنظیم پیشرفته تعویض خودکار در ساخت تک‌مکانه هماهنگ با پروفایل سراسری، انتخاب همه این صفحه در موبایل با وضعیت نیمه‌انتخاب‌شده و وضعیت گرافیکی سلامت پروکسی تلگرام؛ ثنایی فقط‌خواندنی ماند',
